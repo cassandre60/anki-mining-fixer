@@ -451,7 +451,11 @@ below, never as silent scope creep inside a coding session.
   reload_reviewer=...)`). The MeCab tokenizer is cached per support directory
   behind one lock so a per-card probe cannot leak a process. Pure state and
   HTML live in `reviewer_status.py`; the Anki wiring stays in `__init__.py`, so
-  the layer boundary is unchanged. Pinned by `tests/test_reviewer_status.py`,
+  the layer boundary is unchanged. Non-green outcomes are worded **No source
+  sibling** (`no-parent-that-fills`) and **Left alone** (a guard held a row
+  back), so the control says why instead of a generic "can't fix".
+  `reviewer_control` (default true) is the on/off escape hatch until the
+  settings window (issue #27) exists. Pinned by `tests/test_reviewer_status.py`,
   `tests/test_addon_load.py` (hook registration, `reviewAnswer`-only
   rendering, locked state, bridge routing) and
   `tests/test_notify_collection_changed.py` (the reset/reload flags); the

@@ -90,13 +90,14 @@ def test_a_guarded_row_is_reported_left_alone():
     )
     status = status_for(plan)
     assert status.state is rs.State.LEFT
-    assert status.label == "Can't fix automatically"
+    assert status.label == "Left alone"
     assert "fragment not recoverable" in status.detail
 
 
 def test_a_missing_source_is_reported_with_the_planner_wording():
     status = status_for(Plan(reasons={1: "no-parent-that-fills"}))
     assert status.state is rs.State.LEFT
+    assert status.label == "No source sibling"
     assert "no other card contains this sentence" in status.detail
 
 
@@ -104,6 +105,7 @@ def test_a_row_disabled_by_settings_is_not_called_clean():
     plan = Plan(writes=(w(1, "Sentence", OP_EXPAND_SENTENCE),))
     status = status_for(plan, ops=allowed_ops())
     assert status.state is rs.State.LEFT
+    assert status.label == "Left alone"
     assert "settings" in status.detail
 
 

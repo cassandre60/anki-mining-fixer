@@ -43,8 +43,9 @@ _reviewer_action = None
 #: state it described.
 _STATUS_CACHE: dict[int, tuple[int, reviewer_status.Status]] = {}
 #: The plan the status was computed from, reused on click so fixing a card
-#: never plans it twice (Q-P1). Cleared with the status cache.
-_PREVIEW_CACHE: dict[int, tuple[int, object]] = {}
+#: never plans it twice (Q-P1). One slot: the current card, not a per-note copy
+#: of the whole deck's records.
+_PREVIEW_SLOT: tuple[int, int, object] | None = None
 _STATUS_EPOCH = 0
 _STATUS_EPOCH_AT_START = 0
 _STATUS_IN_FLIGHT: int | None = None
@@ -285,33 +286,51 @@ def _cached_status(note_id: int) -> reviewer_status.Status | None:
 
 
 def _store_status(note_id: int, status: reviewer_status.Status) -> None:
+    if len(_STATUS_CACHE) > 512:
+        _STATUS_CACHE.clear()
     _STATUS_CACHE[note_id] = (_STATUS_EPOCH, status)
 
 
 def _cached_preview(note_id: int):
-    entry = _PREVIEW_CACHE.get(note_id)
-    if entry is not None and entry[0] == _STATUS_EPOCH:
-        return entry[1]
+    if _PREVIEW_SLOT is None:
+        return None
+    epoch, slot_note, preview = _PREVIEW_SLOT
+    if epoch == _STATUS_EPOCH and slot_note == note_id:
+        return preview
     return None
 
 
 def _store_preview(note_id: int, preview) -> None:
-    _PREVIEW_CACHE[note_id] = (_STATUS_EPOCH, preview)
+    global _PREVIEW_SLOT
+    _PREVIEW_SLOT = (_STATUS_EPOCH, note_id, preview)
 
 
 def _bump_status_epoch() -> None:
-    global _STATUS_EPOCH
+    global _STATUS_EPOCH, _PREVIEW_SLOT
     _STATUS_EPOCH += 1
     _STATUS_CACHE.clear()
-    _PREVIEW_CACHE.clear()
+    _PREVIEW_SLOT = None
 
 
 def _on_operation_did_execute(changes, _handler) -> None:
-    """Drop cached statuses when the collection they described has changed."""
+    """Drop cached statuses when the data they described has changed.
+
+    Card scheduling changes (a rating) do not change the plan, so they are
+    deliberately not in this list; a note/tag/deck/notetype/config change is.
+    """
     try:
         if any(
             getattr(changes, name, False)
-            for name in ("note_text", "note", "tag", "card", "study_queues", "deck")
+            for name in (
+                "note_text",
+                "note",
+                "tag",
+                "deck",
+                "notetype",
+                "config",
+                "deck_config",
+                "mtime",
+            )
         ):
             _bump_status_epoch()
     except Exception:
@@ -324,6 +343,8 @@ def _on_card_will_show(text: str, card, kind: str) -> str:
         return text
     try:
         cfg = _reviewer_config()
+        if not bool(cfg.get("reviewer_control", True)):
+            return text
         if not _is_configured_card(card, cfg):
             return text
         note_id = _card_note_id(card)
@@ -348,6 +369,8 @@ def _on_reviewer_did_show_question(card) -> None:
         return
     try:
         cfg = _reviewer_config()
+        if not bool(cfg.get("reviewer_control", True)):
+            return
         if not _is_configured_card(card, cfg) or _is_locked(card, cfg):
             return
         note_id = _card_note_id(card)
@@ -384,6 +407,8 @@ def _request_status(note_id: int) -> None:
     """Plan one note in the background; at most one probe runs at a time."""
     global _STATUS_IN_FLIGHT, _STATUS_PENDING, _STATUS_EPOCH_AT_START
     if mw is None or getattr(mw, "col", None) is None:
+        return
+    if not _reviewer_shows(note_id):
         return
     cached = _cached_status(note_id)
     if cached is not None:

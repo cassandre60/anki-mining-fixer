@@ -559,6 +559,11 @@ first, with the reason.
     (Q-A9). `notify_collection_changed(reset=True)` is the fallback if the
     in-place path is unavailable.
   - **`no-autofill` is never written**, and the control never removes a tag.
+  - **The switch is explicit.** `reviewer_control` (default true) turns the
+    whole control off: no render and no background probe. The status wording
+    distinguishes the two non-green outcomes — *No source sibling*
+    (`no-parent-that-fills`) and *Left alone* (a guard held a row back) — and
+    neither is ever green.
 
 ## Performance & Latency
 

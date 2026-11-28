@@ -384,18 +384,18 @@ def _reviewer_card(nid=123, mid=42, tags=()):
     return types.SimpleNamespace(nid=nid, note=lambda: note)
 
 
-def _configure_reviewer_mw(loaded_addon, mid=42):
+def _configure_reviewer_mw(loaded_addon, mid=42, config=None):
     aqt_mod = sys.modules["aqt"]
     aqt_mod.mw.col = types.SimpleNamespace(
         models=types.SimpleNamespace(id_for_name=lambda name: mid)
     )
-    aqt_mod.mw.addonManager = types.SimpleNamespace(
-        getConfig=lambda name: {
-            "note_type_name": "Mining",
-            "optout_tag": "no-autofill",
-            "applied_tag": "auto-filled",
-        }
-    )
+    values = {
+        "note_type_name": "Mining",
+        "optout_tag": "no-autofill",
+        "applied_tag": "auto-filled",
+    }
+    values.update(config or {})
+    aqt_mod.mw.addonManager = types.SimpleNamespace(getConfig=lambda name: values)
 
 
 def test_reviewer_control_hooks_are_registered(loaded_addon):
@@ -434,6 +434,12 @@ def test_card_will_show_ignores_other_note_types(loaded_addon):
     out = loaded_addon._on_card_will_show(
         "<div>answer</div>", _reviewer_card(mid=99), "reviewAnswer"
     )
+    assert out == "<div>answer</div>"
+
+
+def test_card_will_show_honours_the_off_switch(loaded_addon):
+    _configure_reviewer_mw(loaded_addon, config={"reviewer_control": False})
+    out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
     assert out == "<div>answer</div>"
 
 

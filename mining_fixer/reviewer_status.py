@@ -150,7 +150,7 @@ def status_from_plan(
         None,
     )
     if target_left is not None:
-        return Status(State.LEFT, note_id, "Can't fix automatically", target_left.reason)
+        return Status(State.LEFT, note_id, "Left alone", target_left.reason)
 
     target_writes = [write for write in plan.writes if write.note_id == note_id]
     if reason == "nothing-to-fill" and not target_writes:
@@ -162,14 +162,17 @@ def status_from_plan(
             )
         return Status(State.CLEAN, note_id, "Nothing to fix ✓", detail)
 
+    if reason == "no-parent-that-fills":
+        return Status(State.LEFT, note_id, "No source sibling", reason_text(reason))
+
     if reason is not None:
-        return Status(State.LEFT, note_id, "Can't fix automatically", reason_text(reason))
+        return Status(State.LEFT, note_id, "Left alone", reason_text(reason))
 
     if target_writes:
         return Status(
             State.LEFT,
             note_id,
-            "Can't fix automatically",
+            "Left alone",
             "the current settings leave every change switched off",
         )
 

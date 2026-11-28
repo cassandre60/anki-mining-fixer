@@ -207,6 +207,11 @@ you press Apply. Cards that end the run with nothing left to do get the
   green. The control is injected into the rendered answer by the add-on — the
   card template is never edited — and a second click writes nothing. Undo is
   the usual `Tools → Mining Fixer: undo last run`.
+  A card the planner cannot help shows **No source sibling** (nothing in the
+  deck contains its sentence) or **Left alone** (a guard held a row back);
+  hover the control for the exact reason.
+  To turn the control off, set `"reviewer_control": false` in the add-on
+  config (Tools → Add-ons → Config). A proper settings window is planned.
 
 - **In the Browser: select notes → right-click → "Mining Fixer: batch-fix
   selection…" (or press the shortcut, default `Ctrl+Alt+F`)** — the bulk mode: select any number of cards, press **Fix N
