@@ -533,6 +533,32 @@ first, with the reason.
   by a metamorphic test that applies only checked writes, re-plans, and
   asserts each previously guarded field is still proposed (Q-A2's fixpoint
   gate alone is insufficient because it asks the planner to referee itself).
+- **Q-A12 — The Reviewer control is an explicit Apply, never a second policy.**
+  The back of a configured card carries a control rendered only at display
+  time (`gui_hooks.card_will_show`, `kind == "reviewAnswer"`,
+  `reviewer_status.render_control`); the card template and fields are never
+  edited. Rules:
+  - **Green means the same plan the dialogs use, not a tag.** The control is
+    green ("Nothing to fix") only when `plan_preview` + `batch.select` finds
+    no row for the card or its same-line neighbours. `no-autofill` shows
+    *locked*, a guarded/blocked card shows the planner's reason, and a failed
+    plan shows an error; none of them are green.
+  - **Off the UI thread, and never stale.** The status is planned through
+    `collection_io.plan_preview_in_background`, cached per note for one
+    collection epoch and dropped on `gui_hooks.operation_did_execute`, so a
+    green result cannot outlive the state it described. A result for a card
+    the reviewer has already left is discarded.
+  - **Click = one Apply.** The plan the status used is reused on click
+    (`Q-P1`); the decision is re-asserted against the live collection
+    (`build_batch_decision`) and written through `apply_plan_to_fixpoint`
+    (fixpoint, run log, `auto-filled` semantics). One fix runs at a time, and
+    a second click writes nothing.
+  - **The answer stays visible.** After a write the answer is re-rendered in
+    place (`_mungeQA` + `card_will_show` + `_showAnswer`, no audio replay, no
+    study-queue re-fetch), and the Browser/EditCurrent refresh still runs
+    (Q-A9). `notify_collection_changed(reset=True)` is the fallback if the
+    in-place path is unavailable.
+  - **`no-autofill` is never written**, and the control never removes a tag.
 
 ## Performance & Latency
 

@@ -1,6 +1,9 @@
 """Mining Fixer — Anki add-on entry point.
 
-Wires two Tools-menu actions: preview & apply, and undo last run.
+Wires the Tools-menu actions (preview & apply, undo last run), the Browser and
+Reviewer shortcuts, and the Reviewer answer-side control. The control's status
+and HTML live in the pure ``reviewer_status`` module; this file owns only the
+Anki hooks, background planning, collection writes and host refresh.
 
 The pure core (``plan``, ``matching``, ``applier``, …) must stay importable
 without Anki — the headless audit builder and the test suite depend on it —
@@ -15,6 +18,8 @@ import contextlib
 import json
 import traceback
 from pathlib import Path
+
+from . import reviewer_status
 
 try:
     from aqt import gui_hooks, mw
@@ -31,6 +36,23 @@ DEFAULT_SHORTCUT_FIX = "Ctrl+Alt+F"
 
 _menu_added = False
 _reviewer_action = None
+
+#: Per-note status cache, valid only for the current collection epoch. The
+#: reviewer control asks for a fresh plan whenever anything in the collection
+#: changed (including our own fixes), so a green result cannot outlive the
+#: state it described.
+_STATUS_CACHE: dict[int, tuple[int, reviewer_status.Status]] = {}
+#: The plan the status was computed from, reused on click so fixing a card
+#: never plans it twice (Q-P1). Cleared with the status cache.
+_PREVIEW_CACHE: dict[int, tuple[int, object]] = {}
+_STATUS_EPOCH = 0
+_STATUS_EPOCH_AT_START = 0
+_STATUS_IN_FLIGHT: int | None = None
+_STATUS_PENDING: int | None = None
+_FIX_IN_FLIGHT: int | None = None
+#: False on a host without the JS-message filter: the control is not rendered,
+#: because a button that cannot reach Python is worse than no button.
+_REVIEWER_BRIDGE_AVAILABLE = False
 
 
 def _configured_shortcut() -> str:
@@ -184,6 +206,503 @@ def _add_reviewer_shortcut() -> None:
         pass
 
 
+# --- Reviewer card control ------------------------------------------------
+#
+# The answer-side control is Anki's `card_will_show` filter plus the webview
+# bridge. Nothing here touches a template or a field: the control exists only
+# in the rendered answer. The status is the same plan/select pair the dialogs
+# use, and a click is one Apply to the existing fixpoint.
+
+
+def _reviewer_config() -> dict:
+    try:
+        from .collection_io import load_config
+
+        return dict(load_config())
+    except Exception:
+        return {}
+
+
+def _configured_note_type_id(cfg: dict) -> int | None:
+    col = getattr(mw, "col", None) if mw is not None else None
+    if col is None:
+        return None
+    name = str(cfg.get("note_type_name") or "")
+    if not name:
+        return None
+    try:
+        mid = col.models.id_for_name(name)
+        return int(mid) if mid is not None else None
+    except Exception:
+        return None
+
+
+def _card_note(card):
+    try:
+        return card.note()
+    except Exception:
+        return None
+
+
+def _card_note_id(card) -> int | None:
+    nid = getattr(card, "nid", None)
+    if nid is None:
+        note = _card_note(card)
+        nid = getattr(note, "id", None)
+    try:
+        return int(nid) if nid is not None else None
+    except Exception:
+        return None
+
+
+def _is_configured_card(card, cfg: dict) -> bool:
+    mid = _configured_note_type_id(cfg)
+    note = _card_note(card)
+    if mid is None or note is None:
+        return False
+    try:
+        return int(getattr(note, "mid", -1)) == mid
+    except Exception:
+        return False
+
+
+def _is_locked(card, cfg: dict) -> bool:
+    note = _card_note(card)
+    tag = str(cfg.get("optout_tag") or "")
+    if note is None or not tag:
+        return False
+    try:
+        return bool(note.has_tag(tag))
+    except Exception:
+        return False
+
+
+def _cached_status(note_id: int) -> reviewer_status.Status | None:
+    entry = _STATUS_CACHE.get(note_id)
+    if entry is not None and entry[0] == _STATUS_EPOCH:
+        return entry[1]
+    return None
+
+
+def _store_status(note_id: int, status: reviewer_status.Status) -> None:
+    _STATUS_CACHE[note_id] = (_STATUS_EPOCH, status)
+
+
+def _cached_preview(note_id: int):
+    entry = _PREVIEW_CACHE.get(note_id)
+    if entry is not None and entry[0] == _STATUS_EPOCH:
+        return entry[1]
+    return None
+
+
+def _store_preview(note_id: int, preview) -> None:
+    _PREVIEW_CACHE[note_id] = (_STATUS_EPOCH, preview)
+
+
+def _bump_status_epoch() -> None:
+    global _STATUS_EPOCH
+    _STATUS_EPOCH += 1
+    _STATUS_CACHE.clear()
+    _PREVIEW_CACHE.clear()
+
+
+def _on_operation_did_execute(changes, _handler) -> None:
+    """Drop cached statuses when the collection they described has changed."""
+    try:
+        if any(
+            getattr(changes, name, False)
+            for name in ("note_text", "note", "tag", "card", "study_queues", "deck")
+        ):
+            _bump_status_epoch()
+    except Exception:
+        pass
+
+
+def _on_card_will_show(text: str, card, kind: str) -> str:
+    """Append the Reviewer control to the rendered answer side only."""
+    if kind != "reviewAnswer" or not _REVIEWER_BRIDGE_AVAILABLE:
+        return text
+    try:
+        cfg = _reviewer_config()
+        if not _is_configured_card(card, cfg):
+            return text
+        note_id = _card_note_id(card)
+        if note_id is None:
+            return text
+        if _is_locked(card, cfg):
+            return text + reviewer_status.render_control(reviewer_status.locked(note_id))
+        cached = _cached_status(note_id)
+        if cached is not None:
+            return text + reviewer_status.render_control(cached)
+        return text + reviewer_status.render_control(
+            reviewer_status.checking(note_id), request=True
+        )
+    except Exception:
+        print(f"Mining Fixer: could not render the reviewer control\n{traceback.format_exc()}")
+        return text
+
+
+def _on_reviewer_did_show_question(card) -> None:
+    """Warm the status while the question is on screen, before the flip."""
+    if not _REVIEWER_BRIDGE_AVAILABLE:
+        return
+    try:
+        cfg = _reviewer_config()
+        if not _is_configured_card(card, cfg) or _is_locked(card, cfg):
+            return
+        note_id = _card_note_id(card)
+        if note_id is not None:
+            _request_status(note_id)
+    except Exception:
+        print(f"Mining Fixer: reviewer status prefetch failed\n{traceback.format_exc()}")
+
+
+def _update_control(note_id: int, status: reviewer_status.Status) -> None:
+    """Send a status to the control, but only on the card that asked for it."""
+    if mw is None:
+        return
+    reviewer = getattr(mw, "reviewer", None)
+    card = getattr(reviewer, "card", None)
+    if card is None or _card_note_id(card) != note_id:
+        return
+    web = getattr(reviewer, "web", None)
+    if web is None or not hasattr(web, "eval"):
+        return
+    try:
+        web.eval(reviewer_status.render_update_js(note_id, status))
+    except Exception as exc:
+        print(f"Mining Fixer: could not update the reviewer control: {exc}")
+
+
+def _reviewer_shows(note_id: int) -> bool:
+    reviewer = getattr(mw, "reviewer", None) if mw is not None else None
+    card = getattr(reviewer, "card", None)
+    return card is not None and _card_note_id(card) == note_id
+
+
+def _request_status(note_id: int) -> None:
+    """Plan one note in the background; at most one probe runs at a time."""
+    global _STATUS_IN_FLIGHT, _STATUS_PENDING, _STATUS_EPOCH_AT_START
+    if mw is None or getattr(mw, "col", None) is None:
+        return
+    cached = _cached_status(note_id)
+    if cached is not None:
+        if note_id != _FIX_IN_FLIGHT:
+            _update_control(note_id, cached)
+        return
+    if note_id == _STATUS_IN_FLIGHT:
+        return
+    if _STATUS_IN_FLIGHT is not None:
+        _STATUS_PENDING = note_id
+        return
+    _STATUS_IN_FLIGHT = note_id
+    _STATUS_EPOCH_AT_START = _STATUS_EPOCH
+    from .collection_io import plan_preview_in_background
+
+    started = plan_preview_in_background(
+        mw,
+        _reviewer_config(),
+        [note_id],
+        None,
+        lambda preview: _status_done(note_id, preview),
+        lambda exc: _status_failed(note_id, exc),
+    )
+    if not started:
+        _status_failed(note_id, RuntimeError("background planning unavailable"))
+
+
+def _status_from_preview(note_id: int, preview) -> reviewer_status.Status:
+    from .batch import default_ops, select
+
+    error = getattr(preview, "error", None)
+    if error:
+        return reviewer_status.error(note_id, str(error))
+    plan = getattr(preview, "plan", None)
+    if plan is None:
+        return reviewer_status.error(note_id, "the plan could not be built")
+    selection = select(plan, default_ops(_reviewer_config()))
+    neighbours = tuple(getattr(preview, "neighbours", ()) or ())
+    return reviewer_status.status_from_plan(plan, selection, note_id, neighbours)
+
+
+def _status_done(note_id: int, preview) -> None:
+    global _STATUS_IN_FLIGHT, _STATUS_PENDING
+    stale = _STATUS_EPOCH_AT_START != _STATUS_EPOCH
+    try:
+        if not stale:
+            status = _status_from_preview(note_id, preview)
+            _store_status(note_id, status)
+            _store_preview(note_id, preview)
+            if note_id != _FIX_IN_FLIGHT:
+                _update_control(note_id, status)
+    except Exception:
+        print(f"Mining Fixer: reviewer status failed\n{traceback.format_exc()}")
+        if not stale:
+            _update_control(note_id, reviewer_status.error(note_id, "could not read the plan"))
+    finally:
+        _STATUS_IN_FLIGHT = None
+        pending = _STATUS_PENDING
+        _STATUS_PENDING = None
+        if stale and _reviewer_shows(note_id):
+            pending = note_id
+        if pending is not None:
+            _request_status(pending)
+
+
+def _status_failed(note_id: int, exc: Exception) -> None:
+    global _STATUS_IN_FLIGHT, _STATUS_PENDING
+    _STATUS_IN_FLIGHT = None
+    print(f"Mining Fixer: reviewer status check failed: {exc}")
+    if note_id != _FIX_IN_FLIGHT:
+        _update_control(
+            note_id,
+            reviewer_status.error(note_id, "could not check this card — see the debug console"),
+        )
+    pending = _STATUS_PENDING
+    _STATUS_PENDING = None
+    if pending is not None and pending != note_id:
+        _request_status(pending)
+
+
+def _is_reviewer_context(context) -> bool:
+    return all(hasattr(context, name) for name in ("card", "web", "state", "mw"))
+
+
+def _on_js_message(handled, message, context):
+    """Route this add-on's bridge messages; never let the reviewer link handler see them."""
+    request = reviewer_status.parse_message(message)
+    if request is None:
+        return handled
+    try:
+        kind, note_id = request
+        if not _is_reviewer_context(context):
+            return (True, None)
+        card = getattr(context, "card", None)
+        if card is None or _card_note_id(card) != note_id:
+            return (True, None)
+        if kind == "status":
+            _request_status(note_id)
+        else:
+            _start_reviewer_fix(context, note_id)
+    except Exception:
+        print(f"Mining Fixer: reviewer bridge failed\n{traceback.format_exc()}")
+    return (True, None)
+
+
+def _tooltip(message: str) -> None:
+    try:
+        from aqt.utils import tooltip
+
+        tooltip(message, parent=mw)
+    except Exception:
+        print(message)
+
+
+def _show_info(message: str) -> None:
+    try:
+        from aqt.utils import showInfo
+
+        showInfo(message, parent=mw)
+    except Exception:
+        print(message)
+
+
+def _start_reviewer_fix(reviewer, note_id: int) -> None:
+    """Plan the clicked card (and its same-line neighbours), then apply it."""
+    global _FIX_IN_FLIGHT
+    col = getattr(mw, "col", None) if mw is not None else None
+    if _FIX_IN_FLIGHT is not None or col is None:
+        return
+    _FIX_IN_FLIGHT = note_id
+    _update_control(note_id, reviewer_status.fixing(note_id))
+    from .collection_io import plan_preview, plan_preview_in_background
+
+    cached = _cached_preview(note_id)
+    if cached is not None:
+        _fix_plan_ready(reviewer, note_id, cached)
+        return
+    cfg = _reviewer_config()
+    started = plan_preview_in_background(
+        mw,
+        cfg,
+        [note_id],
+        None,
+        lambda preview: _fix_plan_ready(reviewer, note_id, preview),
+        lambda exc: _fix_failed(reviewer, note_id, exc),
+    )
+    if started:
+        return
+    try:
+        preview = plan_preview(col, cfg, [note_id])
+    except Exception as exc:
+        _fix_failed(reviewer, note_id, exc)
+        return
+    _fix_plan_ready(reviewer, note_id, preview)
+
+
+def _fix_plan_ready(reviewer, note_id: int, preview) -> None:
+    global _FIX_IN_FLIGHT
+    col = getattr(mw, "col", None) if mw is not None else None
+    if col is None:
+        _fix_failed(reviewer, note_id, RuntimeError("Anki is not ready"))
+        return
+    try:
+        error = getattr(preview, "error", None)
+        if error:
+            _fix_failed(reviewer, note_id, RuntimeError(str(error)))
+            return
+        plan = getattr(preview, "plan", None)
+        if plan is None:
+            _fix_failed(reviewer, note_id, RuntimeError("the plan could not be built"))
+            return
+        from .batch import default_ops, select
+        from .collection_io import build_batch_decision
+
+        cfg = _reviewer_config()
+        selection = select(plan, default_ops(cfg))
+        neighbours = tuple(getattr(preview, "neighbours", ()) or ())
+        status = reviewer_status.status_from_plan(plan, selection, note_id, neighbours)
+        if not selection.rows:
+            _FIX_IN_FLIGHT = None
+            _store_status(note_id, status)
+            _update_control(note_id, status)
+            _tooltip("Mining Fixer: nothing to fix on this card.")
+            return
+        decision = build_batch_decision(col, plan, selection.rows, cfg)
+        if not decision.row_count():
+            _FIX_IN_FLIGHT = None
+            _bump_status_epoch()
+            _tooltip("Mining Fixer: nothing to fix — the card changed since the check.")
+            _request_status(note_id)
+            return
+        meta = {
+            "kind": "reviewer",
+            "run": plan.version,
+            "deck": cfg.get("deck_name"),
+            "scope": list(getattr(preview, "scope", ()) or ()),
+            "rows": decision.row_count(),
+        }
+        _start_apply(reviewer, note_id, cfg, preview, decision, meta)
+    except Exception as exc:
+        _fix_failed(reviewer, note_id, exc)
+
+
+def _start_apply(reviewer, note_id: int, cfg: dict, preview, decision, meta: dict) -> None:
+    from anki.collection import OpChanges
+    from aqt.operations import CollectionOp
+
+    from .collection_io import apply_plan_to_fixpoint
+
+    if mw is None:
+        _fix_failed(reviewer, note_id, RuntimeError("Anki is not ready"))
+        return
+    parent = mw
+
+    class _Outcome:
+        def __init__(self, result) -> None:
+            self.result = result
+            # The answer is re-rendered by the add-on below; a full Anki reset
+            # would re-fetch the study queue and flip the answer to the question.
+            self.changes = OpChanges()
+
+    def op(col):
+        result = apply_plan_to_fixpoint(
+            col,
+            cfg,
+            tuple(getattr(preview, "scope", ()) or ()),
+            meta,
+            first_decision=decision,
+            take_backup=False,
+            initial_records=getattr(preview, "records_by_id", None),
+        )
+        return _Outcome(result)
+
+    CollectionOp(parent, op).success(
+        lambda outcome: _fix_applied(reviewer, note_id, outcome.result)
+    ).failure(lambda exc: _fix_failed(reviewer, note_id, exc)).run_in_background()
+
+
+def _fix_applied(reviewer, note_id: int, result) -> None:
+    global _FIX_IN_FLIGHT
+    _FIX_IN_FLIGHT = None
+    _bump_status_epoch()
+    writes = int(getattr(result, "writes", 0) or 0)
+    modified = int(getattr(result, "modified", 0) or 0)
+    problems = list(getattr(result, "problems", ()) or ())
+    if problems:
+        _show_info(
+            "Mining Fixer: the fix did not verify:\n\n"
+            + "\n".join(problems)
+            + "\n\nUndo: Tools → Mining Fixer: undo last run."
+        )
+        _update_control(note_id, reviewer_status.error(note_id, "the fix did not verify"))
+    elif writes:
+        _tooltip(
+            f"Mining Fixer: fixed {modified} note(s) ({writes} write(s)). "
+            "Undo: Tools → Mining Fixer: undo last run."
+        )
+        _update_control(note_id, reviewer_status.applied(note_id, modified, writes))
+    else:
+        _tooltip("Mining Fixer: nothing to fix.")
+        _update_control(note_id, reviewer_status.clean(note_id))
+    try:
+        _refresh_after_fix(reviewer)
+    except Exception:
+        print(f"Mining Fixer: reviewer refresh failed\n{traceback.format_exc()}")
+
+
+def _fix_failed(reviewer, note_id: int, exc: Exception) -> None:
+    global _FIX_IN_FLIGHT
+    _FIX_IN_FLIGHT = None
+    print(f"Mining Fixer: could not fix the reviewer card: {exc}")
+    _bump_status_epoch()
+    _update_control(note_id, reviewer_status.error(note_id, "the fix failed"))
+    with contextlib.suppress(Exception):
+        _refresh_after_fix(reviewer)
+    _show_info("Mining Fixer: could not fix this card — see the debug console.")
+
+
+def _refresh_after_fix(reviewer) -> None:
+    """Keep the answer side visible and the host's caches in sync (Q-A9)."""
+    from .collection_io import notify_collection_changed
+
+    notify_collection_changed(reset=False, reload_reviewer=False)
+    if not _redraw_reviewer_answer(reviewer):
+        notify_collection_changed()
+
+
+def _redraw_reviewer_answer(reviewer) -> bool:
+    """Re-render the current answer from the live note, without replaying audio.
+
+    Anki's ``mw.reset()`` marks every change flag, so the reviewer's
+    ``op_executed`` schedules a study-queue re-fetch and the fixed answer
+    disappears behind the question. This is the same render path Anki uses
+    (``_mungeQA`` + ``card_will_show`` + ``_showAnswer``) minus the audio call.
+    """
+    card = getattr(reviewer, "card", None)
+    if card is None:
+        return True
+    try:
+        if hasattr(card, "load"):
+            card.load()
+        if getattr(reviewer, "state", None) != "answer":
+            return True
+        answer = card.answer()
+        munge = getattr(reviewer, "_mungeQA", None)
+        if callable(munge):
+            answer = munge(answer)
+        if gui_hooks is not None:
+            answer = gui_hooks.card_will_show(str(answer), card, "reviewAnswer")
+        web = getattr(reviewer, "web", None)
+        if web is None or not hasattr(web, "eval"):
+            return False
+        web.eval(f"_showAnswer({json.dumps(answer)});")
+        return True
+    except Exception:
+        print(f"Mining Fixer: in-place answer refresh failed\n{traceback.format_exc()}")
+        return False
+
+
 def _on_undo() -> None:
     from aqt.utils import showInfo, showWarning
 
@@ -263,3 +782,14 @@ if gui_hooks is not None:
         gui_hooks.browser_will_show.append(_on_browser_will_show)
     if hasattr(gui_hooks, "reviewer_will_show_context_menu"):
         gui_hooks.reviewer_will_show_context_menu.append(_on_reviewer_context_menu)
+    # The answer-side control needs both the render filter and the bridge. If
+    # either is missing on an older host, no control is rendered.
+    if hasattr(gui_hooks, "webview_did_receive_js_message"):
+        gui_hooks.webview_did_receive_js_message.append(_on_js_message)
+        _REVIEWER_BRIDGE_AVAILABLE = True
+    if _REVIEWER_BRIDGE_AVAILABLE and hasattr(gui_hooks, "card_will_show"):
+        gui_hooks.card_will_show.append(_on_card_will_show)
+    if _REVIEWER_BRIDGE_AVAILABLE and hasattr(gui_hooks, "reviewer_did_show_question"):
+        gui_hooks.reviewer_did_show_question.append(_on_reviewer_did_show_question)
+    if hasattr(gui_hooks, "operation_did_execute"):
+        gui_hooks.operation_did_execute.append(_on_operation_did_execute)

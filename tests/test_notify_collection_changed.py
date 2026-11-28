@@ -61,6 +61,15 @@ def test_notify_resets_mw_and_reloads_reviewer_card(mock_aqt):
     aqt.mw.reviewer.card.load.assert_called_once()
 
 
+def test_notify_can_skip_the_reset_and_reviewer_reload(mock_aqt):
+    # The reviewer control re-renders the answer itself: a full reset would
+    # re-fetch the study queue and flip the fixed answer back to the question.
+    ci, aqt = mock_aqt
+    ci.notify_collection_changed(reset=False, reload_reviewer=False)
+    aqt.mw.reset.assert_not_called()
+    aqt.mw.reviewer.card.load.assert_not_called()
+
+
 def test_notify_refreshes_open_browser(mock_aqt):
     ci, aqt = mock_aqt
     fake_note = types.SimpleNamespace()

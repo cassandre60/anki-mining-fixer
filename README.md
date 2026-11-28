@@ -200,6 +200,14 @@ you press Apply. Cards that end the run with nothing left to do get the
 - **In the Reviewer: right-click → "Mining Fixer: fix current card" (or press the shortcut, default `Ctrl+Alt+F`)** —
   fixes the card currently under review without switching to the Browser.
 
+- **On the back of a mining card: a small control.** Green ("Nothing to fix")
+  means the add-on checked this card and its same-line neighbours and found
+  nothing left to write; clickable means it needs fixing. One click applies the
+  same fix the dialogs apply, then the card re-renders and the control turns
+  green. The control is injected into the rendered answer by the add-on — the
+  card template is never edited — and a second click writes nothing. Undo is
+  the usual `Tools → Mining Fixer: undo last run`.
+
 - **In the Browser: select notes → right-click → "Mining Fixer: batch-fix
   selection…" (or press the shortcut, default `Ctrl+Alt+F`)** — the bulk mode: select any number of cards, press **Fix N
   note(s)**, done. The shortcut key can be changed or disabled via `"shortcut_fix"` in the add-on config (Tools → Add-ons → Config). On clean success, a non-blocking tooltip confirms completion

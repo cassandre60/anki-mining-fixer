@@ -74,6 +74,10 @@ def loaded_addon(monkeypatch):
         browser_will_show_context_menu=[],
         browser_will_show=[],
         reviewer_will_show_context_menu=[],
+        card_will_show=[],
+        reviewer_did_show_question=[],
+        webview_did_receive_js_message=[],
+        operation_did_execute=[],
     )
     qt: Any = types.ModuleType("aqt.qt")
     qt.QAction = lambda text, parent=None: _Action(text)
@@ -138,6 +142,8 @@ def test_entry_point_survives_a_missing_main_window(monkeypatch):
     monkeypatch.setitem(sys.modules, "aqt.utils", utils)
     module = importlib.import_module("mining_fixer")
     assert module._menu_added is False
+    assert module._REVIEWER_BRIDGE_AVAILABLE is False
+    assert module._on_card_will_show("<div>", None, "reviewAnswer") == "<div>"
     _purge("mining_fixer")
 
 
@@ -368,3 +374,110 @@ def test_undo_keeps_run_log_when_all_writes_fail(loaded_addon, monkeypatch, tmp_
     loaded_addon._on_undo()
     assert log_file.exists(), "undo log must not be archived when no writes landed"
     assert any("undo log kept" in msg for msg in warnings)
+
+
+# --- Reviewer answer-side control ---------------------------------------
+
+
+def _reviewer_card(nid=123, mid=42, tags=()):
+    note = types.SimpleNamespace(mid=mid, has_tag=lambda tag: tag in tags)
+    return types.SimpleNamespace(nid=nid, note=lambda: note)
+
+
+def _configure_reviewer_mw(loaded_addon, mid=42):
+    aqt_mod = sys.modules["aqt"]
+    aqt_mod.mw.col = types.SimpleNamespace(
+        models=types.SimpleNamespace(id_for_name=lambda name: mid)
+    )
+    aqt_mod.mw.addonManager = types.SimpleNamespace(
+        getConfig=lambda name: {
+            "note_type_name": "Mining",
+            "optout_tag": "no-autofill",
+            "applied_tag": "auto-filled",
+        }
+    )
+
+
+def test_reviewer_control_hooks_are_registered(loaded_addon):
+    hooks = sys.modules["aqt"].gui_hooks
+    assert loaded_addon._on_js_message in hooks.webview_did_receive_js_message
+    assert loaded_addon._on_card_will_show in hooks.card_will_show
+    assert loaded_addon._on_reviewer_did_show_question in hooks.reviewer_did_show_question
+    assert loaded_addon._on_operation_did_execute in hooks.operation_did_execute
+
+
+def test_card_will_show_leaves_the_question_and_previews_alone(loaded_addon):
+    for kind in ("reviewQuestion", "previewAnswer", "clayoutAnswer"):
+        assert loaded_addon._on_card_will_show("<div>card</div>", None, kind) == ("<div>card</div>")
+
+
+def test_card_will_show_renders_a_checking_control(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
+    assert "<div>answer</div>" in out
+    assert loaded_addon.reviewer_status.ELEMENT_ID in out
+    assert "Checking card" in out
+    assert "mining_fixer:reviewer:status:123" in out
+
+
+def test_card_will_show_marks_an_opted_out_card_locked(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    out = loaded_addon._on_card_will_show(
+        "<div>answer</div>", _reviewer_card(tags=("no-autofill",)), "reviewAnswer"
+    )
+    assert "Locked (no-autofill)" in out
+    assert "mining_fixer:reviewer:status" not in out
+
+
+def test_card_will_show_ignores_other_note_types(loaded_addon):
+    _configure_reviewer_mw(loaded_addon, mid=42)
+    out = loaded_addon._on_card_will_show(
+        "<div>answer</div>", _reviewer_card(mid=99), "reviewAnswer"
+    )
+    assert out == "<div>answer</div>"
+
+
+def test_bridge_status_message_routes_only_for_the_current_card(loaded_addon, monkeypatch):
+    calls: list[int] = []
+    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+    reviewer = types.SimpleNamespace(
+        card=types.SimpleNamespace(nid=123),
+        web=types.SimpleNamespace(eval=lambda js: None),
+        state="answer",
+        mw=sys.modules["aqt"].mw,
+    )
+    assert loaded_addon._on_js_message(
+        (False, None), "mining_fixer:reviewer:status:123", reviewer
+    ) == (True, None)
+    assert calls == [123]
+    # A late message from a card the user already left must not retarget.
+    assert loaded_addon._on_js_message(
+        (False, None), "mining_fixer:reviewer:status:999", reviewer
+    ) == (True, None)
+    assert calls == [123]
+
+
+def test_bridge_fix_message_routes_to_the_fix(loaded_addon, monkeypatch):
+    calls: list[int] = []
+    monkeypatch.setattr(
+        loaded_addon,
+        "_start_reviewer_fix",
+        lambda reviewer, nid: calls.append(nid),
+    )
+    reviewer = types.SimpleNamespace(
+        card=types.SimpleNamespace(nid=123),
+        web=types.SimpleNamespace(eval=lambda js: None),
+        state="answer",
+        mw=sys.modules["aqt"].mw,
+    )
+    assert loaded_addon._on_js_message(
+        (False, None), "mining_fixer:reviewer:fix:123", reviewer
+    ) == (True, None)
+    assert calls == [123]
+
+
+def test_foreign_bridge_messages_are_not_swallowed(loaded_addon):
+    assert loaded_addon._on_js_message((False, None), "other:thing", object()) == (
+        False,
+        None,
+    )
