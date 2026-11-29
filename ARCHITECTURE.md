@@ -15,10 +15,12 @@ mining_fixer/                 the add-on (Anki imports this folder as a package)
 ├── applier.py       pure   Plan + live values → ApplyDecision (writes / skips)
 │                           + write timing, chunking, verification, undo
 ├── batch.py         pure   batch policy: tiers, group/note atomicity, review
+├── reviewer_status.py pure Reviewer card control: status mapping + HTML/JS
 ├── collection_io.py  Anki  read the collection, execute a decision, run logs
 ├── preview_dialog.py  Qt   per-row dialog: rows, checkboxes, tabs, Apply
 ├── batch_dialog.py    Qt   counts-only dialog: tiers, review shortlist, dry run
-├── __init__.py        Qt   entry point: Tools actions + Browser context menu
+├── __init__.py        Qt   entry point: Tools actions, Browser/Reviewer wiring,
+│                           reviewer answer-side control (status + one-click fix)
 ├── config.json            defaults (Anki merges user edits from meta.json)
 └── manifest.json          packaging metadata (package id, version)
 
@@ -82,6 +84,24 @@ to `build_plan(..., neighbour_note_ids=...)` for the `scene-neighbour` badge.
 Later passes of one Apply re-plan the same scope with the expansion off, so
 the target set never drifts after the preview (Q-C4).
 
+**Reviewer control.** The answer side of a configured card gets a small
+control injected at render time (`gui_hooks.card_will_show`, kind
+`reviewAnswer`, plus `reviewer_did_show_answer` for the status probe),
+floating in the reviewer's bottom-right corner so it takes no layout space
+and depends on no template-specific element. Its status is the same plan, not
+a tag read: `__init__._request_status` runs `collection_io.plan_preview` for
+the current note on Anki's background task manager and maps `batch.select`
+through `reviewer_status.status_from_plan`. The control is **hidden unless
+actionable** — it is shown only when the plan selects rows for the card or
+its same-line neighbours, while fixing, and as the post-click `Fixed ✓`;
+clean, no-source, guarded, locked, checking and error states draw nothing
+visible (a hidden placeholder exists only while the plan is checked, then is
+replaced or removed). A click reuses the cached `Preview`,
+re-asserts it with `build_batch_decision`, writes through
+`apply_plan_to_fixpoint`, and re-renders the answer in place. The status/HTML
+rules live in the pure `reviewer_status.py`; the Anki hooks, background work
+and host refresh stay in `__init__.py`.
+
 **Batch path.** For a large selection the plan is reduced by `batch.select`
 before anything is decided: a policy of allowed ops (lossless by default;
 Sentence expansion and Source replacement are opt-in), *note* atomicity (any
@@ -104,7 +124,7 @@ the first write, chunked apply, post-write verification.
 - `NoteState`, `ApplyDecision` (`applier.py`) — the live values read back at
   apply time and the resulting writes/skips.
 
-`PLAN_VERSION` (currently **9**) is bumped whenever the plan's meaning changes;
+`PLAN_VERSION` (currently **10**) is bumped whenever the plan's meaning changes;
 it is recorded in every audit log so old and new plans are distinguishable.
 
 ## The nine ops

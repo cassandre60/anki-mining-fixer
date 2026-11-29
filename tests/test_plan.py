@@ -3301,3 +3301,33 @@ def test_propagated_rows_carry_the_scene_neighbour_badge():
     assert neighbour_rows
     assert all("scene-neighbour" in w.badges for w in neighbour_rows)
     assert all("scene-neighbour" not in w.badges for w in plan.writes if w.note_id == 1_000_000)
+
+
+def test_furigana_line_break_drift_is_regenerated():
+    # Issue #26: a ruby whose base text matches the sentence but whose
+    # line breaks are misplaced must not be reported as "nothing to fix".
+    cfg = {**CFG, "batch_regenerate_furigana": True}
+    sentence = "岡部は呼び掛ける<br>テスト"
+    ruby_drift = "岡部[おかべ]は<br>呼[よ]び 掛[か]ける<br><br>テスト"
+    card = rec(
+        1,
+        {
+            "Expression": "呼び掛ける",
+            "reading": "よびかける",
+            "furigana": "呼び掛ける[よびかける]",
+            "Sentence": sentence,
+            "Sentence (furigana)": ruby_drift,
+            "Sentence Audio": "[sound:x.webm]",
+            "Source": "Show.mp4 (1m00s)",
+            "cloze-body": "呼び掛ける",
+        },
+        tags=("yomitan",),
+    )
+
+    def gen(s: str) -> str:
+        return "岡部[おかべ]は呼[よ]び掛[か]ける<br>テスト"
+
+    plan = build_plan([card], cfg, scope_note_ids=[1], furigana_generator=gen)
+    rubies = [w for w in plan.writes if w.field == FURIGANA_FIELD]
+    assert len(rubies) == 1
+    assert rubies[0].op == OP_REGENERATE_FURIGANA

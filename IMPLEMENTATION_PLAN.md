@@ -132,6 +132,7 @@ below, never as silent scope creep inside a coding session.
 | T33 | `test_plan.py` (`test_bold_repair_covers_full_inflected_verb_not_bare_stem`); closes #11 |
 | T34 | `test_normalize.py` (`test_normalize_parens_*`), `test_plan.py` (Sentence-field-only scope, shipped default); issue #16 |
 | T35 | `test_plan.py` (`test_expansion_anchors_on_inflected_verb_surface_issue_15`, `test_bold_repair_covers_nominalized_adjective_span`); closes #15, #17 |
+| T37 | `tests/test_reviewer_status.py` (status mapping, HTML escaping, bridge parsing), `tests/test_addon_load.py` (hook registration, `reviewAnswer`-only rendering, locked state, bridge routing), `tests/test_notify_collection_changed.py` (reset/reload flags); live-GUI pass is Ring 3 |
 
 - **T13 — Dimension picker in the batch window (B7) — superseded.** Built
   on 2026-11-16 with three checkboxes (scene / arrows / furigana) and pure
@@ -432,6 +433,39 @@ below, never as silent scope creep inside a coding session.
     older hosts working when the task manager is unavailable. Pinned by
     `tests/test_replan.py`, `tests/test_background_plan.py` and
     `tests/test_preview_model.py`.
+- **T37 — Reviewer answer-side control (issue #24).** The back of a configured
+  card now carries a small control, injected at render time via
+  `gui_hooks.card_will_show` (`kind == "reviewAnswer"`) — never a template or
+  field edit. It floats in the reviewer's bottom-right corner (fixed position,
+  relative units, no template-specific selector), so it takes no layout space
+  and does not depend on the template's structure. Its status is the real plan
+  (`collection_io.plan_preview` + `batch.select`), planned off-thread while the
+  question is on screen and cached per note for one collection epoch, so a
+  result cannot outlive the state it described. The control is **hidden unless
+  actionable**: it appears for `NEEDS` (the plan selects rows for the card or
+  its same-line neighbours), `FIXING`, and `FIXED`; clean, no-source, guarded,
+  locked, checking and error states draw nothing visible (a hidden placeholder
+  exists only while the plan is checked, then is replaced or removed). A
+  successful click leaves
+  **Fixed ✓** on that card until the reviewer moves on; the next card starts
+  hidden unless it needs work. A click reuses the status plan (Q-P1),
+  re-asserts it against the live collection (`build_batch_decision`) and
+  applies it through `apply_plan_to_fixpoint` (fixpoint, run log, `auto-filled`);
+  one fix runs at a time, and a second click writes nothing. After the write
+  the answer is re-rendered in place (`_mungeQA` + `card_will_show` +
+  `_showAnswer`, no audio replay, no study-queue re-fetch), with
+  `notify_collection_changed(reset=True)` as the fallback; the Browser /
+  EditCurrent refresh still runs (Q-A9, `notify_collection_changed(reset=...,
+  reload_reviewer=...)`). The MeCab tokenizer is cached per support directory
+  behind one lock so a per-card probe cannot leak a process. Pure state and
+  HTML live in `reviewer_status.py`; the Anki wiring stays in `__init__.py`, so
+  the layer boundary is unchanged. `reviewer_control` (default true) is the
+  on/off escape hatch until the settings window (issue #27) exists. Pinned by
+  `tests/test_reviewer_status.py`,
+  `tests/test_addon_load.py` (hook registration, `reviewAnswer`-only
+  rendering, hidden clean/locked states, fixed feedback, bridge routing) and
+  `tests/test_notify_collection_changed.py` (the reset/reload flags); the
+  live-GUI pass is a Ring 3 manual step (`TEST_STRATEGY.md`).
 
 ## Backlog
 

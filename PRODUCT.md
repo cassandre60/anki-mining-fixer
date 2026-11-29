@@ -45,6 +45,14 @@ anything and without risking a field they have hand-edited.
    add-on touching the live collection at all.
 4. **Read the run.** Every run also produces a Markdown report (per-card
    table) and a JSON plan log (every old value) for auditing outside Anki.
+5. **Fix while reviewing.** The back of a configured card carries a small
+   control rendered by the add-on (never by editing the card template), floating
+   in the reviewer's bottom-right corner so it takes no layout space. It appears
+   **only when the add-on has work to do** — the card or a same-line neighbour
+   needs a row. Nothing to fix, no source sibling, a guard, or a locked card
+   shows no control at all. One click applies the same fix the dialogs apply;
+   the control then stays as a green **Fixed ✓** on that card until the next
+   card.
 
 ## Principles
 
@@ -57,6 +65,10 @@ anything and without risking a field they have hand-edited.
   with the prior spelling logged, empty glossary shells render as nothing, and
   tags only grow).
 - **Preview before apply.** Nothing is written until the user accepts rows.
+  The one exception is the Reviewer control: clicking it *is* the acceptance.
+  It appears only when actionable, names the writes and same-line neighbours
+  it will apply, and every write stays logged and undoable — the same plan the
+  preview would show, not a second policy.
 - **Report, don't guess.** Ambiguity (two plausible bold targets, divergent
   parents, unreadable provenance) becomes a visible reason or warning.
 - **Offline.** No network access of any kind.

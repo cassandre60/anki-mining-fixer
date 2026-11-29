@@ -283,6 +283,8 @@ later. Status is one of *shipped*, *documented* (no code yet).
 | A report a human can read, not a data dump | `report.render_batch_summary`, `README.md` | shipped |
 | Never crash the author's machine again | `AGENTS.md` §2 rules 2–3, Lessons Learned | shipped (rules in force) |
 | Fixing a selected card also fixes its neighbours (checkbox); do not re-fix a card that is already fixed | `IMPLEMENTATION_PLAN.md` B12 | documented (no code yet) |
+| A control on the card itself: hidden unless the add-on has work, one click applies the fix (current card + same-line neighbours), then leaves **Fixed ✓** on that card | `IMPLEMENTATION_PLAN.md` T37, `QUALITY.md` Q-A12, `reviewer_status.py` | shipped (T37, 2026-11-29) |
+| A settings window for the reviewer control and every existing feature switch | GitHub issue #27, `README.md` | documented (no code yet) |
 
 ## Other candidates (already listed elsewhere)
 

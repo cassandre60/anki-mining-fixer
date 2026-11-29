@@ -49,6 +49,7 @@ from .normalize import (
     detect_inline_readings,
     furigana_base,
     furigana_base_matches,
+    furigana_format_matches,
     is_empty_glossary_shell,
     kana_fold,
     norm_reading,
@@ -71,7 +72,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 9
+PLAN_VERSION = 10
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -1190,17 +1191,23 @@ def _furigana_write_for(
         ):
             return None, None, None
 
-    stale = bool(current.strip()) and not furigana_base_matches(current, sentence)
+    stale = bool(current.strip()) and (
+        not furigana_base_matches(current, sentence)
+        or not furigana_format_matches(current, sentence)
+    )
     # If the ruby already describes the sentence and carries real readings,
     # do not overwrite it — even when the engine would produce a different
     # reading. This preserves show-specific overrides (issue #9) and avoids
     # clobbering a valid ruby when only markup (bold) changed in the
     # sentence. Plain-text (bracket-less) ruby is always regenerated.
+    # A formatting drift (messed-up line breaks) is *not* "only markup": the
+    # ruby no longer mirrors the sentence's structure, so regeneration is
+    # allowed even when the base text and readings already match.
     # When stripping inline readings (`allow_override=True`), allow regeneration
     # so the override can apply if the existing ruby still had dictionary readings.
     if not allow_override and not stale and current.strip() and ("[" in current and "]" in current):
         return None, None, None
-    if not allow_override and generated == current and not stale:
+    if not allow_override and generated == current:
         return None, None, None
     if not furigana_base_matches(generated, sentence):
         return (

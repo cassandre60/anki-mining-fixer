@@ -74,6 +74,11 @@ def loaded_addon(monkeypatch):
         browser_will_show_context_menu=[],
         browser_will_show=[],
         reviewer_will_show_context_menu=[],
+        card_will_show=[],
+        reviewer_did_show_question=[],
+        reviewer_did_show_answer=[],
+        webview_did_receive_js_message=[],
+        operation_did_execute=[],
     )
     qt: Any = types.ModuleType("aqt.qt")
     qt.QAction = lambda text, parent=None: _Action(text)
@@ -138,6 +143,8 @@ def test_entry_point_survives_a_missing_main_window(monkeypatch):
     monkeypatch.setitem(sys.modules, "aqt.utils", utils)
     module = importlib.import_module("mining_fixer")
     assert module._menu_added is False
+    assert module._REVIEWER_BRIDGE_AVAILABLE is False
+    assert module._on_card_will_show("<div>", None, "reviewAnswer") == "<div>"
     _purge("mining_fixer")
 
 
@@ -368,3 +375,184 @@ def test_undo_keeps_run_log_when_all_writes_fail(loaded_addon, monkeypatch, tmp_
     loaded_addon._on_undo()
     assert log_file.exists(), "undo log must not be archived when no writes landed"
     assert any("undo log kept" in msg for msg in warnings)
+
+
+# --- Reviewer answer-side control ---------------------------------------
+
+
+def _reviewer_card(nid=123, mid=42, tags=()):
+    note = types.SimpleNamespace(mid=mid, has_tag=lambda tag: tag in tags)
+    return types.SimpleNamespace(nid=nid, note=lambda: note)
+
+
+def _configure_reviewer_mw(loaded_addon, mid=42, config=None):
+    aqt_mod = sys.modules["aqt"]
+    aqt_mod.mw.col = types.SimpleNamespace(
+        models=types.SimpleNamespace(id_for_name=lambda name: mid)
+    )
+    values = {
+        "note_type_name": "Mining",
+        "optout_tag": "no-autofill",
+        "applied_tag": "auto-filled",
+    }
+    values.update(config or {})
+    aqt_mod.mw.addonManager = types.SimpleNamespace(getConfig=lambda name: values)
+
+
+def test_reviewer_control_hooks_are_registered(loaded_addon):
+    hooks = sys.modules["aqt"].gui_hooks
+    assert loaded_addon._on_js_message in hooks.webview_did_receive_js_message
+    assert loaded_addon._on_card_will_show in hooks.card_will_show
+    assert loaded_addon._on_reviewer_did_show_question in hooks.reviewer_did_show_question
+    assert loaded_addon._on_reviewer_did_show_answer in hooks.reviewer_did_show_answer
+    assert loaded_addon._on_operation_did_execute in hooks.operation_did_execute
+
+
+def test_card_will_show_leaves_the_question_and_previews_alone(loaded_addon):
+    for kind in ("reviewQuestion", "previewAnswer", "clayoutAnswer"):
+        assert loaded_addon._on_card_will_show("<div>card</div>", None, kind) == ("<div>card</div>")
+
+
+def test_card_will_show_renders_a_hidden_placeholder_while_unknown(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
+    assert "<div>answer</div>" in out
+    assert loaded_addon.reviewer_status.ELEMENT_ID in out
+    assert "display:none" in out
+    assert "<button" not in out
+
+
+def test_card_will_show_hides_an_opted_out_card(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    out = loaded_addon._on_card_will_show(
+        "<div>answer</div>", _reviewer_card(tags=("no-autofill",)), "reviewAnswer"
+    )
+    assert out == "<div>answer</div>"
+
+
+def test_card_will_show_hides_a_cached_clean_status(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    rs = loaded_addon.reviewer_status
+    status = rs.clean(123)
+    loaded_addon._STATUS_CACHE[123] = (loaded_addon._STATUS_EPOCH, status)
+    out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
+    assert out == "<div>answer</div>"
+
+
+def test_card_will_show_renders_a_cached_needs_status_above_the_template(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    rs = loaded_addon.reviewer_status
+    status = rs.Status(rs.State.NEEDS, 123, "Fix this card", "2 writes")
+    loaded_addon._STATUS_CACHE[123] = (loaded_addon._STATUS_EPOCH, status)
+    out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
+    assert "Fix this card" in out
+    assert "display:none" not in out
+    assert "onclick" in out
+    # The control is in normal flow, above the template's own content.
+    assert out.index("Fix this card") < out.index("<div>answer</div>")
+
+
+def test_card_will_show_keeps_a_fixed_status_visible(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    rs = loaded_addon.reviewer_status
+    loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2))
+    out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
+    assert "Fixed ✓" in out
+    assert "display:none" not in out
+
+
+def test_a_fixed_confirmation_survives_a_collection_bump(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    rs = loaded_addon.reviewer_status
+    loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2))
+    loaded_addon._bump_status_epoch()
+    out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
+    assert "Fixed ✓" in out
+
+
+def test_reviewer_did_show_answer_requests_the_status(loaded_addon, monkeypatch):
+    _configure_reviewer_mw(loaded_addon)
+    calls: list[int] = []
+    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+    loaded_addon._on_reviewer_did_show_answer(_reviewer_card())
+    assert calls == [123]
+
+
+def test_update_control_never_injects_on_the_question_side(loaded_addon):
+    aqt_mod = sys.modules["aqt"]
+    evals: list[str] = []
+    reviewer = types.SimpleNamespace(
+        card=types.SimpleNamespace(nid=123),
+        state="question",
+        web=types.SimpleNamespace(eval=lambda js: evals.append(js)),
+    )
+    aqt_mod.mw.reviewer = reviewer
+    status = loaded_addon.reviewer_status.Status(
+        loaded_addon.reviewer_status.State.NEEDS, 123, "Fix this card"
+    )
+    loaded_addon._update_control(123, status)
+    assert evals == []
+    reviewer.state = "answer"
+    loaded_addon._update_control(123, status)
+    assert len(evals) == 1
+    assert "insertAdjacentHTML" in evals[0]
+
+
+def test_card_will_show_ignores_other_note_types(loaded_addon):
+    _configure_reviewer_mw(loaded_addon, mid=42)
+    out = loaded_addon._on_card_will_show(
+        "<div>answer</div>", _reviewer_card(mid=99), "reviewAnswer"
+    )
+    assert out == "<div>answer</div>"
+
+
+def test_card_will_show_honours_the_off_switch(loaded_addon):
+    _configure_reviewer_mw(loaded_addon, config={"reviewer_control": False})
+    out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
+    assert out == "<div>answer</div>"
+
+
+def test_bridge_status_message_routes_only_for_the_current_card(loaded_addon, monkeypatch):
+    calls: list[int] = []
+    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+    reviewer = types.SimpleNamespace(
+        card=types.SimpleNamespace(nid=123),
+        web=types.SimpleNamespace(eval=lambda js: None),
+        state="answer",
+        mw=sys.modules["aqt"].mw,
+    )
+    assert loaded_addon._on_js_message(
+        (False, None), "mining_fixer:reviewer:status:123", reviewer
+    ) == (True, None)
+    assert calls == [123]
+    # A late message from a card the user already left must not retarget.
+    assert loaded_addon._on_js_message(
+        (False, None), "mining_fixer:reviewer:status:999", reviewer
+    ) == (True, None)
+    assert calls == [123]
+
+
+def test_bridge_fix_message_routes_to_the_fix(loaded_addon, monkeypatch):
+    calls: list[int] = []
+    monkeypatch.setattr(
+        loaded_addon,
+        "_start_reviewer_fix",
+        lambda reviewer, nid: calls.append(nid),
+    )
+    reviewer = types.SimpleNamespace(
+        card=types.SimpleNamespace(nid=123),
+        web=types.SimpleNamespace(eval=lambda js: None),
+        state="answer",
+        mw=sys.modules["aqt"].mw,
+    )
+    assert loaded_addon._on_js_message(
+        (False, None), "mining_fixer:reviewer:fix:123", reviewer
+    ) == (True, None)
+    assert calls == [123]
+
+
+def test_foreign_bridge_messages_are_not_swallowed(loaded_addon):
+    assert loaded_addon._on_js_message((False, None), "other:thing", object()) == (
+        False,
+        None,
+    )

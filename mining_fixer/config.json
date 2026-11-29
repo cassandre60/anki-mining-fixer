@@ -3,6 +3,7 @@
   "deck_name": "My Life Decks::Japanese::My New Japanese Deck",
   "note_type_name": "Japanese Note type (Sentence card by Default)",
   "shortcut_fix": "Ctrl+Alt+F",
+  "reviewer_control": true,
   "window_days": 3,
   "preview_last_n": 30,
   "scene_auto_gap_hours": 6,

@@ -15,6 +15,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
@@ -334,16 +335,34 @@ class JapaneseSupportMorphTokenizer:
             return []
 
 
+#: One MeCab pipe per Japanese Support directory. Reused across plans so a
+#: per-card status check does not leak a subprocess for every card.
+_MORPH_TOKENIZERS: dict[str, JapaneseSupportMorphTokenizer] = {}
+_MORPH_TOKENIZER_LOCK = threading.Lock()
+
+
 def japanese_support_morph_tokenizer(col) -> Callable[[str], Sequence[MorphToken]] | None:
-    """Morphological tokenizer backed by Japanese Support's MeCab, or None."""
+    """Morphological tokenizer backed by Japanese Support's MeCab, or None.
+
+    The tokenizer is cached per support directory and its pipe is guarded by
+    one lock. The Reviewer control plans one card at a time, so a fresh
+    ``JapaneseSupportMorphTokenizer`` per plan would spawn a MeCab subprocess
+    for every reviewed card and never terminate it; reusing one also keeps
+    concurrent plans from interleaving reads on the same pipe.
+    """
     support_dir = _japanese_support_support_dir()
     if support_dir is None:
         return None
-    tok = JapaneseSupportMorphTokenizer(support_dir)
+    with _MORPH_TOKENIZER_LOCK:
+        tok = _MORPH_TOKENIZERS.get(support_dir)
+        if tok is None:
+            tok = JapaneseSupportMorphTokenizer(support_dir)
+            _MORPH_TOKENIZERS[support_dir] = tok
     media_strip = col.media.strip if col is not None and hasattr(col, "media") else (lambda s: s)
 
     def tokenize(text: str) -> Sequence[MorphToken]:
-        return tok.tokenize(media_strip(text or ""))
+        with _MORPH_TOKENIZER_LOCK:
+            return tok.tokenize(media_strip(text or ""))
 
     return tokenize
 
@@ -565,39 +584,50 @@ def apply_decision(col, decision: ApplyDecision) -> int:
     return modified
 
 
-def notify_collection_changed(browser=None) -> None:
+def notify_collection_changed(
+    browser=None, *, reset: bool = True, reload_reviewer: bool = True
+) -> None:
     """Notify Anki and any open editors/views that collection data has changed.
 
     When notes are written to the database via col.update_note:
-    1. mw.reset() synthesizes OpChanges and fires gui_hooks.operation_did_execute,
-       gui_hooks.state_did_reset, and mw.update_undo_actions. This tells Anki's
-       reviewer, deck browser, and any open webviews (Svelte/JS) to reload.
-    2. If a Browser is open (or was passed in), its table model and current editor
+    1. If ``reload_reviewer`` is true, ``card.load()`` clears the reviewer's
+       cached note so opening the browser from the reviewer cannot load stale
+       field data.
+    2. If ``reset`` is true, ``mw.reset()`` synthesizes OpChanges and fires
+       ``gui_hooks.operation_did_execute``, ``gui_hooks.state_did_reset``, and
+       ``mw.update_undo_actions``. This tells Anki's reviewer, deck browser,
+       and any open webviews (Svelte/JS) to reload.
+    3. If a Browser is open (or was passed in), its table model and current editor
        are refreshed with the newly written note data from the database.
        Crucially, if the browser editor is not refreshed, closing the browser or
        switching cards causes Anki's editor saveNow() to flush stale editor
        contents back to SQLite, silently overwriting and reverting the applied fix!
-    3. If mw.reviewer.card is loaded, card.load() clears the cached _note so opening
-       the browser from the reviewer will not load stale note data.
     4. If EditCurrent is open, its editor is refreshed as well.
+
+    The reviewer card control passes ``reset=False, reload_reviewer=False``:
+    it re-renders the current answer itself, so a full reset would re-fetch the
+    study queue (flipping the answer back to the question) or replay audio.
+    The Browser/EditCurrent refresh below still runs in that path.
     """
     if mw is None or getattr(mw, "col", None) is None:
         return
 
     # 1. Clear cached _note on reviewer card if reviewing
-    try:
-        reviewer = getattr(mw, "reviewer", None)
-        card = getattr(reviewer, "card", None)
-        if card is not None and hasattr(card, "load"):
-            card.load()
-    except Exception as exc:
-        print(f"Mining Fixer: reviewer card reload failed: {exc}")
+    if reload_reviewer:
+        try:
+            reviewer = getattr(mw, "reviewer", None)
+            card = getattr(reviewer, "card", None)
+            if card is not None and hasattr(card, "load"):
+                card.load()
+        except Exception as exc:
+            print(f"Mining Fixer: reviewer card reload failed: {exc}")
 
     # 2. Global Anki reset (OpChanges, gui_hooks, undo actions)
-    try:
-        mw.reset()
-    except Exception as exc:
-        print(f"Mining Fixer: mw.reset failed: {exc}")
+    if reset:
+        try:
+            mw.reset()
+        except Exception as exc:
+            print(f"Mining Fixer: mw.reset failed: {exc}")
 
     # 3. Locate open browser if not provided
     if browser is None:

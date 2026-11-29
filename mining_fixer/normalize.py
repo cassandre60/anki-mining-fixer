@@ -37,6 +37,7 @@ __all__ = [
     "reading_from_furigana",
     "repair_sentence",
     "furigana_base_matches",
+    "furigana_format_matches",
     "strip_furigana_annotation_space",
     "word_key",
     "strip_renderable",
@@ -307,6 +308,44 @@ def furigana_base_matches(generated: str, sentence: str) -> bool:
     return _WHITESPACE_RE.sub("", strip_renderable(base)) == _WHITESPACE_RE.sub(
         "", strip_renderable(plain_sentence)
     )
+
+
+def furigana_format_matches(ruby: str, sentence: str) -> bool:
+    """True when the ruby's line-break layout matches the sentence's.
+
+    The ruby carries per-kanji readings in brackets and extra inter-word
+    spacing that the sentence does not, so those are stripped first: only the
+    base characters and ``<br>``/newline break markers remain. The character
+    counts of the content between consecutive breaks are then compared —
+    identical break placement yields identical counts, while a misplaced,
+    added or dropped break does not. This is what catches the "line breaks
+    messed up" defect that ``furigana_base_matches`` (which ignores all
+    whitespace) cannot see. Pure.
+    """
+
+    def _segments(text: str) -> list[int]:
+        text = _FURIGANA_ANNOTATION_RE.sub("", text or "")
+        # Treat <br> (and newlines) as the only break markers; protect them
+        # from the markup stripper below.
+        text = re.sub(r"<br\s*/?>", "\n", text, flags=re.IGNORECASE)
+        # Strip the remaining markup (sound tags, images, bold spans, ...) so a
+        # bolded word does not masquerade as a break-position difference.
+        if "[" in text:
+            text = _SOUND_RE.sub("", text)
+            text = _ANKI_REF_RE.sub("", text)
+        if "<" in text:
+            text = _IMG_RE.sub("", text)
+            text = _TAG_RE.sub("", text)
+        if "&" in text:
+            text = html.unescape(text)
+        text = unicodedata.normalize("NFKC", text)
+        text = _INVISIBLE_RE.sub("", text)
+        # Drop every other whitespace run so inter-word spacing in the ruby
+        # does not masquerade as a break.
+        text = re.sub(r"[^\S\n]+", "", text)
+        return [len(seg) for seg in text.split("\n")]
+
+    return _segments(ruby) == _segments(sentence)
 
 
 #: Tags whose presence alone carries no information: a field holding only
