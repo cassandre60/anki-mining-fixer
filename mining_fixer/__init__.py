@@ -309,11 +309,10 @@ def _store_preview(note_id: int, preview) -> None:
 
 
 def _bump_status_epoch() -> None:
-    global _STATUS_EPOCH, _PREVIEW_SLOT, _FIXED_SLOT
+    global _STATUS_EPOCH, _PREVIEW_SLOT
     _STATUS_EPOCH += 1
     _STATUS_CACHE.clear()
     _PREVIEW_SLOT = None
-    _FIXED_SLOT = None
 
 
 def _on_operation_did_execute(changes, _handler) -> None:

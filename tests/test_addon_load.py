@@ -461,6 +461,15 @@ def test_card_will_show_keeps_a_fixed_status_visible(loaded_addon):
     assert "display:none" not in out
 
 
+def test_a_fixed_confirmation_survives_a_collection_bump(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    rs = loaded_addon.reviewer_status
+    loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2))
+    loaded_addon._bump_status_epoch()
+    out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
+    assert "Fixed ✓" in out
+
+
 def test_reviewer_did_show_answer_requests_the_status(loaded_addon, monkeypatch):
     _configure_reviewer_mw(loaded_addon)
     calls: list[int] = []

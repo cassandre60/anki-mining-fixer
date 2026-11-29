@@ -436,9 +436,9 @@ below, never as silent scope creep inside a coding session.
 - **T37 — Reviewer answer-side control (issue #24).** The back of a configured
   card now carries a small control, injected at render time via
   `gui_hooks.card_will_show` (`kind == "reviewAnswer"`) — never a template or
-  field edit. It is prepended in normal flow above the template's own content
-  (no fixed coordinates, no overlay), so it never covers what the template
-  draws and survives a future template change. Its status is the real plan
+  field edit. It floats in the reviewer's bottom-right corner (fixed position,
+  relative units, no template-specific selector), so it takes no layout space
+  and does not depend on the template's structure. Its status is the real plan
   (`collection_io.plan_preview` + `batch.select`), planned off-thread while the
   question is on screen and cached per note for one collection epoch, so a
   result cannot outlive the state it described. The control is **hidden unless

@@ -281,7 +281,8 @@ def _escape(value: str) -> str:
 # night-mode selectors use the body classes Anki already sets.
 _STYLE = (
     "<style>"
-    f"#{ELEMENT_ID}{{display:flex;justify-content:center;margin:.25em 0 1em;"
+    f"#{ELEMENT_ID}{{position:fixed;right:.75em;bottom:.75em;"
+    "z-index:2147483647;display:flex;justify-content:flex-end;"
     "user-select:none;-webkit-user-select:none;}"
     f"#{ELEMENT_ID} .{BUTTON_CLASS}{{font:inherit;font-size:.88em;"
     "display:inline-flex;align-items:center;gap:.45em;max-width:92vw;"

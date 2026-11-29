@@ -86,12 +86,12 @@ the target set never drifts after the preview (Q-C4).
 
 **Reviewer control.** The answer side of a configured card gets a small
 control injected at render time (`gui_hooks.card_will_show`, kind
-`reviewAnswer`, plus `reviewer_did_show_answer` for the status probe), in
-normal flow above the template's own content, so no template or field changes
-and no overlay. Its status is the same plan, not a tag read:
-`__init__._request_status` runs `collection_io.plan_preview` for the current
-note on Anki's background task manager and maps `batch.select` through
-`reviewer_status.status_from_plan`. The control is **hidden unless
+`reviewAnswer`, plus `reviewer_did_show_answer` for the status probe),
+floating in the reviewer's bottom-right corner so it takes no layout space
+and depends on no template-specific element. Its status is the same plan, not
+a tag read: `__init__._request_status` runs `collection_io.plan_preview` for
+the current note on Anki's background task manager and maps `batch.select`
+through `reviewer_status.status_from_plan`. The control is **hidden unless
 actionable** — it is shown only when the plan selects rows for the card or
 its same-line neighbours, while fixing, and as the post-click `Fixed ✓`;
 clean, no-source, guarded, locked, checking and error states draw nothing

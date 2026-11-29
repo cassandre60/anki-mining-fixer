@@ -46,12 +46,13 @@ anything and without risking a field they have hand-edited.
 4. **Read the run.** Every run also produces a Markdown report (per-card
    table) and a JSON plan log (every old value) for auditing outside Anki.
 5. **Fix while reviewing.** The back of a configured card carries a small
-   control rendered by the add-on (never by editing the card template), placed
-   above the template's own content in normal flow. It appears **only when the
-   add-on has work to do** — the card or a same-line neighbour needs a row.
-   Nothing to fix, no source sibling, a guard, or a locked card shows no
-   control at all. One click applies the same fix the dialogs apply; the
-   control then stays as a green **Fixed ✓** on that card until the next card.
+   control rendered by the add-on (never by editing the card template), floating
+   in the reviewer's bottom-right corner so it takes no layout space. It appears
+   **only when the add-on has work to do** — the card or a same-line neighbour
+   needs a row. Nothing to fix, no source sibling, a guard, or a locked card
+   shows no control at all. One click applies the same fix the dialogs apply;
+   the control then stays as a green **Fixed ✓** on that card until the next
+   card.
 
 ## Principles
 

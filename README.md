@@ -203,9 +203,9 @@ you press Apply. Cards that end the run with nothing left to do get the
 - **On the back of a mining card: a small control, only when there is work.**
   If the add-on has nothing to fix on the card or its same-line neighbours,
   **nothing is shown** — no "nothing to fix", no "no source", no guard notice.
-  When it does have work, a clickable chip appears above the template's own
-  content (normal flow, not an overlay, so it never covers what the template
-  draws and survives template changes). One click applies the same fix the
+  When it does have work, a small chip floats in the bottom-right corner of
+  the reviewer — it takes no layout space and does not depend on the
+  template's structure, so a template change cannot reflow the card around it. One click applies the same fix the
   dialogs apply; the chip stays as a green **Fixed ✓** on that card until you
   move to the next card, then it clears. A second click writes nothing. Undo
   is the usual `Tools → Mining Fixer: undo last run`.

@@ -550,11 +550,10 @@ first, with the reason.
     race Anki's render, then it is replaced by the control or removed. Hiding
     is presentation, not a second policy — the click still uses the same
     `batch.select` rows.
-  - **Placed above the template, in normal flow.** The control is injected as
-    the first child of the rendered answer only when it is actionable, using
-    relative units and no fixed coordinates or overlay, so it never covers
-    what the template draws and a future template change cannot make it
-    collide with the template's own controls.
+  - **Floating, no layout space.** The chip is fixed to the bottom-right
+    corner with relative units and no template-specific selector. It takes no
+    layout space and does not depend on the template's own controls, so a
+    template change cannot reflow the card around it.
   - **Post-click feedback stays.** A successful write leaves a green `Fixed ✓`
     on that card until the reviewer moves to another card; the question hook
     clears it for the next card. A failed or no-op click hides the chip and
