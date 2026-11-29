@@ -50,6 +50,7 @@ from .plan import (
 
 __all__ = [
     "Preview",
+    "addon_name",
     "apply_decision",
     "apply_plan_to_fixpoint",
     "build_decision",
@@ -79,6 +80,11 @@ def _addon_name() -> str:
         return mw.addonManager.addon_from_module(__name__) or ADDON_MODULE
     except Exception:
         return ADDON_MODULE
+
+
+def addon_name() -> str:
+    """The Anki add-on folder name, used as the config namespace."""
+    return _addon_name()
 
 
 def load_config() -> dict:

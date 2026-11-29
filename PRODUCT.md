@@ -53,6 +53,11 @@ anything and without risking a field they have hand-edited.
    shows no control at all. One click applies the same fix the dialogs apply;
    the control then stays as a green **Fixed ✓** on that card until the next
    card.
+6. **Change settings.** Tools → *Mining Fixer: settings...* opens one window
+   for the reviewer control, the fix dimensions, the sentence-repair rules,
+   scope, tags, the shortcut and the advanced field lists. It writes the same
+   config keys the add-on already reads; Anki's raw config editor remains a
+   fallback.
 
 ## Principles
 

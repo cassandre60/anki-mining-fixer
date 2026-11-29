@@ -101,6 +101,7 @@ def test_entry_point_adds_the_tools_menu_entries(loaded_addon):
     assert MENU_LABELS == [
         "Mining Fixer: preview and apply…",
         "Mining Fixer: undo last run",
+        "Mining Fixer: settings...",
     ]
 
 
@@ -118,11 +119,25 @@ def test_menu_registration_is_idempotent(loaded_addon):
     assert len(hook) == 1
     hook[0]()
     hook[0]()
-    assert MENU_LABELS == [loaded_addon.PREVIEW_LABEL, loaded_addon.UNDO_LABEL]
+    assert MENU_LABELS == [
+        loaded_addon.PREVIEW_LABEL,
+        loaded_addon.UNDO_LABEL,
+        loaded_addon.SETTINGS_LABEL,
+    ]
 
 
 def test_entry_point_reports_the_packaged_version(loaded_addon):
     assert loaded_addon.addon_version() == "0.4.0"
+
+
+def test_settings_action_opens_the_settings_window(loaded_addon, monkeypatch):
+    calls: list[bool] = []
+    fake = types.ModuleType("mining_fixer.settings_dialog")
+    fake.__dict__["open_settings_dialog"] = lambda: calls.append(True)
+    monkeypatch.setitem(sys.modules, "mining_fixer.settings_dialog", fake)
+    menu = sys.modules["aqt"].mw.form.menuTools
+    _action(menu, loaded_addon.SETTINGS_LABEL).fire()
+    assert calls == [True]
 
 
 def test_entry_point_survives_a_missing_main_window(monkeypatch):
@@ -180,7 +195,11 @@ def test_browser_context_menu_is_silent_without_a_selection(loaded_addon):
     menu = _Menu()
     hook[0](types.SimpleNamespace(selected_notes=lambda: []), menu)
     assert menu.actions == []
-    assert MENU_LABELS == [loaded_addon.PREVIEW_LABEL, loaded_addon.UNDO_LABEL]
+    assert MENU_LABELS == [
+        loaded_addon.PREVIEW_LABEL,
+        loaded_addon.UNDO_LABEL,
+        loaded_addon.SETTINGS_LABEL,
+    ]
 
 
 def test_selection_action_runs_on_the_notes_selected_when_the_menu_opened(
