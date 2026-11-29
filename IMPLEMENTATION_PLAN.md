@@ -596,7 +596,12 @@ below, never as silent scope creep inside a coding session.
   `batch_bold_inflected: true`). Closed Issue #1.
 - **B2 — Rendered card preview.** Render each row's real front/back HTML
   (Anki's card rendering API) in a side pane, so a reviewer sees the card as
-  the template shows it rather than as field values.
+  the template shows it rather than as field values. **Owner verdict
+  2026-11-29:** the display-only UI pass (T38) was rejected for exactly this
+  gap — the dialogs describe the plan, not the card. Issue #31 carries the
+  acceptance criteria (rendered before → after, highlighted changed span,
+  playable media, one row per card); start there, not from
+  `report.change_summary`.
 - **B3 — AnkiWeb release.** ~~Package script~~ (shipped as T20),
   numeric package id so AnkiWeb can deliver updates, and a changelog.
 - **B4 — Multi-note-type configuration.** Today one deck + note type and one
@@ -695,6 +700,13 @@ below, never as silent scope creep inside a coding session.
   When built: update `README.md` (usage), `QUALITY.md` (the tag semantics as an
   invariant) and `TEST_STRATEGY.md` (scope-expansion + clean-tagging tests) in
   the same commit.
+- **Docs — Consolidate `PROJECT_NOTES.md` lessons** (owner ask 2026-11-29).
+  `## Lessons Learned` has grown to 47 dated entries spanning 2026-11-14 →
+  2026-11-29; fold them into thematic sections (matching & planning, writing &
+  the fixpoint, Anki/Qt integration, performance, process), keeping each
+  entry's *Verified by* line, and leave a short recent list at the end.
+  Documentation only — no code, no behaviour change, no test-count churn.
+  Update `AGENTS.md` §7 if the archive's structure changes.
 
 ## Working agreements (from experience)
 
