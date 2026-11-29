@@ -469,6 +469,26 @@ def test_reviewer_did_show_answer_requests_the_status(loaded_addon, monkeypatch)
     assert calls == [123]
 
 
+def test_update_control_never_injects_on_the_question_side(loaded_addon):
+    aqt_mod = sys.modules["aqt"]
+    evals: list[str] = []
+    reviewer = types.SimpleNamespace(
+        card=types.SimpleNamespace(nid=123),
+        state="question",
+        web=types.SimpleNamespace(eval=lambda js: evals.append(js)),
+    )
+    aqt_mod.mw.reviewer = reviewer
+    status = loaded_addon.reviewer_status.Status(
+        loaded_addon.reviewer_status.State.NEEDS, 123, "Fix this card"
+    )
+    loaded_addon._update_control(123, status)
+    assert evals == []
+    reviewer.state = "answer"
+    loaded_addon._update_control(123, status)
+    assert len(evals) == 1
+    assert "insertAdjacentHTML" in evals[0]
+
+
 def test_card_will_show_ignores_other_note_types(loaded_addon):
     _configure_reviewer_mw(loaded_addon, mid=42)
     out = loaded_addon._on_card_will_show(

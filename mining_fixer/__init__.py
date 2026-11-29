@@ -419,12 +419,17 @@ def _on_reviewer_did_show_answer(card) -> None:
 
 
 def _update_control(note_id: int, status: reviewer_status.Status) -> None:
-    """Send a status to the control, but only on the card that asked for it."""
+    """Send a status to the control, but only on the current answer side."""
     if mw is None:
         return
     reviewer = getattr(mw, "reviewer", None)
     card = getattr(reviewer, "card", None)
     if card is None or _card_note_id(card) != note_id:
+        return
+    # The status prefetch starts while the question is on screen. Its result
+    # must be cached, never injected into the question side: the control is an
+    # answer-side invariant (QUALITY Q-A12).
+    if getattr(reviewer, "state", None) != "answer":
         return
     web = getattr(reviewer, "web", None)
     if web is None or not hasattr(web, "eval"):

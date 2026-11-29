@@ -538,6 +538,10 @@ first, with the reason.
   time (`gui_hooks.card_will_show`, `kind == "reviewAnswer"`,
   `reviewer_status.render_control`); the card template and fields are never
   edited. Rules:
+  - **Answer side only.** The render filter accepts `kind == "reviewAnswer"`
+    and the update path checks `reviewer.state == "answer"` before touching the
+    DOM. A status prefetched while the question is on screen is cached, never
+    injected into the question side.
   - **Visible only when actionable.** The control appears only for `NEEDS`
     (the plan selects rows for the card or its same-line neighbours),
     `FIXING`, and `FIXED` (the post-click confirmation). `CLEAN`, `LEFT`,
