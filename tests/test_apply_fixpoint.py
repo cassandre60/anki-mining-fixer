@@ -302,3 +302,38 @@ def test_replan_keeps_the_scope_fixed_and_prefers_the_in_memory_records(controll
     assert calls == [
         {"scope": [1], "records": [records[1]], "expand_neighbours": False},
     ]
+
+
+def test_fixpoint_replans_after_a_problem_to_reach_a_clean_pass(controller):
+    """One Apply reaches fixpoint even when a pass reports a problem (Q-A2).
+
+    A verify problem on any card in a bulk run must not stop the controller
+    from re-planning on the real post-write state; a card whose work only
+    becomes possible after the rest of the pass lands (furigana, scene fills)
+    is finished in the same Apply, not left for a second one.
+    """
+    ci = controller
+    applied: list[bool] = []
+    seen_rows: list[int] = []
+    ci.plan_preview = lambda col, cfg, scope_note_ids=None, **kw: types.SimpleNamespace(
+        plan=object(), error=None, records_by_id={}
+    )
+    ci.select = lambda plan, ops: types.SimpleNamespace(rows=[1])
+    decisions = [_Decision(0)]  # a clean re-plan after the problematic pass
+
+    def build_batch_decision(col, plan, rows, cfg):
+        seen_rows.append(len(rows))
+        return decisions.pop(0) if decisions else _Decision(0)
+
+    def apply_batch(col, decision, meta, *, take_backup=True):
+        applied.append(take_backup)
+        # the pass writes, but something did not verify
+        return ci.BatchResult(writes=decision.row_count(), modified=1, problems=["did not verify"])
+
+    ci.build_batch_decision = build_batch_decision
+    ci.apply_batch = apply_batch
+    result = ci.apply_plan_to_fixpoint(None, {}, [1], {}, first_decision=_Decision(1))
+    # the controller re-planned after the problematic pass instead of stopping
+    assert len(applied) == 1  # only the writing pass applied
+    assert seen_rows == [1]  # a fresh re-plan happened after the problem
+    assert result.writes == 1
