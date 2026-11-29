@@ -16,9 +16,11 @@ mining_fixer/                 the add-on (Anki imports this folder as a package)
 │                           + write timing, chunking, verification, undo
 ├── batch.py         pure   batch policy: tiers, group/note atomicity, review
 ├── reviewer_status.py pure Reviewer card control: status mapping + HTML/JS
+├── settings_model.py pure  settings window: groups, defaults, validation, merge
 ├── collection_io.py  Anki  read the collection, execute a decision, run logs
 ├── preview_dialog.py  Qt   per-row dialog: rows, checkboxes, tabs, Apply
 ├── batch_dialog.py    Qt   counts-only dialog: tiers, review shortlist, dry run
+├── settings_dialog.py Qt   settings form over the existing config keys
 ├── __init__.py        Qt   entry point: Tools actions, Browser/Reviewer wiring,
 │                           reviewer answer-side control (status + one-click fix)
 ├── config.json            defaults (Anki merges user edits from meta.json)
@@ -101,6 +103,12 @@ re-asserts it with `build_batch_decision`, writes through
 `apply_plan_to_fixpoint`, and re-renders the answer in place. The status/HTML
 rules live in the pure `reviewer_status.py`; the Anki hooks, background work
 and host refresh stay in `__init__.py`.
+
+**Settings path.** `settings_dialog.py` is a thin Qt form over the same config
+keys the add-on already reads; `settings_model.py` owns the groups, packaged
+defaults, validation and merge. Save writes the full config through
+`mw.addonManager.writeConfig` and `collection_io.load_config()` reads it on the
+next card or run. There is no second settings store.
 
 **Batch path.** For a large selection the plan is reduced by `batch.select`
 before anything is decided: a policy of allowed ops (lossless by default;

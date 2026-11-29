@@ -13,8 +13,14 @@ from pathlib import Path
 PACKAGE = "mining_fixer"
 
 # The only modules allowed to import anki/aqt/PyQt: the menu entry point,
-# the collection adapter, and the two dialogs.
-AQT_FACING = ("__init__.py", "collection_io.py", "preview_dialog.py", "batch_dialog.py")
+# the collection adapter, and the three dialogs.
+AQT_FACING = (
+    "__init__.py",
+    "collection_io.py",
+    "preview_dialog.py",
+    "batch_dialog.py",
+    "settings_dialog.py",
+)
 
 FORBIDDEN = ("anki", "aqt", "PyQt5", "PyQt6")
 

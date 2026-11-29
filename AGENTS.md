@@ -53,8 +53,8 @@ enriched siblings. Two halves:
    `matching.py`, `plan.py`, `report.py`, `batch.py`, `applier.py` must not
    import `anki`, `aqt` or PyQt — `tests/test_layer_boundary.py` fails if they
    do, and the headless builder plus most of the suite depend on it. Only
-   `__init__.py`, `collection_io.py`, `preview_dialog.py` and
-   `batch_dialog.py` may touch Anki.
+   `__init__.py`, `collection_io.py`, `preview_dialog.py`,
+   `batch_dialog.py` and `settings_dialog.py` may touch Anki.
 5. **Never guess.** Ambiguity is reported (`plan.reasons`, `plan.warnings`),
    never resolved by picking one of several plausible values.
 6. **Fills only; eight approved non-empty writes** (`Source`, `Sentence`,

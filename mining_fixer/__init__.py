@@ -29,6 +29,7 @@ except ImportError:  # headless import of the package (tests, audit builder)
 
 PREVIEW_LABEL = "Mining Fixer: preview and apply…"
 UNDO_LABEL = "Mining Fixer: undo last run"
+SETTINGS_LABEL = "Mining Fixer: settings..."
 SELECTION_LABEL = "Mining Fixer: preview and apply on selection"
 BATCH_LABEL = "Mining Fixer: batch-fix selection…"
 REVIEWER_LABEL = "Mining Fixer: fix current card"
@@ -821,6 +822,18 @@ def _on_undo() -> None:
         showWarning("Mining Fixer: undo failed — see the debug console.")
 
 
+def _on_settings() -> None:
+    from aqt.utils import showWarning
+
+    try:
+        from .settings_dialog import open_settings_dialog
+
+        open_settings_dialog()
+    except Exception:
+        print(f"Mining Fixer: settings failed\n{traceback.format_exc()}")
+        showWarning("Mining Fixer: settings failed — see the debug console.")
+
+
 def _add_menu_entries() -> None:
     """Add the Tools entries once the main window (and its menu) exists."""
     global _menu_added
@@ -834,6 +847,10 @@ def _add_menu_entries() -> None:
             undo_action = menu.addAction(UNDO_LABEL)
             if undo_action is not None:
                 undo_action.triggered.connect(lambda _checked=False: _on_undo())
+            settings_action = menu.addAction(SETTINGS_LABEL)
+            if settings_action is not None:
+                menu.insertSeparator(settings_action)
+                settings_action.triggered.connect(lambda _checked=False: _on_settings())
             _menu_added = True
         except Exception:
             print(f"Mining Fixer: could not add the Tools menu entries\n{traceback.format_exc()}")

@@ -144,6 +144,7 @@ below, never as silent scope creep inside a coding session.
 | T35 | `test_plan.py` (`test_expansion_anchors_on_inflected_verb_surface_issue_15`, `test_bold_repair_covers_nominalized_adjective_span`); closes #15, #17 |
 | T37 | `tests/test_reviewer_status.py` (status mapping, HTML escaping, bridge parsing), `tests/test_addon_load.py` (hook registration, `reviewAnswer`-only rendering, locked state, bridge routing), `tests/test_notify_collection_changed.py` (reset/reload flags); live-GUI pass is Ring 3 |
 | T38 | `tests/test_preview_model.py` (4-column model, `ready`/`review:` safety, tooltip provenance), `tests/test_report_summary.py` (`change_summary`, `safety_label`, `op_breakdown`), `tests/test_reviewer_status.py` (detail wording); live-GUI pass is Ring 3 |
+| T39 | `tests/test_settings_model.py` (key coverage, coercion, validation, JSON round-trip, merge), `tests/test_addon_load.py` (Tools settings action); live window is Ring 3 |
 
 - **T13 — Dimension picker in the batch window (B7) — superseded.** Built
   on 2026-11-16 with three checkboxes (scene / arrows / furigana) and pure
@@ -470,8 +471,8 @@ below, never as silent scope creep inside a coding session.
   reload_reviewer=...)`). The MeCab tokenizer is cached per support directory
   behind one lock so a per-card probe cannot leak a process. Pure state and
   HTML live in `reviewer_status.py`; the Anki wiring stays in `__init__.py`, so
-  the layer boundary is unchanged. `reviewer_control` (default true) is the
-  on/off escape hatch until the settings window (issue #27) exists. Pinned by
+  the layer boundary is unchanged. `reviewer_control` (default true) remains
+  the on/off key; the settings window (T39, issue #27) exposes it. Pinned by
   `tests/test_reviewer_status.py`,
   `tests/test_addon_load.py` (hook registration, `reviewAnswer`-only
   rendering, hidden clean/locked states, fixed feedback, bridge routing) and
@@ -503,6 +504,22 @@ below, never as silent scope creep inside a coding session.
   The next attempt must render the card's before → after (sentence with
   furigana/bold, playable audio, thumbnail, highlighted changed span) and
   group changes per card — tracked in issue #31.
+- **T39 — Settings window (issue #27).** Tools → "Mining Fixer: settings..."
+  opens one scrollable form over the existing config keys. Pure
+  `settings_model.py` owns the groups, labels, packaged defaults, friendly
+  coercion, validation and the merge; `settings_dialog.py` builds the Qt
+  widgets and writes the full config through `mw.addonManager.writeConfig`.
+  The form covers the reviewer control, the nine fixing dimensions, the seven
+  sentence-repair rules, preview policy, matching scope, tags and the
+  shortcut. The six structural field-name lists stay in an Advanced JSON box,
+  so every packaged key remains reachable without Anki's raw editor.
+  `build_config` preserves unknown keys; "Restore defaults" loads the
+  packaged values into the form but only Save writes them. `settings_dialog.py`
+  joins the Anki-facing module list (AGENTS.md rule 4,
+  `tests/test_layer_boundary.py`). Pinned by `tests/test_settings_model.py`
+  (key coverage, coercion, validation, JSON round-trip, merge) and
+  `tests/test_addon_load.py` (the Tools entry fires the opener); the live
+  window is a Ring 3 manual pass.
 
 ## Backlog
 
