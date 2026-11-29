@@ -12,6 +12,7 @@ coalesced and cached per scope state by :class:`mining_fixer.replan.ReplanQueue`
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -40,6 +41,7 @@ from aqt.qt import (
 from aqt.utils import showCritical, showInfo, tooltip
 
 from .applier import ApplyDecision, run_after_editor_saved, verify_writes
+from .batch import reason_text
 from .collection_io import (
     Preview,
     apply_decision,
@@ -57,27 +59,27 @@ from .collection_io import (
 from .matching import NoteRecord
 from .plan import PlannedWrite
 from .replan import ReplanQueue, ReplanRequest
-from .report import OP_LABELS, badge_explanation, guard_reason
+from .report import (
+    OP_LABELS,
+    badge_explanation,
+    change_summary,
+    guard_reason,
+    safety_label,
+)
 
-_HEADERS = ["", "note", "field", "change", "source", "badges"]
+_HEADERS = ["", "card", "what changes", "safety"]
 
 #: The scope checkbox (B12), worded so the user knows exactly what it widens.
 NEIGHBOUR_LABEL = "Also fix the other cards mined from the same subtitle line"
 
-
-def _clip(text: str, limit: int = 120) -> str:
-    flat = " ".join((text or "").split())
-    return flat if len(flat) <= limit else flat[: limit - 1] + "…"
+#: Muted styling for the scope and summary lines (works in both Anki themes).
+_MUTED = "color: #888;"
 
 
-def _change_summary(write: PlannedWrite) -> str:
-    if write.op == "add_tags":
-        added = " ".join(sorted(set(write.new_value.split()) - set(write.old_value.split())))
-        base = write.old_value or "(no tags)"
-        return _clip(f"{base}  +  {added}")
-    if write.old_value:
-        return _clip(f"{write.old_value}  →  {write.new_value}")
-    return _clip(write.new_value)
+def _top_reason(reasons: Sequence[str]) -> str:
+    """The most frequent reason, for the one-line headline."""
+    counts = Counter(reasons)
+    return counts.most_common(1)[0][0] if counts else ""
 
 
 class _ChangesModel(QAbstractTableModel):
@@ -95,12 +97,13 @@ class _ChangesModel(QAbstractTableModel):
         self._writes: tuple[PlannedWrite, ...] = ()
         self._checks: dict[tuple[int, str], bool] = {}
         self._overrides: dict[tuple[int, str], bool] = {}
-        self._labels: list[str] = []
+        self._cards: list[str] = []
         self._summaries: list[str] = []
-        self._sources: list[str] = []
-        self._badges: list[str] = []
+        self._safety: list[str] = []
         self._check_tips: list[str] = []
-        self._badge_tips: list[str] = []
+        self._row_tips: list[str] = []
+        self._value_tips: list[str] = []
+        self._safety_tips: list[str] = []
 
     def set_plan(
         self,
@@ -113,13 +116,13 @@ class _ChangesModel(QAbstractTableModel):
             self._cfg = cfg
             self._writes = tuple(writes)
             self._checks = {}
-            self._labels = []
+            self._cards = []
             self._summaries = []
-            self._sources = []
-            self._badges = []
+            self._safety = []
             self._check_tips = []
-            self._badge_tips = []
-            seen: set[int] = set()
+            self._row_tips = []
+            self._value_tips = []
+            self._safety_tips = []
             for write in self._writes:
                 key = (write.note_id, write.field)
                 checked = self._overrides.get(key, bool(write.default_checked))
@@ -127,20 +130,13 @@ class _ChangesModel(QAbstractTableModel):
 
                 record = records.get(write.note_id)
                 expression = record.get("Expression") if record is not None else ""
-                first = write.note_id not in seen
-                seen.add(write.note_id)
-                self._labels.append(
-                    f"{expression or '(no expression)'} · {write.note_id}" if first else ""
-                )
-                self._summaries.append(_change_summary(write))
-                self._sources.append(f"note {write.source_note_id}" if write.source_note_id else "")
-                self._badges.append(", ".join(write.badges))
+                self._cards.append(expression or f"note {write.note_id}")
+                self._summaries.append(change_summary(write))
+                self._safety.append(safety_label(write))
                 self._check_tips.append(self._check_tip(write, checked))
-                self._badge_tips.append(
-                    "\n".join(f"• {badge_explanation(b)}" for b in write.badges)
-                    if write.badges
-                    else ""
-                )
+                self._row_tips.append(self._row_tip(write))
+                self._value_tips.append(self._value_tip(write))
+                self._safety_tips.append(guard_reason(write, cfg))
         finally:
             self.endResetModel()
 
@@ -150,6 +146,20 @@ class _ChangesModel(QAbstractTableModel):
         if checked:
             return "Checked by default" if default else f"Checked manually (originally: {reason})"
         return reason if not default else "Unchecked manually"
+
+    def _row_tip(self, write: PlannedWrite) -> str:
+        lines = [f"note {write.note_id} · {write.field}"]
+        if write.source_note_id:
+            lines.append(f"source: note {write.source_note_id}")
+        if write.badges:
+            lines.append("")
+            lines.extend(f"• {badge_explanation(b)}" for b in write.badges)
+        return "\n".join(lines)
+
+    def _value_tip(self, write: PlannedWrite) -> str:
+        if write.old_value:
+            return "\n".join(["Before:", write.old_value, "", "After:", write.new_value])
+        return "\n".join(["Adds:", write.new_value])
 
     def rowCount(self, parent=QModelIndex()) -> int:  # noqa: B008 - Qt signature
         return 0 if parent.isValid() else len(self._writes)
@@ -184,24 +194,22 @@ class _ChangesModel(QAbstractTableModel):
             checked = self._checks.get((write.note_id, write.field), False)
             return Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
         if role == Qt.ItemDataRole.DisplayRole:
-            if column == 0:
-                return ""
             if column == 1:
-                return self._labels[row]
+                return self._cards[row]
             if column == 2:
-                return write.field
-            if column == 3:
                 return self._summaries[row]
-            if column == 4:
-                return self._sources[row]
-            if column == 5:
-                return self._badges[row]
+            if column == 3:
+                return self._safety[row]
             return None
         if role == Qt.ItemDataRole.ToolTipRole:
             if column == 0:
                 return self._check_tips[row]
-            if column == 5:
-                return self._badge_tips[row] or None
+            if column == 1:
+                return self._row_tips[row]
+            if column == 2:
+                return self._value_tips[row]
+            if column == 3:
+                return self._safety_tips[row]
         return None
 
     def flags(self, index: QModelIndex) -> Qt.ItemFlag:
@@ -244,7 +252,7 @@ class _ChangesModel(QAbstractTableModel):
 
 
 class _ChangesFilter(QSortFilterProxyModel):
-    """Case-insensitive substring filter over note, field, change and badges."""
+    """Case-insensitive substring filter over card, change, safety and badges."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -260,13 +268,15 @@ class _ChangesFilter(QSortFilterProxyModel):
         if not self._needle:
             return True
         model = self.sourceModel()
-        if model is None:
+        if not isinstance(model, _ChangesModel):
             return True
-        for column in (1, 2, 3, 5):
+        parts = []
+        for column in (1, 2, 3):
             value = model.data(model.index(source_row, column), Qt.ItemDataRole.DisplayRole)
-            if self._needle in str(value or "").lower():
-                return True
-        return False
+            parts.append(str(value or ""))
+        write = model.write_at(source_row)
+        parts.extend([write.field, str(write.note_id), " ".join(write.badges)])
+        return self._needle in " ".join(parts).lower()
 
 
 class PreviewDialog(QDialog):
@@ -295,8 +305,8 @@ class PreviewDialog(QDialog):
         self._body_built = False
         self._error_label: QLabel | None = None
 
-        self.setWindowTitle("Mining Fixer — preview")
-        self.resize(1180, 680)
+        self.setWindowTitle("Mining Fixer")
+        self.resize(1040, 640)
         self.root = QVBoxLayout(self)
 
         self.neighbour_box = QCheckBox(NEIGHBOUR_LABEL)
@@ -307,7 +317,6 @@ class PreviewDialog(QDialog):
             "parent. Unticked, only the selected cards are changed."
         )
         self.neighbour_box.toggled.connect(self._on_scope_toggled)
-        self.root.addWidget(self.neighbour_box)
 
         self.body = QWidget()
         self.body_layout = QVBoxLayout(self.body)
@@ -443,11 +452,25 @@ class PreviewDialog(QDialog):
     def _build_body(self, preview: Preview) -> None:
         plan = preview.plan
         assert plan is not None
+
+        self.scope_label = QLabel()
+        self.scope_label.setStyleSheet(_MUTED)
+        self.scope_label.setWordWrap(True)
+        self.body_layout.addWidget(self.scope_label)
+
         self.header_label = QLabel()
         font = QFont()
         font.setBold(True)
+        font.setPointSize(13)
         self.header_label.setFont(font)
         self.body_layout.addWidget(self.header_label)
+
+        self.sub_label = QLabel()
+        self.sub_label.setStyleSheet(_MUTED)
+        self.sub_label.setWordWrap(True)
+        self.body_layout.addWidget(self.sub_label)
+
+        self.body_layout.addWidget(self.neighbour_box)
 
         self.excluded_label = QLabel()
         self.excluded_label.setWordWrap(True)
@@ -455,7 +478,7 @@ class PreviewDialog(QDialog):
         self.body_layout.addWidget(self.excluded_label)
 
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._changes_page(), "Proposed changes")
+        self.tabs.addTab(self._changes_page(), "Changes")
         self.reasons_view = self._text_view()
         self.tabs.addTab(self.reasons_view, "Not fixable")
         self.warnings_view = self._text_view()
@@ -464,7 +487,8 @@ class PreviewDialog(QDialog):
 
         self.detail = QPlainTextEdit()
         self.detail.setReadOnly(True)
-        self.detail.setMaximumHeight(150)
+        self.detail.setMaximumHeight(130)
+        self.detail.setPlaceholderText("Select a row to see the exact before and after values.")
         self.body_layout.addWidget(self.detail)
 
         self._body_built = True
@@ -475,7 +499,7 @@ class PreviewDialog(QDialog):
         inner = QVBoxLayout(page)
 
         self.filter_input = QLineEdit()
-        self.filter_input.setPlaceholderText("Filter by expression, field, or badge…")
+        self.filter_input.setPlaceholderText("Filter by card, change, safety, or badge…")
         self.filter_input.setClearButtonEnabled(True)
         inner.addWidget(self.filter_input)
 
@@ -491,16 +515,18 @@ class PreviewDialog(QDialog):
         table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setSortingEnabled(False)
+        table.setShowGrid(False)
+        table.setAlternatingRowColors(True)
         vertical = table.verticalHeader()
         assert vertical is not None
         vertical.setVisible(False)
         header = table.horizontalHeader()
         assert header is not None
-        for column in range(len(_HEADERS)):
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
         table.setColumnWidth(0, 28)
-        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         selection = table.selectionModel()
         assert selection is not None
         selection.selectionChanged.connect(self._on_selection_changed)
@@ -518,12 +544,37 @@ class PreviewDialog(QDialog):
         assert plan is not None
         if self._error_label is not None:
             self._error_label.setVisible(False)
-        checked = sum(1 for w in plan.writes if w.default_checked)
+
+        writes = plan.writes
+        notes = len({w.note_id for w in writes})
+        guarded = sum(1 for w in writes if not w.default_checked)
         self.header_label.setText(
-            f"{preview.scope_label} · {len(plan.writes)} proposed writes · "
-            f"{checked} checked by default · {len(plan.reasons)} not fixable · "
-            f"{len(plan.warnings)} warning(s)"
+            f"{notes} card{'s' if notes != 1 else ''} · "
+            f"{len(writes)} change{'s' if len(writes) != 1 else ''}"
+            if writes
+            else "Nothing to fix"
         )
+
+        parts = []
+        if guarded == 1:
+            parts.append("1 change needs review")
+        elif guarded:
+            parts.append(f"{guarded} changes need review")
+        reasons = list(plan.reasons.values())
+        completed = sum(1 for reason in reasons if reason == "nothing-to-fill")
+        if completed:
+            parts.append(f"{completed} already complete")
+        left = len(reasons) - completed
+        if left:
+            top = _top_reason([reason for reason in reasons if reason != "nothing-to-fill"])
+            parts.append(f"{left} left alone ({reason_text(top).split(' — ')[0]})")
+        if plan.warnings:
+            parts.append(f"{len(plan.warnings)} warning{'s' if len(plan.warnings) != 1 else ''}")
+        if not parts:
+            parts.append("Everything provable is ready to apply" if writes else "Nothing in scope")
+        self.sub_label.setText(" · ".join(parts))
+        self.scope_label.setText(preview.scope_label)
+
         self.excluded_label.setVisible(bool(preview.excluded))
         if preview.excluded:
             self.excluded_label.setText(
@@ -531,15 +582,20 @@ class PreviewDialog(QDialog):
                 "and were skipped."
             )
 
-        self.tabs.setTabText(0, f"Proposed changes ({len(plan.writes)})")
-        self.reasons_view.setPlainText(
-            "\n".join(self._reason_lines(preview)) or "Nothing to report."
-        )
+        self.tabs.setTabText(0, f"Changes ({len(writes)})")
+        self.reasons_view.setPlainText("\n".join(self._reason_lines(preview)))
         self.tabs.setTabText(1, f"Not fixable ({len(plan.reasons)})")
-        self.warnings_view.setPlainText("\n".join(plan.warnings) or "Nothing to report.")
+        self.warnings_view.setPlainText("\n".join(plan.warnings))
         self.tabs.setTabText(2, f"Warnings ({len(plan.warnings)})")
+        has_reasons = bool(plan.reasons)
+        has_warnings = bool(plan.warnings)
+        self.tabs.setTabVisible(1, has_reasons)
+        self.tabs.setTabVisible(2, has_warnings)
+        # Never hide the Changes table: it is the main content, and an empty
+        # first tab is better than a dialog with no table at all.
+        self.tabs.setVisible(bool(writes) or has_reasons or has_warnings)
 
-        self.model.set_plan(plan.writes, preview.records_by_id or {}, self.cfg)
+        self.model.set_plan(writes, preview.records_by_id or {}, self.cfg)
         self.detail.setPlainText("")
         self._refresh_status()
 
@@ -551,7 +607,7 @@ class PreviewDialog(QDialog):
         for note_id, reason in sorted(plan.reasons.items()):
             record = records.get(note_id)
             expression = record.get("Expression") if record is not None else ""
-            lines.append(f"{expression or '(no expression)'} · {note_id}: {reason}")
+            lines.append(f"{expression or f'note {note_id}'} — {reason_text(reason)}")
         return lines
 
     # --- interaction --------------------------------------------------
@@ -569,21 +625,24 @@ class PreviewDialog(QDialog):
         if not source.isValid():
             return
         write = self.model.write_at(source.row())
+        record = self.records_by_id.get(write.note_id)
+        expression = record.get("Expression") if record is not None else ""
         lines = [
-            f"note {write.note_id} · {write.field} · {OP_LABELS.get(write.op, write.op)}",
-            f"badges: {', '.join(write.badges) or '(none)'}",
+            f"{expression or f'note {write.note_id}'} · note {write.note_id}",
+            f"{write.field} — {OP_LABELS.get(write.op, write.op)}",
         ]
+        if write.source_note_id:
+            lines.append(f"from note {write.source_note_id}")
         if write.badges:
             lines.append("")
-            for badge in write.badges:
-                lines.append(f"  • {badge}: {badge_explanation(badge)}")
+            lines.extend(f"• {badge_explanation(badge)}" for badge in write.badges)
         lines.extend(
             [
                 "",
-                "current:",
+                "Before:",
                 write.old_value or "(empty)",
                 "",
-                "after:",
+                "After:",
                 write.new_value,
             ]
         )
@@ -591,19 +650,18 @@ class PreviewDialog(QDialog):
 
     def _refresh_status(self) -> None:
         count = len(self.model.checked_keys()) if self._body_built else 0
-        self.apply_button.setText(f"Apply {count} checked change(s)")
+        self.apply_button.setText(f"Apply {count} change{'s' if count != 1 else ''}")
         self.apply_button.setEnabled(not self._busy and count > 0)
         if self._busy or not self._body_built or self.preview is None:
             return
         if self.preview.error:
             return
+        if not count:
+            self.status.setText("Tick the changes you want to apply.")
+            return
         applied_tag = self.cfg.get("applied_tag")
-        note = (
-            f" · cards that finish with nothing left to do get the tag “{applied_tag}”"
-            if applied_tag
-            else ""
-        )
-        self.status.setText(f"{count} row(s) selected{note}")
+        suffix = f" · fully fixed cards get “{applied_tag}”" if applied_tag else ""
+        self.status.setText(f"{count} selected{suffix}")
 
     # --- apply --------------------------------------------------------
 
@@ -693,26 +751,27 @@ def _finish_apply(
         )
     if modified:
         notify_collection_changed(browser=browser)
-    lines = [f"Applied {writes} write(s) to {modified} note(s)."]
-    if decision.skipped:
-        by_reason: dict[str, int] = {}
-        for skipped in decision.skipped:
-            by_reason[skipped.reason] = by_reason.get(skipped.reason, 0) + 1
-        detail = ", ".join(f"{count} {reason}" for reason, count in sorted(by_reason.items()))
-        lines.append(f"Skipped {len(decision.skipped)} note(s): {detail}.")
-    if log_path is not None:
-        lines.append(
-            f"Undo available: Tools → “Mining Fixer: undo last run”.\nLog: {log_path.name}"
-        )
     if problems:
-        lines.append("VERIFY PROBLEMS — undo and report these:")
-        lines.extend(f"  {problem}" for problem in problems)
-    else:
-        lines.append("Verified: every written value matches the plan.")
-    if problems or decision.skipped:
+        lines = [f"Applied {writes} change(s) to {modified} card(s), but some did not verify:"]
+        lines.extend(f"• {problem}" for problem in problems[:5])
+        if len(problems) > 5:
+            lines.append(f"… and {len(problems) - 5} more — see the run log.")
+        lines.append("Undo: Tools → “Mining Fixer: undo last run”.")
         showInfo("\n".join(lines), parent=parent)
-    else:
-        tooltip(f"Mining Fixer: applied {writes} write(s) to {modified} note(s).", parent=parent)
+        return
+    if decision.skipped:
+        lines = [
+            f"Applied {writes} change(s) to {modified} card(s).",
+            f"{len(decision.skipped)} card(s) changed since the preview and were left alone.",
+        ]
+        if log_path is not None:
+            lines.append("Undo: Tools → “Mining Fixer: undo last run”.")
+        showInfo("\n".join(lines), parent=parent)
+        return
+    tooltip(
+        f"Mining Fixer: fixed {modified} card(s) · {writes} change(s) · undo in Tools.",
+        parent=parent,
+    )
 
 
 def apply_pending(col, pending, browser=None, parent=None) -> None:

@@ -697,17 +697,15 @@ def _fix_applied(reviewer, note_id: int, result) -> None:
     modified = int(getattr(result, "modified", 0) or 0)
     problems = list(getattr(result, "problems", ()) or ())
     if problems:
-        _show_info(
-            "Mining Fixer: the fix did not verify:\n\n"
-            + "\n".join(problems)
-            + "\n\nUndo: Tools → Mining Fixer: undo last run."
-        )
+        lines = ["Mining Fixer: the fix did not verify:"]
+        lines.extend(f"• {problem}" for problem in problems[:5])
+        if len(problems) > 5:
+            lines.append(f"… and {len(problems) - 5} more — see the run log.")
+        lines.append("Undo: Tools → Mining Fixer: undo last run.")
+        _show_info("\n".join(lines))
         _update_control(note_id, reviewer_status.error(note_id, "the fix did not verify"))
     elif writes:
-        _tooltip(
-            f"Mining Fixer: fixed {modified} note(s) ({writes} write(s)). "
-            "Undo: Tools → Mining Fixer: undo last run."
-        )
+        _tooltip(f"Mining Fixer: fixed {modified} card(s) · {writes} change(s) · undo in Tools.")
         applied = reviewer_status.applied(note_id, modified, writes)
         if _reviewer_shows(note_id):
             _FIXED_SLOT = (note_id, applied)
@@ -802,17 +800,22 @@ def _on_undo() -> None:
             return
         if notes:
             notify_collection_changed()
-        lines = [f"Restored {decision.row_count()} value(s) across {notes} note(s)."]
+        lines = [f"Restored {decision.row_count()} change(s) across {notes} card(s)."]
         if decision.skipped:
             lines.append(
-                f"{len(decision.skipped)} note(s) were edited since the run and were left alone:"
+                f"{len(decision.skipped)} card(s) were edited since the run and left alone:"
             )
             lines.extend(
-                f"  {skipped.note_id} — {skipped.reason}" for skipped in decision.skipped[:10]
+                f"• note {skipped.note_id} — {skipped.reason}" for skipped in decision.skipped[:5]
             )
+            if len(decision.skipped) > 5:
+                lines.append(f"… and {len(decision.skipped) - 5} more.")
         # Archive the log so the same run cannot be undone twice by accident.
         path.rename(path.with_name(f"undone-{path.name.removeprefix('run-')}"))
-        showInfo("\n".join(lines))
+        if decision.skipped:
+            showInfo("\n".join(lines))
+        else:
+            _tooltip(f"Mining Fixer: restored {decision.row_count()} change(s) to {notes} card(s).")
     except Exception:
         print(f"Mining Fixer: undo failed\n{traceback.format_exc()}")
         showWarning("Mining Fixer: undo failed — see the debug console.")

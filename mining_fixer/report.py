@@ -6,8 +6,9 @@ Pure module: no anki/aqt imports.
 from __future__ import annotations
 
 from .batch import reason_text
-from .fieldconfig import sound_files
+from .fieldconfig import image_files, sound_files
 from .matching import NoteRecord
+from .normalize import strip_renderable
 from .plan import (
     OP_ADD_TAGS,
     OP_BOLD_CLOZE_WORD,
@@ -25,12 +26,16 @@ from .plan import (
 __all__ = [
     "GLANCE_LIMIT",
     "OP_LABELS",
+    "OP_NOUNS",
     "badge_explanation",
     "change_lines",
+    "change_summary",
     "field_label",
     "guard_reason",
+    "op_breakdown",
     "render_batch_summary",
     "render_markdown",
+    "safety_label",
 ]
 
 OP_LABELS = {
@@ -183,6 +188,57 @@ def guard_reason(write: PlannedWrite, cfg: dict | None = None) -> str:
     return "Unchecked by default: guarded change — review before applying"
 
 
+#: Guard badge → the short reason shown in a list row. The full sentence lives
+#: in ``guard_reason`` (the row's tooltip), so the list stays scannable.
+_SHORT_GUARDS: dict[str, str] = {
+    "divergent-parents": "sources disagree",
+    "far-from-source": "far from the source",
+    "fragment-not-recoverable": "fragment not recoverable",
+    "cloze-anchor-not-unique": "word appears more than once",
+    "stale-fragment-furigana-risk": "furigana would be stale",
+    "paired-with-expansion": "tied to a guarded sentence",
+    "expansion-guard": "sentence change guarded",
+}
+
+
+def safety_label(write: PlannedWrite) -> str:
+    """One word for the preview's safety column.
+
+    ``ready`` means every guard passed and the row arrives checked; anything
+    else says *why* a human should look, in the shortest form that still names
+    the problem. The full sentence is the tooltip.
+    """
+    if write.default_checked:
+        return "ready"
+    for badge in _GUARD_BADGES:
+        if badge in write.badges:
+            return f"review: {_SHORT_GUARDS.get(badge, badge_explanation(badge).lower())}"
+    return "off in settings"
+
+
+#: Op → (one, many) for the headline breakdown ("9 fills · 2 sentences completed").
+OP_NOUNS = {
+    OP_FILL: ("fill", "fills"),
+    OP_REPLACE_SOURCE: ("source replaced", "sources replaced"),
+    OP_EXPAND_SENTENCE: ("sentence completed", "sentences completed"),
+    OP_BOLD_CLOZE_WORD: ("bold fixed", "bolds fixed"),
+    OP_REPAIR_SENTENCE: ("sentence cleaned", "sentences cleaned"),
+    OP_REGENERATE_FURIGANA: ("furigana rebuilt", "furigana rebuilt"),
+    OP_REPAIR_EXPRESSION: ("expression corrected", "expressions corrected"),
+    OP_STRIP_EMPTY_GLOSSARY: ("empty definition cleared", "empty definitions cleared"),
+    OP_ADD_TAGS: ("tag update", "tag updates"),
+}
+
+
+def op_breakdown(selection) -> str:
+    """What a run does, by dimension, in human words with correct plurals."""
+    parts = []
+    for op, count in selection.count_by_op().items():
+        one, many = OP_NOUNS.get(op, (op, op))
+        parts.append(f"{count} {one if count == 1 else many}")
+    return " · ".join(parts)
+
+
 #: Rows a capped list shows before pointing at the full report — one knob for
 #: the batch window's glance lists so neither grows with the selection.
 GLANCE_LIMIT = 40
@@ -325,6 +381,89 @@ def field_label(write: PlannedWrite) -> str:
     if write.op == OP_STRIP_EMPTY_GLOSSARY:
         return "empty definition cleared"
     return _LABELS_BY_FIELD.get(write.field, write.field)
+
+
+#: Repair-rule badges → the short noun shown in the preview's change column.
+_RULE_LABELS = {
+    "strip-arrows": "arrows",
+    "flatten-div-blocks": "line blocks",
+    "join-speaker-lines": "speaker lines",
+    "strip-dash": "stray dashes",
+    "strip-nbsp": "non-breaking spaces",
+    "normalize-parens": "speaker brackets",
+    "strip-inline-readings": "inline readings",
+}
+
+#: Fill-field labels for the preview column (lower-case, user-facing).
+_FILL_LABELS = {
+    "Sentence": "sentence",
+    "Translation": "translation",
+    "Source": "source",
+    "Expression": "expression",
+    "reading": "reading",
+    "furigana": "furigana",
+    "Pitch Accent": "pitch accent",
+    "Frequency": "frequency",
+    "Notes": "notes",
+    "Sentence (furigana)": "furigana",
+}
+
+
+def _excerpt(value: str, limit: int = 60) -> str:
+    """Plain-text rendering of a field value, whitespace collapsed and clipped."""
+    text = " ".join(strip_renderable(value or "").split())
+    if len(text) > limit:
+        text = text[: limit - 1] + "…"
+    return text
+
+
+def change_summary(write: PlannedWrite) -> str:
+    """One scannable phrase: what this row does, never the raw field value.
+
+    The preview table shows this in its change column; the exact old → new
+    value stays in the row's tooltip and in the detail pane below the table.
+    """
+    if write.op == OP_ADD_TAGS:
+        added = " ".join(sorted(set(write.new_value.split()) - set(write.old_value.split())))
+        return f"tags: + {added}" if added else "tags (no change)"
+
+    if write.op == OP_BOLD_CLOZE_WORD:
+        return "bold the tested word"
+
+    if write.op == OP_REPAIR_SENTENCE:
+        rules = [_RULE_LABELS[b] for b in write.badges if b in _RULE_LABELS]
+        return f"clean: {', '.join(rules)}" if rules else "clean subtitle noise"
+
+    if write.op == OP_REGENERATE_FURIGANA:
+        return "rebuild furigana"
+
+    if write.op == OP_REPAIR_EXPRESSION:
+        return f"expression: {_excerpt(write.old_value, 20)} → {_excerpt(write.new_value, 20)}"
+
+    if write.op == OP_STRIP_EMPTY_GLOSSARY:
+        return "clear empty definition"
+
+    if write.op == OP_EXPAND_SENTENCE:
+        return f"full scene sentence: {_excerpt(write.new_value, 70)}"
+
+    if write.op == OP_REPLACE_SOURCE:
+        return f"replace source: {_excerpt(write.new_value, 70)}"
+
+    if write.field in ("Sentence Audio", "Word Audio"):
+        prefix = "scene audio" if write.field == "Sentence Audio" else "word audio"
+        names = sound_files(write.new_value)
+        return f"{prefix}: {', '.join(names)}" if names else prefix
+
+    if write.field == "Picture":
+        names = image_files(write.new_value)
+        return f"picture: {', '.join(names)}" if names else "picture"
+
+    if write.field == "Sentence (furigana)":
+        return "furigana from scene"
+
+    label = _FILL_LABELS.get(write.field, write.field.lower())
+    value = _excerpt(write.new_value, 80)
+    return f"{label}: {value}" if value else label
 
 
 def render_markdown(plan: Plan, records: dict[int, NoteRecord], run_meta: dict) -> str:

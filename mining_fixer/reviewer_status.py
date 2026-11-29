@@ -97,8 +97,13 @@ def clean(note_id: int, detail: str = "already complete") -> Status:
     return Status(State.CLEAN, note_id, "Nothing to fix ✓", detail)
 
 
+def _count(n: int, noun: str) -> str:
+    """'1 change', '2 changes' — the chip is always on screen, so it reads."""
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
 def applied(note_id: int, notes: int, writes: int) -> Status:
-    detail = f"{notes} note(s), {writes} write(s) · {_UNDO_HINT}"
+    detail = f"{_count(notes, 'card')} · {_count(writes, 'change')} · {_UNDO_HINT}"
     return Status(State.FIXED, note_id, "Fixed ✓", detail, writes=writes)
 
 
@@ -137,9 +142,9 @@ def status_from_plan(
             label = "Fix this card"
         else:
             label = f"Fix {neighbour_notes} {noun}"
-        detail = f"{writes} write(s)"
+        detail = _count(writes, "change")
         if neighbour_notes:
-            detail += f" · {neighbour_notes} {noun}"
+            detail += f" · {_count(neighbour_notes, 'neighbour')}"
         detail += f" · {_UNDO_HINT}"
         left = next(
             (item for item in selection.left_alone if item.note_id == note_id),
@@ -169,7 +174,8 @@ def status_from_plan(
         neighbour_left = [item for item in selection.left_alone if item.note_id in neighbour_ids]
         if neighbour_left:
             detail += (
-                f" · {len(neighbour_left)} neighbour(s) left alone: {neighbour_left[0].reason}"
+                f" · {_count(len(neighbour_left), 'neighbour')} left alone: "
+                f"{neighbour_left[0].reason}"
             )
         return Status(State.CLEAN, note_id, "Nothing to fix ✓", detail)
 

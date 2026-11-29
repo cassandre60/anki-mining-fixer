@@ -188,11 +188,18 @@ installed; for a manual install, copy any installed add-on's and set
   the snapshot taken when the dialog opened, and keeps any rows you ticked or
   unticked by hand; toggling back to a state already planned is immediate.
 
-Either entry opens the same dialog: every proposed write is one row (note,
-field, the exact old → new value, its source note, its badges). Rows the plan
-guarded arrive **unchecked**; the rest are checked. Nothing is written until
-you press Apply. Cards that end the run with nothing left to do get the
-`auto-filled` tag; a half-fixed card does not.
+Either entry opens the same dialog: one row per proposed change, in four
+columns — ✓, card, **what changes**, **safety**. The change column is an
+action phrase, never raw markup (`full scene sentence: …`,
+`tags: + asbplayer yomitan`, `scene audio: a.webm`, `bold the tested word`,
+`clean: arrows, speaker lines`, `expression: ひと握り → 一握り`); the safety
+column reads `ready`, `review: <short reason>` or `off in settings`. Hover a
+row for its source note and badge explanations, and select it to see the exact
+before → after values in the pane below. A headline says `N cards · M changes`,
+with tabs for cards that could not be fixed and any warnings — both hidden
+when empty. Rows the plan guarded arrive **unchecked**; the rest are checked.
+Nothing is written until you press **Apply**. Cards that end the run with
+nothing left to do get the `auto-filled` tag; a half-fixed card does not.
 
 - **Tools → "Mining Fixer: undo last run"** — restores exactly what the
   last apply replaced and removes exactly the tags it added.
@@ -214,16 +221,16 @@ you press Apply. Cards that end the run with nothing left to do get the
 
 - **In the Browser: select notes → right-click → "Mining Fixer: batch-fix
   selection…" (or press the shortcut, default `Ctrl+Alt+F`)** — the bulk mode: select any number of cards, press **Fix N
-  note(s)**, done. The shortcut key can be changed or disabled via `"shortcut_fix"` in the add-on config (Tools → Add-ons → Config). On clean success, a non-blocking tooltip confirms completion
-  without interrupting your flow with a blocking modal. The window stays quiet: one summary line with the counts —
-  how many notes will be fixed and **what the run will do, dimension by
-  dimension** (`16 writes: 8 furigana regenerated · 5 bold markup · 3 fill …`),
-  how many are unchanged, how many were left alone — plus two capped glance
-  lists behind toggles. **Show planned changes (N)** shows one line per note
-  (the word, what changes, and a short old → new sample for the sentence
-  rewrites — the risky ones); **Show what was left alone (N)** shows word —
-  reason. Neither list grows with the selection: at 40 rows it stops and
-  points at the report.
+  cards**, done. The shortcut key can be changed or disabled via `"shortcut_fix"` in the add-on config (Tools → Add-ons → Config). On clean success, a non-blocking tooltip confirms completion
+  without interrupting your flow with a blocking modal; only problems (or
+  cards that changed since planning) open a dialog, capped at five lines.
+  The window stays quiet: a big headline (`Fix 12 cards`), one muted line with
+  the scope and **what the run will do, dimension by dimension** (`31 changes:
+  8 furigana rebuilt · 5 fills · 3 sentences completed …`), how many are
+  already complete, and how many were left alone. **What will change** is
+  always visible, one line per note (the word and the action);
+  **Show what was left alone (N)** expands word — reason. Neither list grows
+  with the selection: at 40 rows it stops and points at the report.
   Out of the box it does **everything it can, on its own, in one pass**:
   fills into empty fields, completes sentences from scene sources (the
   mined fragment stays in `cloze-*`), replaces blob `Source` with the
@@ -242,7 +249,7 @@ you press Apply. Cards that end the run with nothing left to do get the
   `batch_repair_expression`, `batch_strip_inline_readings`,
   `fix_neighbours` — all default true. Without the Japanese Support
   add-on the furigana step reports itself unavailable and writes nothing.
-  **View report** opens the full one-page human-readable summary inside Anki
+  **Report…** opens the full one-page human-readable summary inside Anki
   (word, note, what changes, what was left alone) without touching your
   collection — **Save to file…** inside the viewer keeps a copy under
   `<profile>/mining_fixer/dry-runs/` when you want one. A real run
