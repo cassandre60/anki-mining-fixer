@@ -411,22 +411,47 @@ def test_card_will_show_leaves_the_question_and_previews_alone(loaded_addon):
         assert loaded_addon._on_card_will_show("<div>card</div>", None, kind) == ("<div>card</div>")
 
 
-def test_card_will_show_renders_a_checking_control(loaded_addon):
+def test_card_will_show_renders_a_hidden_checking_control(loaded_addon):
     _configure_reviewer_mw(loaded_addon)
     out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
     assert "<div>answer</div>" in out
     assert loaded_addon.reviewer_status.ELEMENT_ID in out
-    assert "Checking card" in out
+    assert "display:none" in out
+    assert "Checking card" not in out
     assert "mining_fixer:reviewer:status:123" in out
+    assert "<button" not in out
 
 
-def test_card_will_show_marks_an_opted_out_card_locked(loaded_addon):
+def test_card_will_show_hides_an_opted_out_card(loaded_addon):
     _configure_reviewer_mw(loaded_addon)
     out = loaded_addon._on_card_will_show(
         "<div>answer</div>", _reviewer_card(tags=("no-autofill",)), "reviewAnswer"
     )
-    assert "Locked (no-autofill)" in out
+    assert "display:none" in out
+    assert "Locked (no-autofill)" not in out
     assert "mining_fixer:reviewer:status" not in out
+
+
+def test_card_will_show_renders_a_cached_needs_status_above_the_template(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    rs = loaded_addon.reviewer_status
+    status = rs.Status(rs.State.NEEDS, 123, "Fix this card", "2 writes")
+    loaded_addon._STATUS_CACHE[123] = (loaded_addon._STATUS_EPOCH, status)
+    out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
+    assert "Fix this card" in out
+    assert "display:none" not in out
+    assert "onclick" in out
+    # The control is in normal flow, above the template's own content.
+    assert out.index("Fix this card") < out.index("<div>answer</div>")
+
+
+def test_card_will_show_keeps_a_fixed_status_visible(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    rs = loaded_addon.reviewer_status
+    loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2))
+    out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
+    assert "Fixed ✓" in out
+    assert "display:none" not in out
 
 
 def test_card_will_show_ignores_other_note_types(loaded_addon):

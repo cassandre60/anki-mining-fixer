@@ -142,18 +142,38 @@ def test_the_needs_control_carries_the_fix_message():
     assert " disabled" not in html
 
 
-def test_the_clean_control_is_disabled_and_has_no_action():
+def test_the_clean_control_is_hidden():
     html = rs.render_control(rs.Status(rs.State.CLEAN, 7, "Nothing to fix ✓"))
-    assert "Nothing to fix" in html
-    assert " disabled" in html
+    assert "display:none" in html
+    assert "<button" not in html
     assert "onclick" not in html
 
 
-def test_the_checking_control_asks_for_a_status_only_when_rendering():
+def test_the_checking_control_is_hidden_and_asks_for_a_status_only_when_rendering():
     requesting = rs.render_control(rs.checking(7), request=True)
     updating = rs.render_control(rs.checking(7), request=False)
+    assert "display:none" in requesting
+    assert "<button" not in requesting
     assert "<script>pycmd('mining_fixer:reviewer:status:7');</script>" in requesting
     assert "<script>" not in updating
+
+
+def test_the_fixed_control_stays_visible():
+    html = rs.render_control(rs.applied(7, 1, 3))
+    assert "Fixed ✓" in html
+    assert "display:none" not in html
+    assert "<button" in html
+
+
+def test_left_locked_and_error_controls_are_hidden():
+    for status in (
+        rs.Status(rs.State.LEFT, 7, "Left alone"),
+        rs.locked(7),
+        rs.error(7, "boom"),
+    ):
+        html = rs.render_control(status)
+        assert "display:none" in html
+        assert "<button" not in html
 
 
 def test_the_update_js_targets_only_the_same_card():
@@ -164,7 +184,9 @@ def test_the_update_js_targets_only_the_same_card():
 
 
 def test_detail_text_is_html_escaped():
-    html = rs.render_control(rs.Status(rs.State.LEFT, 1, "Can't fix", 'a "quote" <b>not bold</b>'))
+    html = rs.render_control(
+        rs.Status(rs.State.NEEDS, 1, "Fix this card", 'a "quote" <b>not bold</b>')
+    )
     assert "&quot;quote&quot;" in html
     assert "&lt;b&gt;not bold&lt;/b&gt;" in html
     assert "<b>not bold</b>" not in html

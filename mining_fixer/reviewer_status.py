@@ -39,10 +39,16 @@ class State(Enum):
     CHECKING = "checking"
     NEEDS = "needs"
     FIXING = "fixing"
+    FIXED = "fixed"
     CLEAN = "clean"
     LEFT = "left"
     LOCKED = "locked"
     ERROR = "error"
+
+
+#: Only these states put a control on the card. Everything else stays hidden:
+#: the learner should see nothing unless the add-on has something to offer.
+_VISIBLE = frozenset({State.NEEDS, State.FIXING, State.FIXED})
 
 
 @dataclass(frozen=True)
@@ -93,7 +99,12 @@ def clean(note_id: int, detail: str = "already complete") -> Status:
 
 def applied(note_id: int, notes: int, writes: int) -> Status:
     detail = f"{notes} note(s), {writes} write(s) · {_UNDO_HINT}"
-    return Status(State.CLEAN, note_id, "Fixed ✓", detail, writes=writes)
+    return Status(State.FIXED, note_id, "Fixed ✓", detail, writes=writes)
+
+
+def should_show(status: Status) -> bool:
+    """True only when the learner should see a control on the card."""
+    return status.state in _VISIBLE
 
 
 def status_from_plan(
@@ -193,32 +204,39 @@ def parse_message(message: str) -> tuple[str, int] | None:
 
 
 def render_control(status: Status, *, request: bool = False) -> str:
-    """The HTML appended to the answer side.
+    """The HTML placed above the answer, or a hidden placeholder.
 
-    ``request`` adds the script that asks the add-on for a status when the
-    card HTML has just been rendered. It must not be used when replacing the
-    control from Python (scripts inserted through ``outerHTML`` do not run),
-    which is why the update path passes ``request=False``.
+    Only an actionable state (needs fixing / fixing / fixed) draws a control.
+    Every other state renders a hidden container instead: the learner should
+    see nothing when the add-on has nothing to do. ``request`` adds the script
+    that asks the add-on for a status after the card HTML has been rendered;
+    it must not be used when replacing the control from Python (scripts
+    inserted through ``outerHTML`` do not run).
     """
     note_id = status.note_id
     state = status.state.value
+    if not should_show(status):
+        script = (
+            f"<script>pycmd('{STATUS_MESSAGE}{note_id}');</script>"
+            if request and status.state is State.CHECKING
+            else ""
+        )
+        return (
+            f'<div id="{ELEMENT_ID}" data-nid="{note_id}" data-state="{state}"'
+            f' style="display:none" aria-hidden="true">{script}</div>'
+        )
     label = _escape(status.label)
     detail = _escape(status.detail)
     title = f' title="{detail}"' if detail else ""
     disabled = "" if status.clickable else " disabled"
     onclick = f" onclick=\"pycmd('{FIX_MESSAGE}{note_id}')\"" if status.clickable else ""
-    script = (
-        f"<script>pycmd('{STATUS_MESSAGE}{note_id}');</script>"
-        if request and status.state is State.CHECKING
-        else ""
-    )
     return (
         f'<div id="{ELEMENT_ID}" data-nid="{note_id}" data-state="{state}"'
         f' aria-live="polite"{title}>'
         f"{_STYLE}"
         f'<button type="button" class="{BUTTON_CLASS}" data-state="{state}"'
         f' tabindex="-1"{disabled}{onclick}{title}>{label}</button>'
-        f"{script}</div>"
+        "</div>"
     )
 
 
@@ -242,26 +260,28 @@ def _escape(value: str) -> str:
 # night-mode selectors use the body classes Anki already sets.
 _STYLE = (
     "<style>"
-    f"#{ELEMENT_ID}{{position:fixed;left:50%;bottom:1em;transform:translateX(-50%);"
-    "z-index:2147483647;margin:0;pointer-events:none;user-select:none;"
-    "-webkit-user-select:none;}"
+    f"#{ELEMENT_ID}{{display:flex;justify-content:center;margin:.25em 0 1em;"
+    "user-select:none;-webkit-user-select:none;}"
     f"#{ELEMENT_ID} .{BUTTON_CLASS}{{font:inherit;font-size:.88em;"
     "display:inline-flex;align-items:center;gap:.45em;max-width:92vw;"
     "padding:.4em .95em;border-radius:999px;border:1px solid currentColor;"
     "background:rgba(255,255,255,.94);box-shadow:0 1px 4px rgba(0,0,0,.16);"
-    "color:inherit;cursor:default;opacity:.9;pointer-events:auto;}"
+    "color:inherit;cursor:default;opacity:.9;}"
     f"body.nightMode #{ELEMENT_ID} .{BUTTON_CLASS},"
     f"body.night_mode #{ELEMENT_ID} .{BUTTON_CLASS}{{"
     "background:rgba(32,32,32,.94);}"
     f"#{ELEMENT_ID} .{BUTTON_CLASS}[data-state=needs]{{cursor:pointer;"
     "border-color:#c77700;color:#a35f00;opacity:1;}"
-    f"#{ELEMENT_ID} .{BUTTON_CLASS}[data-state=clean]{{"
+    f"#{ELEMENT_ID} .{BUTTON_CLASS}[data-state=clean],"
+    f"#{ELEMENT_ID} .{BUTTON_CLASS}[data-state=fixed]{{"
     "border-color:#2e7d32;color:#2e7d32;}"
     f"body.nightMode #{ELEMENT_ID} .{BUTTON_CLASS}[data-state=needs],"
     f"body.night_mode #{ELEMENT_ID} .{BUTTON_CLASS}[data-state=needs]{{"
     "border-color:#ffb74d;color:#ffb74d;}"
     f"body.nightMode #{ELEMENT_ID} .{BUTTON_CLASS}[data-state=clean],"
-    f"body.night_mode #{ELEMENT_ID} .{BUTTON_CLASS}[data-state=clean]{{"
+    f"body.nightMode #{ELEMENT_ID} .{BUTTON_CLASS}[data-state=fixed],"
+    f"body.night_mode #{ELEMENT_ID} .{BUTTON_CLASS}[data-state=clean],"
+    f"body.night_mode #{ELEMENT_ID} .{BUTTON_CLASS}[data-state=fixed]{{"
     "border-color:#81c784;color:#81c784;}"
     "</style>"
 )

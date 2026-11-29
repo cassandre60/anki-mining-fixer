@@ -538,16 +538,27 @@ first, with the reason.
   time (`gui_hooks.card_will_show`, `kind == "reviewAnswer"`,
   `reviewer_status.render_control`); the card template and fields are never
   edited. Rules:
-  - **Green means the same plan the dialogs use, not a tag.** The control is
-    green ("Nothing to fix") only when `plan_preview` + `batch.select` finds
-    no row for the card or its same-line neighbours. `no-autofill` shows
-    *locked*, a guarded/blocked card shows the planner's reason, and a failed
-    plan shows an error; none of them are green.
+  - **Visible only when actionable.** The control appears only for `NEEDS`
+    (the plan selects rows for the card or its same-line neighbours),
+    `FIXING`, and `FIXED` (the post-click confirmation). `CLEAN`, `LEFT`,
+    `LOCKED`, `CHECKING`, and `ERROR` render a hidden placeholder or nothing:
+    the learner sees no chip when the add-on has nothing to offer. Hiding is
+    presentation, not a second policy — the click still uses the same
+    `batch.select` rows.
+  - **Placed above the template, in normal flow.** The control is prepended to
+    the rendered answer with relative units and no fixed coordinates or
+    overlay, so it never covers what the template draws and a future template
+    change cannot make it collide with the template's own controls.
+  - **Post-click feedback stays.** A successful write leaves a green `Fixed ✓`
+    on that card until the reviewer moves to another card; the question hook
+    clears it for the next card. A failed or no-op click hides the chip and
+    reports in the console/tooltip instead.
   - **Off the UI thread, and never stale.** The status is planned through
     `collection_io.plan_preview_in_background`, cached per note for one
-    collection epoch and dropped on `gui_hooks.operation_did_execute`, so a
-    green result cannot outlive the state it described. A result for a card
-    the reviewer has already left is discarded.
+    collection epoch and dropped on `gui_hooks.operation_did_execute` (note,
+    tag, deck, notetype, config or mtime changes — not card scheduling), so a
+    result cannot outlive the state it described. A result for a card the
+    reviewer has already left is discarded.
   - **Click = one Apply.** The plan the status used is reused on click
     (`Q-P1`); the decision is re-asserted against the live collection
     (`build_batch_decision`) and written through `apply_plan_to_fixpoint`
@@ -560,10 +571,7 @@ first, with the reason.
     in-place path is unavailable.
   - **`no-autofill` is never written**, and the control never removes a tag.
   - **The switch is explicit.** `reviewer_control` (default true) turns the
-    whole control off: no render and no background probe. The status wording
-    distinguishes the two non-green outcomes — *No source sibling*
-    (`no-parent-that-fills`) and *Left alone* (a guard held a row back) — and
-    neither is ever green.
+    whole control off: no render and no background probe.
 
 ## Performance & Latency
 

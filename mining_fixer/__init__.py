@@ -46,6 +46,9 @@ _STATUS_CACHE: dict[int, tuple[int, reviewer_status.Status]] = {}
 #: never plans it twice (Q-P1). One slot: the current card, not a per-note copy
 #: of the whole deck's records.
 _PREVIEW_SLOT: tuple[int, int, object] | None = None
+#: Post-click feedback for the card the learner just fixed. It stays visible
+#: until the reviewer moves to another card, then clears.
+_FIXED_SLOT: tuple[int, reviewer_status.Status] | None = None
 _STATUS_EPOCH = 0
 _STATUS_EPOCH_AT_START = 0
 _STATUS_IN_FLIGHT: int | None = None
@@ -306,10 +309,11 @@ def _store_preview(note_id: int, preview) -> None:
 
 
 def _bump_status_epoch() -> None:
-    global _STATUS_EPOCH, _PREVIEW_SLOT
+    global _STATUS_EPOCH, _PREVIEW_SLOT, _FIXED_SLOT
     _STATUS_EPOCH += 1
     _STATUS_CACHE.clear()
     _PREVIEW_SLOT = None
+    _FIXED_SLOT = None
 
 
 def _on_operation_did_execute(changes, _handler) -> None:
@@ -338,7 +342,7 @@ def _on_operation_did_execute(changes, _handler) -> None:
 
 
 def _on_card_will_show(text: str, card, kind: str) -> str:
-    """Append the Reviewer control to the rendered answer side only."""
+    """Place the Reviewer control above the rendered answer, when actionable."""
     if kind != "reviewAnswer" or not _REVIEWER_BRIDGE_AVAILABLE:
         return text
     try:
@@ -350,13 +354,15 @@ def _on_card_will_show(text: str, card, kind: str) -> str:
         note_id = _card_note_id(card)
         if note_id is None:
             return text
+        if _FIXED_SLOT is not None and _FIXED_SLOT[0] == note_id:
+            return reviewer_status.render_control(_FIXED_SLOT[1]) + text
         if _is_locked(card, cfg):
-            return text + reviewer_status.render_control(reviewer_status.locked(note_id))
+            return reviewer_status.render_control(reviewer_status.locked(note_id)) + text
         cached = _cached_status(note_id)
         if cached is not None:
-            return text + reviewer_status.render_control(cached)
-        return text + reviewer_status.render_control(
-            reviewer_status.checking(note_id), request=True
+            return reviewer_status.render_control(cached) + text
+        return (
+            reviewer_status.render_control(reviewer_status.checking(note_id), request=True) + text
         )
     except Exception:
         print(f"Mining Fixer: could not render the reviewer control\n{traceback.format_exc()}")
@@ -365,6 +371,10 @@ def _on_card_will_show(text: str, card, kind: str) -> str:
 
 def _on_reviewer_did_show_question(card) -> None:
     """Warm the status while the question is on screen, before the flip."""
+    global _FIXED_SLOT
+    note_id = _card_note_id(card)
+    if _FIXED_SLOT is not None and _FIXED_SLOT[0] != note_id:
+        _FIXED_SLOT = None
     if not _REVIEWER_BRIDGE_AVAILABLE:
         return
     try:
@@ -373,7 +383,6 @@ def _on_reviewer_did_show_question(card) -> None:
             return
         if not _is_configured_card(card, cfg) or _is_locked(card, cfg):
             return
-        note_id = _card_note_id(card)
         if note_id is not None:
             _request_status(note_id)
     except Exception:
@@ -648,7 +657,7 @@ def _start_apply(reviewer, note_id: int, cfg: dict, preview, decision, meta: dic
 
 
 def _fix_applied(reviewer, note_id: int, result) -> None:
-    global _FIX_IN_FLIGHT
+    global _FIX_IN_FLIGHT, _FIXED_SLOT
     _FIX_IN_FLIGHT = None
     _bump_status_epoch()
     writes = int(getattr(result, "writes", 0) or 0)
@@ -666,7 +675,10 @@ def _fix_applied(reviewer, note_id: int, result) -> None:
             f"Mining Fixer: fixed {modified} note(s) ({writes} write(s)). "
             "Undo: Tools → Mining Fixer: undo last run."
         )
-        _update_control(note_id, reviewer_status.applied(note_id, modified, writes))
+        applied = reviewer_status.applied(note_id, modified, writes)
+        if _reviewer_shows(note_id):
+            _FIXED_SLOT = (note_id, applied)
+        _update_control(note_id, applied)
     else:
         _tooltip("Mining Fixer: nothing to fix.")
         _update_control(note_id, reviewer_status.clean(note_id))
