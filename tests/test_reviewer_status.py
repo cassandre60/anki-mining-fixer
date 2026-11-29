@@ -124,7 +124,7 @@ def test_a_clean_card_reports_a_left_alone_neighbour():
     )
     status = status_for(plan, neighbours=(2,))
     assert status.state is rs.State.CLEAN
-    assert "neighbour(s) left alone" in status.detail
+    assert "1 neighbour left alone" in status.detail
 
 
 def test_an_error_is_never_clickable():

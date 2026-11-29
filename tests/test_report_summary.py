@@ -11,6 +11,7 @@ from mining_fixer.plan import (
     OP_EXPAND_SENTENCE,
     OP_FILL,
     OP_REGENERATE_FURIGANA,
+    OP_REPAIR_EXPRESSION,
     OP_REPAIR_SENTENCE,
     OP_REPLACE_SOURCE,
     Plan,
@@ -20,8 +21,11 @@ from mining_fixer.report import (
     GLANCE_LIMIT,
     badge_explanation,
     change_lines,
+    change_summary,
     guard_reason,
+    op_breakdown,
     render_batch_summary,
+    safety_label,
 )
 
 
@@ -497,3 +501,138 @@ def test_guard_reason_fallback():
         default_checked=False,
     )
     assert guard_reason(w) == "Unchecked by default: guarded change — review before applying"
+
+
+# --- the shared UI vocabulary (preview table + batch dialog) --------------
+
+
+def test_change_summary_names_the_action_not_the_raw_value():
+    expand, picture, tags = writes(1)
+    assert change_summary(expand) == "full scene sentence: full scene"
+    assert change_summary(picture) == "picture"
+    assert change_summary(tags) == "tags: + asbplayer"
+
+    assert (
+        change_summary(
+            PlannedWrite(
+                note_id=1,
+                field="Sentence",
+                op=OP_BOLD_CLOZE_WORD,
+                old_value="母は うつ病に。",
+                new_value="母は <b>うつ病</b>に。",
+                default_checked=True,
+            )
+        )
+        == "bold the tested word"
+    )
+    assert (
+        change_summary(
+            PlannedWrite(
+                note_id=1,
+                field="Sentence",
+                op=OP_REPAIR_SENTENCE,
+                old_value="a",
+                new_value="b",
+                default_checked=True,
+                badges=("strip-arrows", "join-speaker-lines"),
+            )
+        )
+        == "clean: arrows, speaker lines"
+    )
+    assert (
+        change_summary(
+            PlannedWrite(
+                note_id=1,
+                field="Sentence (furigana)",
+                op=OP_REGENERATE_FURIGANA,
+                old_value="old",
+                new_value="new",
+                default_checked=True,
+            )
+        )
+        == "rebuild furigana"
+    )
+    assert (
+        change_summary(
+            PlannedWrite(
+                note_id=1,
+                field="Expression",
+                op=OP_REPAIR_EXPRESSION,
+                old_value="ひと握り",
+                new_value="一握り",
+                default_checked=True,
+            )
+        )
+        == "expression: ひと握り → 一握り"
+    )
+
+
+def test_change_summary_shows_media_names_not_markup():
+    audio = PlannedWrite(
+        note_id=1,
+        field="Sentence Audio",
+        op=OP_FILL,
+        old_value="",
+        new_value="[sound:a.webm][sound:b.webm]",
+        default_checked=True,
+    )
+    image = PlannedWrite(
+        note_id=1,
+        field="Picture",
+        op=OP_FILL,
+        old_value="",
+        new_value='<img src="pic.png">',
+        default_checked=True,
+    )
+    assert change_summary(audio) == "scene audio: a.webm, b.webm"
+    assert change_summary(image) == "picture: pic.png"
+
+
+def test_change_summary_clips_long_values():
+    long = "あ" * 200
+    summary = change_summary(
+        PlannedWrite(
+            note_id=1,
+            field="Translation",
+            op=OP_FILL,
+            old_value="",
+            new_value=long,
+            default_checked=True,
+        )
+    )
+    assert summary.startswith("translation: ")
+    assert summary.endswith("…")
+    assert len(summary) < len(long)
+
+
+def test_safety_label_is_one_glance():
+    ready = writes(1)[0]
+    assert safety_label(ready) == "ready"
+
+    guarded = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value="frag",
+        new_value="scene",
+        default_checked=False,
+        badges=("cloze-anchor-not-unique",),
+    )
+    assert safety_label(guarded) == "review: word appears more than once"
+
+    off = PlannedWrite(
+        note_id=1,
+        field="Notes",
+        op=OP_FILL,
+        old_value="",
+        new_value="text",
+        default_checked=False,
+    )
+    assert safety_label(off) == "off in settings"
+
+
+def test_op_breakdown_counts_in_human_words():
+    assert op_breakdown(BatchSelection(rows=writes(1))) == (
+        "1 sentence completed · 1 fill · 1 tag update"
+    )
+    assert op_breakdown(BatchSelection()) == ""

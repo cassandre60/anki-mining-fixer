@@ -44,21 +44,14 @@ from .collection_io import (
     write_dry_run,
 )
 from .matching import NoteRecord
-from .plan import OP_ADD_TAGS
 from .replan import ReplanQueue, ReplanRequest
-from .report import GLANCE_LIMIT, OP_LABELS, change_lines, render_batch_summary
+from .report import GLANCE_LIMIT, change_lines, op_breakdown, render_batch_summary
 
 #: The scope checkbox, worded so the user knows exactly what it widens.
 NEIGHBOUR_LABEL = "Also fix the other cards mined from the same subtitle line"
 
-
-def _op_breakdown(selection: BatchSelection) -> str:
-    """What the run will do, by dimension: '8 furigana regenerated · 5 fill · 2 tags added'."""
-    parts = []
-    for op, count in selection.count_by_op().items():
-        label = "tags added" if op == OP_ADD_TAGS else OP_LABELS.get(op, op)
-        parts.append(f"{count} {label}")
-    return " · ".join(parts)
+#: Muted styling for the summary line (works in both Anki themes).
+_MUTED = "color: #888;"
 
 
 class BatchDialog(QDialog):
@@ -89,22 +82,28 @@ class BatchDialog(QDialog):
             ]
             | None
         ) = None
-        self._changes_total = 0
         self._left_total = 0
+        self._scope_label = ""
         self._queue: ReplanQueue[Preview] = ReplanQueue()
         self._closed = False
         self._busy = False
 
         self.setWindowTitle("Mining Fixer")
-        self.resize(640, 320)
+        self.resize(720, 560)
         layout = QVBoxLayout(self)
 
         title = QLabel("Planning…")
         font = QFont()
         font.setBold(True)
+        font.setPointSize(13)
         title.setFont(font)
         self.title = title
         layout.addWidget(title)
+
+        self.summary = QLabel("Reading the collection…")
+        self.summary.setStyleSheet(_MUTED)
+        self.summary.setWordWrap(True)
+        layout.addWidget(self.summary)
 
         self.neighbour_box = QCheckBox(NEIGHBOUR_LABEL)
         self.neighbour_box.setChecked(bool(self.cfg.get("fix_neighbours", True)))
@@ -116,17 +115,16 @@ class BatchDialog(QDialog):
         self.neighbour_box.toggled.connect(self._on_scope_toggled)
         layout.addWidget(self.neighbour_box)
 
-        self.summary = QLabel("Planning…")
-        self.summary.setWordWrap(True)
-        layout.addWidget(self.summary)
-
-        self.changes_button = QPushButton("")
-        self.changes_button.setVisible(False)
-        self.changes_button.clicked.connect(self._toggle_changes)
-        layout.addWidget(self.changes_button)
+        self.changes_label = QLabel("What will change")
+        changes_font = QFont()
+        changes_font.setBold(True)
+        self.changes_label.setFont(changes_font)
+        self.changes_label.setVisible(False)
+        layout.addWidget(self.changes_label)
         self.changes_list = QListWidget()
         self.changes_list.setVisible(False)
-        self.changes_list.setMaximumHeight(160)
+        self.changes_list.setMaximumHeight(200)
+        self.changes_list.setAlternatingRowColors(True)
         layout.addWidget(self.changes_list)
 
         self.left_button = QPushButton("")
@@ -140,11 +138,11 @@ class BatchDialog(QDialog):
 
         layout.addStretch(1)
         box = QDialogButtonBox()
-        self.apply_button = QPushButton("Apply")
+        self.apply_button = QPushButton("Fix")
         self.apply_button.setDefault(True)
         self.apply_button.setEnabled(False)
         self.apply_button.clicked.connect(self._on_apply)
-        preview_button = QPushButton("View report")
+        preview_button = QPushButton("Report…")
         preview_button.setEnabled(False)
         preview_button.clicked.connect(self._on_view_report)
         close_button = QPushButton("Close")
@@ -242,10 +240,12 @@ class BatchDialog(QDialog):
             self.summary.setText(preview.error)
             self.apply_button.setEnabled(False)
             self.preview_button.setEnabled(False)
-            self.changes_button.setVisible(False)
+            self.changes_label.setVisible(False)
+            self.changes_list.setVisible(False)
             self.left_button.setVisible(False)
+            self.left_list.setVisible(False)
             return
-        self.title.setText(preview.scope_label)
+        self._scope_label = preview.scope_label
         self.preview_button.setEnabled(True)
         self._refresh()
 
@@ -284,28 +284,31 @@ class BatchDialog(QDialog):
         if self.preview is None or self.preview.error:
             return
         selection = self._selection()
-        parts = []
+        rows = selection.rows
         if selection.field_notes:
-            parts.append(f"{selection.field_notes} note(s) will be fixed")
-            breakdown = _op_breakdown(selection)
-            if breakdown:
-                parts.append(f"{len(selection.rows)} write(s): {breakdown}")
-        elif selection.tag_only_notes:
-            parts.append(f"{selection.tag_only_notes} note(s) have tag updates only")
-            breakdown = _op_breakdown(selection)
-            if breakdown:
-                parts.append(f"{len(selection.rows)} write(s): {breakdown}")
+            noun = "card" if selection.field_notes == 1 else "cards"
+            self.title.setText(f"Fix {selection.field_notes} {noun}")
+        elif selection.notes:
+            noun = "card" if selection.notes == 1 else "cards"
+            self.title.setText(f"Update tags on {selection.notes} {noun}")
         else:
-            parts.append("Nothing to fix")
+            self.title.setText("Nothing to fix")
+
+        parts = [self._scope_label] if self._scope_label else []
+        breakdown = op_breakdown(selection)
+        if breakdown:
+            noun = "change" if len(rows) == 1 else "changes"
+            parts.append(f"{len(rows)} {noun}: {breakdown}")
         if selection.untouched:
-            parts.append(f"{selection.untouched} unchanged")
+            parts.append(f"{selection.untouched} already complete")
         if selection.left_alone:
             parts.append(f"{len(selection.left_alone)} left alone")
-        self.summary.setText(" · ".join(parts) + ".")
+        if not rows:
+            parts.append("Everything in scope is already complete")
+        self.summary.setText(" · ".join(parts))
 
-        self.changes_button.setText(f"Show planned changes ({selection.notes})")
-        self.changes_button.setVisible(bool(selection.rows))
-        self._changes_total = selection.notes
+        self.changes_label.setVisible(bool(rows))
+        self.changes_list.setVisible(bool(rows))
         self.changes_list.clear()
         for line in change_lines(selection, self.preview.records_by_id or {}):
             self.changes_list.addItem(QListWidgetItem(line))
@@ -328,11 +331,13 @@ class BatchDialog(QDialog):
             )
 
         target_count = selection.field_notes or selection.notes
-        self.apply_button.setText(f"Fix {target_count} note(s)")
+        noun = "card" if target_count == 1 else "cards"
+        self.apply_button.setText(
+            f"Fix {target_count} {noun}"
+            if selection.field_notes
+            else f"Add tags to {target_count} {noun}"
+        )
         self.apply_button.setEnabled(not self._busy and bool(selection.rows))
-
-    def _toggle_changes(self) -> None:
-        self._toggle(self.changes_button, self.changes_list, self._changes_total, "planned changes")
 
     def _toggle_left_alone(self) -> None:
         self._toggle(self.left_button, self.left_list, self._left_total, "what was left alone")
@@ -456,20 +461,29 @@ def _finish_batch(col, pending, browser=None, parent=None) -> None:
             parent=parent,
         )
         return
-    lines = [f"Fixed {result.modified} note(s) ({result.writes} write(s))."]
     if result.problems:
-        lines.append("These writes did not verify — undo and report them:")
-        lines.extend(f"  {problem}" for problem in result.problems)
-    else:
-        lines.append("Verified.")
-    lines.append('Undo: Tools → "Mining Fixer: undo last run".')
-    if result.problems or decision.skipped:
+        lines = [
+            f"Fixed {result.modified} card(s) · {result.writes} change(s), but some did not verify:"
+        ]
+        lines.extend(f"• {problem}" for problem in result.problems[:5])
+        if len(result.problems) > 5:
+            lines.append(f"… and {len(result.problems) - 5} more — see the run log.")
+        lines.append('Undo: Tools → "Mining Fixer: undo last run".')
         showInfo("\n".join(lines), parent=parent)
-    else:
-        tooltip(
-            f"Mining Fixer: fixed {result.modified} note(s) ({result.writes} write(s)).",
+        return
+    if decision.skipped:
+        showInfo(
+            f"Fixed {result.modified} card(s) · {result.writes} change(s).\n"
+            f"{len(decision.skipped)} card(s) changed since the preview and were left alone.\n"
+            'Undo: Tools → "Mining Fixer: undo last run".',
             parent=parent,
         )
+        return
+    tooltip(
+        f"Mining Fixer: fixed {result.modified} card(s) · {result.writes} change(s) · "
+        "undo in Tools.",
+        parent=parent,
+    )
 
 
 def open_batch_dialog(scope_note_ids=None, browser=None) -> None:

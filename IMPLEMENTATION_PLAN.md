@@ -94,6 +94,16 @@ below, never as silent scope creep inside a coding session.
   viewer), and the window gained a per-dimension breakdown line plus a capped
   glance list of the planned changes (`report.change_lines`), so a run's
   soundness is checkable without leaving the dialog or drowning in rows.
+- **T38 — Dialogs read at a glance (display-only UI pass).** The preview table
+  became four columns — ✓, card, **what changes**, **safety** — with action
+  phrases instead of raw field values; the exact before → after values moved
+  to tooltips and the detail pane. A `N cards · M changes` headline replaced
+  the wall-of-text header, and empty tabs hide. The batch window shows its
+  changes list immediately (no toggle) behind a `Fix N cards` button; success
+  feedback is a tooltip, problems open a five-line dialog. Planning, apply and
+  undo are unchanged. **Owner verdict (2026-11-29): rejected as unreadable —
+  see issue #31; the next attempt renders the card before → after instead of
+  describing fields.**
 
 ## Slice map
 
@@ -133,7 +143,8 @@ below, never as silent scope creep inside a coding session.
 | T34 | `test_normalize.py` (`test_normalize_parens_*`), `test_plan.py` (Sentence-field-only scope, shipped default); issue #16 |
 | T35 | `test_plan.py` (`test_expansion_anchors_on_inflected_verb_surface_issue_15`, `test_bold_repair_covers_nominalized_adjective_span`); closes #15, #17 |
 | T37 | `tests/test_reviewer_status.py` (status mapping, HTML escaping, bridge parsing), `tests/test_addon_load.py` (hook registration, `reviewAnswer`-only rendering, locked state, bridge routing), `tests/test_notify_collection_changed.py` (reset/reload flags); live-GUI pass is Ring 3 |
-| T38 | `tests/test_settings_model.py` (key coverage, coercion, validation, JSON round-trip, merge), `tests/test_addon_load.py` (Tools settings action); live window is Ring 3 |
+| T38 | `tests/test_preview_model.py` (4-column model, `ready`/`review:` safety, tooltip provenance), `tests/test_report_summary.py` (`change_summary`, `safety_label`, `op_breakdown`), `tests/test_reviewer_status.py` (detail wording); live-GUI pass is Ring 3 |
+| T39 | `tests/test_settings_model.py` (key coverage, coercion, validation, JSON round-trip, merge), `tests/test_addon_load.py` (Tools settings action); live window is Ring 3 |
 
 - **T13 — Dimension picker in the batch window (B7) — superseded.** Built
   on 2026-11-16 with three checkboxes (scene / arrows / furigana) and pure
@@ -461,13 +472,39 @@ below, never as silent scope creep inside a coding session.
   behind one lock so a per-card probe cannot leak a process. Pure state and
   HTML live in `reviewer_status.py`; the Anki wiring stays in `__init__.py`, so
   the layer boundary is unchanged. `reviewer_control` (default true) remains
-  the on/off key; the settings window (T38, issue #27) exposes it. Pinned by
+  the on/off key; the settings window (T39, issue #27) exposes it. Pinned by
   `tests/test_reviewer_status.py`,
   `tests/test_addon_load.py` (hook registration, `reviewAnswer`-only
   rendering, hidden clean/locked states, fixed feedback, bridge routing) and
   `tests/test_notify_collection_changed.py` (the reset/reload flags); the
   live-GUI pass is a Ring 3 manual step (`TEST_STRATEGY.md`).
-- **T38 — Settings window (issue #27).** Tools → "Mining Fixer: settings..."
+- **T38 — Dialogs read at a glance (display-only UI pass).** The preview's
+  raw field-value table became four columns — ✓, card, **what changes**,
+  **safety** — where the change column is an action phrase (`full scene
+  sentence: …`, `tags: + asbplayer yomitan`, `scene audio: a.webm`,
+  `bold the tested word`, `clean: arrows, speaker lines`,
+  `expression: ひと握り → 一握り`) and safety is `ready`,
+  `review: <short reason>` or `off in settings`. The exact before → after
+  values, the source note and the badge explanations moved to the row
+  tooltips and the detail pane, so no information was dropped. A headline
+  (`N cards · M changes`) plus a muted subline (guarded, already complete,
+  left alone, warnings) replaced the wall-of-text header; the **Not fixable**
+  and **Warnings** tabs hide when empty. The batch window shows its headline
+  and the full **What will change** list immediately (no toggle), collapses
+  only the left-alone list, and its primary button is `Fix N cards`. Success
+  feedback is a one-line tooltip; problems (or cards that changed since
+  planning) open a dialog capped at five lines. The reviewer chip's detail
+  says `1 change · 1 neighbour`, not `write(s)`. The shared vocabulary lives
+  in `report.py` (`change_summary`, `safety_label`, `op_breakdown`,
+  `OP_NOUNS`) so the dialogs and their tests use one source. Planning, apply
+  and undo semantics are untouched; menu labels are unchanged.
+  **Owner verdict (2026-11-29): rejected.** The result still reads as
+  gibberish and never shows what the card will look like after the fix;
+  strings generated from a `PlannedWrite` describe the plan, not the card.
+  The next attempt must render the card's before → after (sentence with
+  furigana/bold, playable audio, thumbnail, highlighted changed span) and
+  group changes per card — tracked in issue #31.
+- **T39 — Settings window (issue #27).** Tools → "Mining Fixer: settings..."
   opens one scrollable form over the existing config keys. Pure
   `settings_model.py` owns the groups, labels, packaged defaults, friendly
   coercion, validation and the merge; `settings_dialog.py` builds the Qt

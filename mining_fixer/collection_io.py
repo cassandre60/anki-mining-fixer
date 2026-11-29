@@ -914,8 +914,11 @@ def apply_plan_to_fixpoint(
             combined.backup_created = True
         if result.log_path is not None:
             log_paths.append(result.log_path)
-        if result.problems:
-            break
+        # A problem on any card must not stop the fixpoint (Q-A2): re-plan on
+        # the real post-write state so a card whose work only becomes possible
+        # once the rest of the pass landed (furigana, scene fills) is finished
+        # in this Apply. The pass bound still caps retries; problems are
+        # reported, and a persistent residual is caught by the re-plan below.
         if records_by_id is not None and col is not None and hasattr(col, "get_note"):
             for nid in getattr(decision, "touched_notes", ()) or ():
                 try:

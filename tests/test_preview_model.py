@@ -57,11 +57,17 @@ def test_rows_and_columns_come_from_the_plan():
     model = _ChangesModel()
     model.set_plan([_write(), _write(field="Translation")], _records(), CFG)
     assert model.rowCount() == 2
-    assert model.columnCount() == 6
-    assert model.data(model.index(0, 1), Qt.ItemDataRole.DisplayRole) == "単語 · 1"
-    assert model.data(model.index(0, 2), Qt.ItemDataRole.DisplayRole) == "Sentence"
-    # only the first row of a note carries the expression label
-    assert model.data(model.index(1, 1), Qt.ItemDataRole.DisplayRole) == ""
+    assert model.columnCount() == 4
+    # The card repeats on every row: one card, several changes, no blank cells.
+    assert model.data(model.index(0, 1), Qt.ItemDataRole.DisplayRole) == "単語"
+    assert model.data(model.index(1, 1), Qt.ItemDataRole.DisplayRole) == "単語"
+    # The change column is an action phrase, never the raw field value.
+    assert model.data(model.index(0, 2), Qt.ItemDataRole.DisplayRole) == "sentence: value-Sentence"
+    assert (
+        model.data(model.index(1, 2), Qt.ItemDataRole.DisplayRole)
+        == "translation: value-Translation"
+    )
+    assert model.data(model.index(0, 3), Qt.ItemDataRole.DisplayRole) == "ready"
 
 
 def test_check_state_defaults_and_manual_toggle_are_data():
@@ -100,16 +106,36 @@ def test_guarded_rows_arrive_unchecked_and_explain_why():
     assert "manual" not in model.data(index, Qt.ItemDataRole.ToolTipRole).lower()
 
 
-def test_badges_and_source_are_rendered():
+def test_badges_and_source_live_in_tooltips_not_columns():
     model = _ChangesModel()
     model.set_plan(
         [_write(badges=("scene-neighbour",), source=7)],
         _records(),
         CFG,
     )
-    assert model.data(model.index(0, 5), Qt.ItemDataRole.DisplayRole) == "scene-neighbour"
-    assert "same subtitle line" in model.data(model.index(0, 5), Qt.ItemDataRole.ToolTipRole)
-    assert model.data(model.index(0, 4), Qt.ItemDataRole.DisplayRole) == "note 7"
+    # The table stays four columns wide; provenance is in the tooltips.
+    assert model.columnCount() == 4
+    row_tip = model.data(model.index(0, 1), Qt.ItemDataRole.ToolTipRole)
+    assert "note 1 · Sentence" in row_tip
+    assert "source: note 7" in row_tip
+    assert "same subtitle line" in row_tip
+    value_tip = model.data(model.index(0, 2), Qt.ItemDataRole.ToolTipRole)
+    assert value_tip.startswith("Adds:")
+    assert "value-Sentence" in value_tip
+
+
+def test_a_guarded_row_says_review_and_why():
+    model = _ChangesModel()
+    model.set_plan(
+        [_write(checked=False, badges=("fragment-not-recoverable",))],
+        _records(),
+        CFG,
+    )
+    assert (
+        model.data(model.index(0, 3), Qt.ItemDataRole.DisplayRole)
+        == "review: fragment not recoverable"
+    )
+    assert "fragment" in model.data(model.index(0, 3), Qt.ItemDataRole.ToolTipRole).lower()
 
 
 def test_filter_matches_note_field_change_and_badges():
