@@ -440,3 +440,13 @@ Durable, verified facts. Append; do not duplicate. Prune when superseded.
   touched records in-place, and removing synchronous backups dropped end-to-end
   latency below 0.5s (~20x faster).
   Verified by: cProfile benchmarks against the live 253MB database.
+- [2026-11-29, OpenCode] The owner rejected the display-only UI pass (T38,
+  afa5c53) as "gibberish": rows generated from a `PlannedWrite` describe the
+  plan (field, op, badge, guard) instead of the card, and moving the real
+  values into tooltips makes the table calmer but hides the only information
+  that answers "what will my card look like after Apply?". Polishing
+  `report.change_summary` / `safety_label` strings is the wrong layer; a UI
+  fix must render the card's before → after (sentence with furigana/bold,
+  playable audio, thumbnail, highlighted changed span) and group changes per
+  card. Tracked in issue #31.
+  Verified by: owner verdict in the 2026-11-29 session and the issue text.

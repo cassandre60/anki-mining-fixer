@@ -101,7 +101,9 @@ below, never as silent scope creep inside a coding session.
   the wall-of-text header, and empty tabs hide. The batch window shows its
   changes list immediately (no toggle) behind a `Fix N cards` button; success
   feedback is a tooltip, problems open a five-line dialog. Planning, apply and
-  undo are unchanged.
+  undo are unchanged. **Owner verdict (2026-11-29): rejected as unreadable —
+  see issue #31; the next attempt renders the card before → after instead of
+  describing fields.**
 
 ## Slice map
 
@@ -495,6 +497,12 @@ below, never as silent scope creep inside a coding session.
   in `report.py` (`change_summary`, `safety_label`, `op_breakdown`,
   `OP_NOUNS`) so the dialogs and their tests use one source. Planning, apply
   and undo semantics are untouched; menu labels are unchanged.
+  **Owner verdict (2026-11-29): rejected.** The result still reads as
+  gibberish and never shows what the card will look like after the fix;
+  strings generated from a `PlannedWrite` describe the plan, not the card.
+  The next attempt must render the card's before → after (sentence with
+  furigana/bold, playable audio, thumbnail, highlighted changed span) and
+  group changes per card — tracked in issue #31.
 
 ## Backlog
 
