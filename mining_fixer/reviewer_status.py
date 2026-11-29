@@ -203,28 +203,30 @@ def parse_message(message: str) -> tuple[str, int] | None:
     return None
 
 
-def render_control(status: Status, *, request: bool = False) -> str:
-    """The HTML placed above the answer, or a hidden placeholder.
+def render_placeholder(note_id: int) -> str:
+    """An invisible hook for the status update while the card is being checked.
+
+    The placeholder is part of the answer HTML, so Anki's own render cannot
+    race with the later JavaScript update; it is replaced by the control (or
+    removed) as soon as the plan arrives. It never draws anything.
+    """
+    return (
+        f'<div id="{ELEMENT_ID}" data-nid="{note_id}" data-state="checking"'
+        f' style="display:none" aria-hidden="true"></div>'
+    )
+
+
+def render_control(status: Status) -> str:
+    """The visible control HTML, or an empty string when it should not show.
 
     Only an actionable state (needs fixing / fixing / fixed) draws a control.
-    Every other state renders a hidden container instead: the learner should
-    see nothing when the add-on has nothing to do. ``request`` adds the script
-    that asks the add-on for a status after the card HTML has been rendered;
-    it must not be used when replacing the control from Python (scripts
-    inserted through ``outerHTML`` do not run).
+    Every other state renders nothing at all: the learner should see no DOM
+    change when the add-on has nothing to do.
     """
+    if not should_show(status):
+        return ""
     note_id = status.note_id
     state = status.state.value
-    if not should_show(status):
-        script = (
-            f"<script>pycmd('{STATUS_MESSAGE}{note_id}');</script>"
-            if request and status.state is State.CHECKING
-            else ""
-        )
-        return (
-            f'<div id="{ELEMENT_ID}" data-nid="{note_id}" data-state="{state}"'
-            f' style="display:none" aria-hidden="true">{script}</div>'
-        )
     label = _escape(status.label)
     detail = _escape(status.detail)
     title = f' title="{detail}"' if detail else ""
@@ -241,13 +243,32 @@ def render_control(status: Status, *, request: bool = False) -> str:
 
 
 def render_update_js(note_id: int, status: Status) -> str:
-    """Replace the control in place, but only on the card that asked for it."""
-    payload = render_control(status)
+    """Show, replace, or remove the control on the current answer.
+
+    Hidden states remove the control (there is nothing to show). Visible ones
+    replace it in place, or insert it as the first child of ``#qa`` when the
+    answer was rendered without one. The insert is deferred one tick so Anki's
+    queued answer render has populated ``#qa`` first.
+    """
+    nid = json.dumps(str(note_id))
+    if not should_show(status):
+        return (
+            "(function(){"
+            f"var el=document.getElementById({json.dumps(ELEMENT_ID)});"
+            f"if(el&&el.dataset.nid==={nid})el.remove();"
+            "})();"
+        )
+    payload = json.dumps(render_control(status))
     return (
         "(function(){"
+        "function inject(){"
+        "var qa=document.getElementById('qa');"
+        "if(!qa)return;"
         f"var el=document.getElementById({json.dumps(ELEMENT_ID)});"
-        f"if(!el||el.dataset.nid!=={json.dumps(str(note_id))})return;"
-        f"el.outerHTML={json.dumps(payload)};"
+        f"if(el&&el.dataset.nid==={nid}){{el.outerHTML={payload};return;}}"
+        f"qa.insertAdjacentHTML('afterbegin',{payload});"
+        "}"
+        "setTimeout(inject,0);"
         "})();"
     )
 

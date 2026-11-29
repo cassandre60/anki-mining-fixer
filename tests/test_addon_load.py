@@ -76,6 +76,7 @@ def loaded_addon(monkeypatch):
         reviewer_will_show_context_menu=[],
         card_will_show=[],
         reviewer_did_show_question=[],
+        reviewer_did_show_answer=[],
         webview_did_receive_js_message=[],
         operation_did_execute=[],
     )
@@ -403,6 +404,7 @@ def test_reviewer_control_hooks_are_registered(loaded_addon):
     assert loaded_addon._on_js_message in hooks.webview_did_receive_js_message
     assert loaded_addon._on_card_will_show in hooks.card_will_show
     assert loaded_addon._on_reviewer_did_show_question in hooks.reviewer_did_show_question
+    assert loaded_addon._on_reviewer_did_show_answer in hooks.reviewer_did_show_answer
     assert loaded_addon._on_operation_did_execute in hooks.operation_did_execute
 
 
@@ -411,14 +413,12 @@ def test_card_will_show_leaves_the_question_and_previews_alone(loaded_addon):
         assert loaded_addon._on_card_will_show("<div>card</div>", None, kind) == ("<div>card</div>")
 
 
-def test_card_will_show_renders_a_hidden_checking_control(loaded_addon):
+def test_card_will_show_renders_a_hidden_placeholder_while_unknown(loaded_addon):
     _configure_reviewer_mw(loaded_addon)
     out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
     assert "<div>answer</div>" in out
     assert loaded_addon.reviewer_status.ELEMENT_ID in out
     assert "display:none" in out
-    assert "Checking card" not in out
-    assert "mining_fixer:reviewer:status:123" in out
     assert "<button" not in out
 
 
@@ -427,9 +427,16 @@ def test_card_will_show_hides_an_opted_out_card(loaded_addon):
     out = loaded_addon._on_card_will_show(
         "<div>answer</div>", _reviewer_card(tags=("no-autofill",)), "reviewAnswer"
     )
-    assert "display:none" in out
-    assert "Locked (no-autofill)" not in out
-    assert "mining_fixer:reviewer:status" not in out
+    assert out == "<div>answer</div>"
+
+
+def test_card_will_show_hides_a_cached_clean_status(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    rs = loaded_addon.reviewer_status
+    status = rs.clean(123)
+    loaded_addon._STATUS_CACHE[123] = (loaded_addon._STATUS_EPOCH, status)
+    out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
+    assert out == "<div>answer</div>"
 
 
 def test_card_will_show_renders_a_cached_needs_status_above_the_template(loaded_addon):
@@ -452,6 +459,14 @@ def test_card_will_show_keeps_a_fixed_status_visible(loaded_addon):
     out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
     assert "Fixed ✓" in out
     assert "display:none" not in out
+
+
+def test_reviewer_did_show_answer_requests_the_status(loaded_addon, monkeypatch):
+    _configure_reviewer_mw(loaded_addon)
+    calls: list[int] = []
+    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+    loaded_addon._on_reviewer_did_show_answer(_reviewer_card())
+    assert calls == [123]
 
 
 def test_card_will_show_ignores_other_note_types(loaded_addon):

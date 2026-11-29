@@ -143,19 +143,11 @@ def test_the_needs_control_carries_the_fix_message():
 
 
 def test_the_clean_control_is_hidden():
-    html = rs.render_control(rs.Status(rs.State.CLEAN, 7, "Nothing to fix ✓"))
-    assert "display:none" in html
-    assert "<button" not in html
-    assert "onclick" not in html
+    assert rs.render_control(rs.Status(rs.State.CLEAN, 7, "Nothing to fix ✓")) == ""
 
 
-def test_the_checking_control_is_hidden_and_asks_for_a_status_only_when_rendering():
-    requesting = rs.render_control(rs.checking(7), request=True)
-    updating = rs.render_control(rs.checking(7), request=False)
-    assert "display:none" in requesting
-    assert "<button" not in requesting
-    assert "<script>pycmd('mining_fixer:reviewer:status:7');</script>" in requesting
-    assert "<script>" not in updating
+def test_the_checking_control_is_hidden():
+    assert rs.render_control(rs.checking(7)) == ""
 
 
 def test_the_fixed_control_stays_visible():
@@ -171,16 +163,21 @@ def test_left_locked_and_error_controls_are_hidden():
         rs.locked(7),
         rs.error(7, "boom"),
     ):
-        html = rs.render_control(status)
-        assert "display:none" in html
-        assert "<button" not in html
+        assert rs.render_control(status) == ""
 
 
-def test_the_update_js_targets_only_the_same_card():
+def test_the_update_js_removes_a_hidden_control():
     js = rs.render_update_js(7, rs.clean(7))
-    assert "el.outerHTML" in js
+    assert "el.remove()" in js
     assert '"7"' in js
     assert rs.ELEMENT_ID in js
+
+
+def test_the_update_js_injects_a_needs_control():
+    js = rs.render_update_js(7, rs.Status(rs.State.NEEDS, 7, "Fix this card"))
+    assert "insertAdjacentHTML" in js
+    assert "outerHTML" in js
+    assert "Fix this card" in js
 
 
 def test_detail_text_is_html_escaped():

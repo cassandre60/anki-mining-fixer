@@ -357,13 +357,13 @@ def _on_card_will_show(text: str, card, kind: str) -> str:
         if _FIXED_SLOT is not None and _FIXED_SLOT[0] == note_id:
             return reviewer_status.render_control(_FIXED_SLOT[1]) + text
         if _is_locked(card, cfg):
-            return reviewer_status.render_control(reviewer_status.locked(note_id)) + text
+            return text
         cached = _cached_status(note_id)
-        if cached is not None:
+        if cached is not None and reviewer_status.should_show(cached):
             return reviewer_status.render_control(cached) + text
-        return (
-            reviewer_status.render_control(reviewer_status.checking(note_id), request=True) + text
-        )
+        if cached is not None:
+            return text
+        return reviewer_status.render_placeholder(note_id) + text
     except Exception:
         print(f"Mining Fixer: could not render the reviewer control\n{traceback.format_exc()}")
         return text
@@ -387,6 +387,35 @@ def _on_reviewer_did_show_question(card) -> None:
             _request_status(note_id)
     except Exception:
         print(f"Mining Fixer: reviewer status prefetch failed\n{traceback.format_exc()}")
+
+
+def _on_reviewer_did_show_answer(card) -> None:
+    """Ask for the status once the answer is on screen.
+
+    The card HTML itself is not modified while the status is unknown: a clean
+    card's template stays untouched. The control is injected by
+    ``reviewer_status.render_update_js`` only if the answer turns out to be
+    actionable.
+    """
+    global _FIXED_SLOT
+    note_id = _card_note_id(card)
+    if _FIXED_SLOT is not None and _FIXED_SLOT[0] != note_id:
+        _FIXED_SLOT = None
+    if not _REVIEWER_BRIDGE_AVAILABLE:
+        return
+    try:
+        cfg = _reviewer_config()
+        if not bool(cfg.get("reviewer_control", True)):
+            return
+        if not _is_configured_card(card, cfg) or _is_locked(card, cfg):
+            return
+        if note_id is None:
+            return
+        if _FIXED_SLOT is not None and _FIXED_SLOT[0] == note_id:
+            return
+        _request_status(note_id)
+    except Exception:
+        print(f"Mining Fixer: reviewer answer status failed\n{traceback.format_exc()}")
 
 
 def _update_control(note_id: int, status: reviewer_status.Status) -> None:
@@ -828,5 +857,7 @@ if gui_hooks is not None:
         gui_hooks.card_will_show.append(_on_card_will_show)
     if _REVIEWER_BRIDGE_AVAILABLE and hasattr(gui_hooks, "reviewer_did_show_question"):
         gui_hooks.reviewer_did_show_question.append(_on_reviewer_did_show_question)
+    if _REVIEWER_BRIDGE_AVAILABLE and hasattr(gui_hooks, "reviewer_did_show_answer"):
+        gui_hooks.reviewer_did_show_answer.append(_on_reviewer_did_show_answer)
     if hasattr(gui_hooks, "operation_did_execute"):
         gui_hooks.operation_did_execute.append(_on_operation_did_execute)

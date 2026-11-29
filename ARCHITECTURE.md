@@ -85,19 +85,22 @@ Later passes of one Apply re-plan the same scope with the expansion off, so
 the target set never drifts after the preview (Q-C4).
 
 **Reviewer control.** The answer side of a configured card gets a small
-control prepended at render time (`gui_hooks.card_will_show`, kind
-`reviewAnswer`), in normal flow above the template's own content, so no
-template or field changes and no overlay. Its status is the same plan, not a
-tag read: `__init__._request_status` runs `collection_io.plan_preview` for the
-current note on Anki's background task manager and maps `batch.select` through
+control injected at render time (`gui_hooks.card_will_show`, kind
+`reviewAnswer`, plus `reviewer_did_show_answer` for the status probe), in
+normal flow above the template's own content, so no template or field changes
+and no overlay. Its status is the same plan, not a tag read:
+`__init__._request_status` runs `collection_io.plan_preview` for the current
+note on Anki's background task manager and maps `batch.select` through
 `reviewer_status.status_from_plan`. The control is **hidden unless
-actionable** — it appears only when the plan selects rows for the card or its
-same-line neighbours, while fixing, and as the post-click `Fixed ✓`; clean,
-no-source, guarded, locked, checking and error states render nothing. A click
-reuses the cached `Preview`, re-asserts it with `build_batch_decision`, writes
-through `apply_plan_to_fixpoint`, and re-renders the answer in place. The
-status/HTML rules live in the pure `reviewer_status.py`; the Anki hooks,
-background work and host refresh stay in `__init__.py`.
+actionable** — it is shown only when the plan selects rows for the card or
+its same-line neighbours, while fixing, and as the post-click `Fixed ✓`;
+clean, no-source, guarded, locked, checking and error states draw nothing
+visible (a hidden placeholder exists only while the plan is checked, then is
+replaced or removed). A click reuses the cached `Preview`,
+re-asserts it with `build_batch_decision`, writes through
+`apply_plan_to_fixpoint`, and re-renders the answer in place. The status/HTML
+rules live in the pure `reviewer_status.py`; the Anki hooks, background work
+and host refresh stay in `__init__.py`.
 
 **Batch path.** For a large selection the plan is reduced by `batch.select`
 before anything is decided: a policy of allowed ops (lossless by default;

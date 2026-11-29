@@ -444,7 +444,9 @@ below, never as silent scope creep inside a coding session.
   result cannot outlive the state it described. The control is **hidden unless
   actionable**: it appears for `NEEDS` (the plan selects rows for the card or
   its same-line neighbours), `FIXING`, and `FIXED`; clean, no-source, guarded,
-  locked, checking and error states render nothing. A successful click leaves
+  locked, checking and error states draw nothing visible (a hidden placeholder
+  exists only while the plan is checked, then is replaced or removed). A
+  successful click leaves
   **Fixed ✓** on that card until the reviewer moves on; the next card starts
   hidden unless it needs work. A click reuses the status plan (Q-P1),
   re-asserts it against the live collection (`build_batch_decision`) and
