@@ -7,7 +7,8 @@ notes cannot ask the user to audit hundreds of rows, so it applies a
 *policy* instead:
 
 - **Everything fixable, one pass (default).** Fills into empty fields,
-  markup-only bold repair, tag union, scene completion (blob Source →
+  markup-only bold repair, the definition cleanups (empty-glossary clear and
+  edge line-break trim), tag union, scene completion (blob Source →
   timestamped source; fragment Sentence → full scene sentence with the bold
   moved onto this card's word), the line-tail arrow repair, and the
   furigana regeneration — the sentence text is cleaned before its ruby is
@@ -46,6 +47,7 @@ from .plan import (
     OP_REPAIR_SENTENCE,
     OP_REPLACE_SOURCE,
     OP_STRIP_EMPTY_GLOSSARY,
+    OP_TRIM_DEFINITION_BREAKS,
     Plan,
     PlannedWrite,
 )
@@ -62,8 +64,17 @@ __all__ = [
 ]
 
 #: Writes that cannot lose information: empty-field fills, markup-only bold,
-#: and tag additions.
-SAFE_OPS = frozenset({OP_FILL, OP_BOLD_CLOZE_WORD, OP_STRIP_EMPTY_GLOSSARY, OP_ADD_TAGS})
+#: the definition cleanups (empty-glossary clear and edge-break trim), and tag
+#: additions.
+SAFE_OPS = frozenset(
+    {
+        OP_FILL,
+        OP_BOLD_CLOZE_WORD,
+        OP_STRIP_EMPTY_GLOSSARY,
+        OP_TRIM_DEFINITION_BREAKS,
+        OP_ADD_TAGS,
+    }
+)
 
 #: Information-preserving replaces, each opt-in for a batch run.
 OPTIONAL_OPS = frozenset(

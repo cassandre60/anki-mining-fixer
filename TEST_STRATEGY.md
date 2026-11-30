@@ -114,6 +114,12 @@ not have and must never be given.
   (the Yomitan shell, variants, and every refusal: real text, media, blank)
   and `tests/test_plan.py` (a checked write per shell field, never on real
   content).
+- **The definition line-break trim** is pinned in `tests/test_normalize.py`
+  (leading/trailing `<br>` and newline runs removed; internal breaks,
+  whitespace-only values and no-break values untouched; markup and media
+  preserved; idempotent) and `tests/test_plan.py` (one checked write on
+  `Definition` only, `Extended definition` out of scope, shell cleared once,
+  second run a no-op).
 - **Real-card regression suite** (`tests/test_real_cards.py`, owner
   requirement 2026-11-16: "we need a robust regression testing suite").
   Frozen field values captured read-only from the author's collection
@@ -329,11 +335,11 @@ expected counts are:
 
 | Environment | Result |
 |---|---|
-| Author's machine (`python3 -m pytest`, Anki present) | **355 passed** |
-| CI / a venv without Anki | **353 passed, 2 skipped** |
+| Author's machine (`python3 -m pytest`, Anki present) | **438 passed** |
+| CI / a venv without Anki | **green — the Anki-only import checks self-skip** |
 
-Both are green; the difference is exactly two self-skipping import checks
-(the dialog modules need a real `aqt`).
+Both are green; the difference is the Anki-only import checks (the dialog
+modules need a real `aqt`).
 
 ## Performance Ratchet (Latency Budget)
 

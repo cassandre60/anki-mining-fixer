@@ -29,6 +29,7 @@ from mining_fixer.plan import (
     OP_REPAIR_SENTENCE,
     OP_REPLACE_SOURCE,
     OP_STRIP_EMPTY_GLOSSARY,
+    OP_TRIM_DEFINITION_BREAKS,
     OPS_TOUCHING_NONEMPTY,
     PLAN_VERSION,
     PlannedWrite,
@@ -2088,6 +2089,80 @@ def test_both_definition_fields_are_cleaned_when_both_are_shells():
     plan = build_plan([c], CFG, scope_note_ids=[CHILD.note_id])
     fields = sorted(w.field for w in plan.writes if w.op == OP_STRIP_EMPTY_GLOSSARY)
     assert fields == ["Definition", "Extended definition"]
+
+
+# --- definition edge line breaks (owner ask 2026-11-29) ----------------------
+
+
+def test_a_definition_with_edge_line_breaks_is_trimmed():
+    f = dict(CHILD.fields)
+    f["Definition"] = "<br>しんさつ【診察】医者が調べること<br>"
+    f["Sentence"] = "先生は今 診察中ですので"
+    c = rec(CHILD.note_id, f, tags=("yomitan",))
+    plan = build_plan([c], CFG, scope_note_ids=[CHILD.note_id])
+    rows = [w for w in plan.writes if w.op == OP_TRIM_DEFINITION_BREAKS]
+    assert len(rows) == 1
+    write = rows[0]
+    assert write.field == "Definition"
+    assert write.old_value == "<br>しんさつ【診察】医者が調べること<br>"
+    assert write.new_value == "しんさつ【診察】医者が調べること"
+    assert write.default_checked is True
+    assert write.badges == ("trimmed-definition-line-breaks",)
+    # Markup-only: the rendered text is identical.
+    assert strip_renderable(write.new_value) == strip_renderable(write.old_value)
+
+
+def test_only_the_plain_definition_field_is_trimmed():
+    # Owner choice 2026-11-29: `Definition` only; `Extended definition` keeps
+    # its breaks.
+    f = dict(CHILD.fields)
+    f["Definition"] = "しんさつ【診察】"
+    f["Extended definition"] = "<br>医者が調べること<br>"
+    f["Sentence"] = "先生は今 診察中ですので"
+    c = rec(CHILD.note_id, f, tags=("yomitan",))
+    plan = build_plan([c], CFG, scope_note_ids=[CHILD.note_id])
+    assert not [w for w in plan.writes if w.op == OP_TRIM_DEFINITION_BREAKS]
+
+
+def test_a_definition_with_only_internal_breaks_is_kept():
+    f = dict(CHILD.fields)
+    f["Definition"] = "しんさつ【診察】<br>医者が調べること"
+    f["Sentence"] = "先生は今 診察中ですので"
+    c = rec(CHILD.note_id, f, tags=("yomitan",))
+    plan = build_plan([c], CFG, scope_note_ids=[CHILD.note_id])
+    assert not [w for w in plan.writes if w.op == OP_TRIM_DEFINITION_BREAKS]
+
+
+def test_definition_trim_is_idempotent():
+    f = dict(CHILD.fields)
+    f["Definition"] = "<br>しんさつ【診察】<br>"
+    f["Sentence"] = "先生は今 診察中ですので"
+    c = rec(CHILD.note_id, f, tags=("yomitan",))
+    first = build_plan([c], CFG, scope_note_ids=[CHILD.note_id])
+    trim = next(w for w in first.writes if w.op == OP_TRIM_DEFINITION_BREAKS)
+
+    applied = dict(f)
+    applied["Definition"] = trim.new_value
+    second = build_plan(
+        [rec(CHILD.note_id, applied, tags=("yomitan",))],
+        CFG,
+        scope_note_ids=[CHILD.note_id],
+    )
+    assert not [w for w in second.writes if w.op == OP_TRIM_DEFINITION_BREAKS]
+
+
+def test_a_shell_definition_with_an_edge_break_is_cleared_once():
+    # The empty-glossary clear owns the field; the trim must not add a second
+    # competing row for the same field.
+    f = dict(CHILD.fields)
+    f["Definition"] = "<br>" + JUNK_SHELL
+    f["Sentence"] = "先生は今 診察中ですので"
+    c = rec(CHILD.note_id, f, tags=("yomitan",))
+    plan = build_plan([c], CFG, scope_note_ids=[CHILD.note_id])
+    definition_rows = [w for w in plan.writes if w.field == "Definition"]
+    assert len(definition_rows) == 1
+    assert definition_rows[0].op == OP_STRIP_EMPTY_GLOSSARY
+    assert definition_rows[0].new_value == ""
 
 
 # --- dimension picker: scene propagation off (BULK_FIX.md B7) -----------------

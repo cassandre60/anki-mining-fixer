@@ -25,6 +25,7 @@ the collection never touched by anything the dialog did not show.
 | Furigana regeneration through Japanese Support — on by default | `normalize.furigana_base_matches`, `plan._furigana_write_for`, `collection_io.japanese_support_furigana_generator`, `batch.py` tier | `tests/test_normalize.py`, `test_plan.py`, `test_batch.py`; Ring 3 battery pending |
 | Expression spelling repair from the note's own furigana (ひと握り → 一握り) — on by default | `normalize.furigana_base`, `plan._expression_repair_for`, `batch.py` tier | `tests/test_normalize.py`, `test_plan.py`, `test_batch.py`; real card 1736973220751; Ring 3 pending |
 | Empty-definition cleanup (clears only a definition that renders as nothing) | `normalize.is_empty_glossary_shell`, `plan._empty_glossary_writes` | `tests/test_normalize.py`, `test_plan.py`; on by default |
+| Definition line-break trim (removes a leading/trailing line break from `Definition`, markup-only) | `normalize.trim_definition_line_breaks`, `plan._definition_break_writes` | `tests/test_normalize.py`, `test_plan.py`; on by default |
 | One-click bulk fix: every configured dimension in one pass, no options to tick, config keys as the escape hatch | `batch.default_ops`, `batch_dialog.BatchDialog` | `tests/test_batch.py`; owner decision 2026-11-16 |
 | Reviewer answer-side control: hidden unless the real plan has work; one click applies the fix (same-line neighbours included), leaves **Fixed ✓** on that card, no template edit, floating bottom-right with no layout space | `reviewer_status.py`, `__init__._on_card_will_show`, `__init__._on_js_message` | `tests/test_reviewer_status.py`, `tests/test_addon_load.py`; Ring 3 manual pass pending |
 | Settings window: reviewer control, fix dimensions, sentence rules, scope, tags, shortcut, advanced field lists; writes the existing config keys | `settings_model.py`, `settings_dialog.py` | `tests/test_settings_model.py`, `tests/test_addon_load.py` (menu action); Ring 3 manual pass pending |
@@ -71,7 +72,7 @@ the collection never touched by anything the dialog did not show.
 ## Acceptance criteria (every release)
 
 - `ruff check .` and `ruff format --check .` clean; `python3 -m pytest` green
-  (355 tests with Anki installed).
+  (438 tests with Anki installed).
 - CI (`tests` workflow) green on the released commit.
 - The golden fixture test still reproduces the author's manual fix
   byte-for-byte on all five fields.

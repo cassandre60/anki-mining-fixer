@@ -19,6 +19,7 @@ from .plan import (
     OP_REPAIR_SENTENCE,
     OP_REPLACE_SOURCE,
     OP_STRIP_EMPTY_GLOSSARY,
+    OP_TRIM_DEFINITION_BREAKS,
     Plan,
     PlannedWrite,
 )
@@ -47,6 +48,7 @@ OP_LABELS = {
     OP_REGENERATE_FURIGANA: "regenerate furigana",
     OP_REPAIR_EXPRESSION: "repair Expression spelling",
     OP_STRIP_EMPTY_GLOSSARY: "clear empty definition",
+    OP_TRIM_DEFINITION_BREAKS: "trim definition line breaks (text unchanged)",
     OP_ADD_TAGS: "add tags (never removes)",
 }
 
@@ -106,6 +108,9 @@ _BADGE_EXPLANATIONS: dict[str, str] = {
     ),
     # Glossary
     "cleared-empty-glossary": "Empty definition shell cleared",
+    "trimmed-definition-line-breaks": (
+        "Leading/trailing line breaks removed from the Definition field"
+    ),
     # Tags
     "tags-union-never-removes": "Tags merged from sources — no tags were removed",
     # Source
@@ -226,6 +231,7 @@ OP_NOUNS = {
     OP_REGENERATE_FURIGANA: ("furigana rebuilt", "furigana rebuilt"),
     OP_REPAIR_EXPRESSION: ("expression corrected", "expressions corrected"),
     OP_STRIP_EMPTY_GLOSSARY: ("empty definition cleared", "empty definitions cleared"),
+    OP_TRIM_DEFINITION_BREAKS: ("definition break trimmed", "definition breaks trimmed"),
     OP_ADD_TAGS: ("tag update", "tag updates"),
 }
 
@@ -380,6 +386,8 @@ def field_label(write: PlannedWrite) -> str:
         return f"Expression → {write.new_value}"
     if write.op == OP_STRIP_EMPTY_GLOSSARY:
         return "empty definition cleared"
+    if write.op == OP_TRIM_DEFINITION_BREAKS:
+        return "definition line breaks trimmed"
     return _LABELS_BY_FIELD.get(write.field, write.field)
 
 
@@ -442,6 +450,9 @@ def change_summary(write: PlannedWrite) -> str:
 
     if write.op == OP_STRIP_EMPTY_GLOSSARY:
         return "clear empty definition"
+
+    if write.op == OP_TRIM_DEFINITION_BREAKS:
+        return "trim definition line breaks"
 
     if write.op == OP_EXPAND_SENTENCE:
         return f"full scene sentence: {_excerpt(write.new_value, 70)}"
@@ -524,6 +535,7 @@ def render_markdown(plan: Plan, records: dict[int, NoteRecord], run_meta: dict) 
                 OP_REGENERATE_FURIGANA,
                 OP_REPAIR_EXPRESSION,
                 OP_STRIP_EMPTY_GLOSSARY,
+                OP_TRIM_DEFINITION_BREAKS,
             ):
                 val = f"{_plain(w.old_value, 60)} → {_plain(w.new_value, 90)}"
             elif w.op == OP_ADD_TAGS:

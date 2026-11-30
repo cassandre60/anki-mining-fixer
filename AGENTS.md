@@ -57,9 +57,10 @@ enriched siblings. Two halves:
    `batch_dialog.py` and `settings_dialog.py` may touch Anki.
 5. **Never guess.** Ambiguity is reported (`plan.reasons`, `plan.warnings`),
    never resolved by picking one of several plausible values.
-6. **Fills only; eight approved non-empty writes** (`Source`, `Sentence`,
+6. **Fills only; nine approved non-empty writes** (`Source`, `Sentence`,
    `bold_cloze_word`, `repair_sentence`, `regenerate_furigana`,
-   `repair_expression`, `strip_empty_glossary`, `add_tags`)
+   `repair_expression`, `strip_empty_glossary`, `trim_definition_breaks`,
+   `add_tags`)
    — each must preserve
    its information, and each carries badges. See `QUALITY.md`.
 7. **Tags are never removed** and bookkeeping tags are never added: the audit
@@ -114,11 +115,11 @@ enriched siblings. Two halves:
 
 ```bash
 ruff check . && ruff format --check . && pyright   # must be clean
-python3 -m pytest                                  # 370 tests with Anki installed
+python3 -m pytest                                  # 438 tests with Anki installed
 ```
 
-Then push and watch CI — it is the gate, and it runs without Anki (362 passed,
-3 skipped):
+Then push and watch CI — it is the gate, and it runs without Anki (the
+Anki-only import checks self-skip):
 
 ```bash
 gh run watch --exit-status

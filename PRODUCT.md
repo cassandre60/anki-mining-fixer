@@ -62,13 +62,14 @@ anything and without risking a field they have hand-edited.
 ## Principles
 
 - **The user's data is never destroyed.** Fills only touch empty fields; the
-  eight approved non-empty writes each keep their information (`Source` blob
+  nine approved non-empty writes each keep their information (`Source` blob
   URL is logged, the mined fragment survives inside the completed scene and in
   `cloze-*`, bold repair is markup-only, noise repair touches only configured
   subtitle noise, furigana regeneration preserves sentence base text,
   `Expression` repair completes missing kanji from the card's own furigana
-  with the prior spelling logged, empty glossary shells render as nothing, and
-  tags only grow).
+  with the prior spelling logged, empty glossary shells render as nothing,
+  a definition's edge line breaks are trimmed markup-only, and tags only
+  grow).
 - **Preview before apply.** Nothing is written until the user accepts rows.
   The one exception is the Reviewer control: clicking it *is* the acceptance.
   It appears only when actionable, names the writes and same-line neighbours

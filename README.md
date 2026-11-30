@@ -22,7 +22,7 @@ and covered by tests, not just intended:
 1. **Fills only touch empty fields.** A field with any non-whitespace
    content is never written. Markup-only values like `<hr>` count as
    occupied and are never overwritten.
-2. **Only eight approved non-empty writes, each information-preserving.**
+2. **Only nine approved non-empty writes, each information-preserving.**
    - `Source`: the asbplayer blob URL is replaced with the timestamped
      source — the blob URL is recorded in the run log, so nothing is lost.
    - `Sentence`: a card missing its scene audio gets the scene's full text,
@@ -89,6 +89,12 @@ and covered by tests, not just intended:
      holds nothing but empty markup (the Yomitan `<ol></ol>` shell) is
      cleared — it renders as nothing either way, so no information is lost.
      Any media or visible text means the field is never touched.
+   - Definition edge breaks (`trim_definition_breaks`): a `Definition` value
+     that starts or ends with a line break (`<br>` or a literal newline)
+     shows a stray blank line; that edge run is removed. Only the plain
+     `Definition` field is targeted, a break between two visible lines stays
+     exactly as mined, and the rendered text is unchanged (verified per
+     write).
    - Mis-mined sentences (`recovered-sentence`): when a card's sentence is
      the wrong subtitle block, the app finds the scene by the word itself —
      the same episode's cards that contain it, tightened to the right clip —
@@ -242,7 +248,9 @@ nothing left to do get the `auto-filled` tag; a half-fixed card does not.
   mined fragment stays in `cloze-*`), replaces blob `Source` with the
   timestamped source (the URL stays in the run log), strips the
   line-end arrows and the stray line break after a speaker tag such as
-  ``(荒木)`` (other line breaks and spacing stay exactly as mined), removes a
+  ``(荒木)`` (other line breaks and spacing stay exactly as mined), trims a
+  definition's stray leading/trailing line breaks and clears an empty
+  definition shell, removes a
   subtitle's inline show-specific reading together with its ruby (see
   above), rebuilds `Sentence (furigana)` through the
   installed Japanese Support add-on — always from the sentence the run
@@ -340,7 +348,7 @@ After auditing: delete the audit deck and the cloned note type.
 ## Development
 
 ```
-python3 -m pytest         # 355 tests with Anki; 353 + 2 self-skipping without
+python3 -m pytest         # 438 tests with Anki; the Anki-only checks self-skip without it
 ruff check . && ruff format --check .
 ```
 

@@ -59,6 +59,7 @@ from .normalize import (
     repair_sentence,
     strip_furigana_annotation_space,
     strip_renderable,
+    trim_definition_line_breaks,
     word_key,
 )
 
@@ -72,7 +73,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 10
+PLAN_VERSION = 11
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -90,6 +91,13 @@ OP_REGENERATE_FURIGANA = "regenerate_furigana"
 # field holding only empty container markup (the Youtan `<ol></ol>` shell)
 # is cleared — the rendered text is empty either way.
 OP_STRIP_EMPTY_GLOSSARY = "strip_empty_glossary"
+# Definition edge-break cleanup (owner ask 2026-11-29): a Definition value that
+# starts or ends with a line break (`<br>` variants or a literal newline)
+# carries a stray blank line; that edge run is removed. Internal breaks stay.
+OP_TRIM_DEFINITION_BREAKS = "trim_definition_breaks"
+#: The field the edge-break trim targets. Owner decision 2026-11-29: the plain
+#: `Definition` field only — `Extended definition` keeps its breaks.
+DEFINITION_BREAK_FIELD = "Definition"
 # The ruby layer this op rebuilds (the deck's own field name convention).
 FURIGANA_FIELD = "Sentence (furigana)"
 # Expression spelling repair (bulk-fix dimension 4, self-oracled variant):
@@ -107,6 +115,7 @@ OPS_TOUCHING_NONEMPTY = frozenset(
         OP_REGENERATE_FURIGANA,
         OP_REPAIR_EXPRESSION,
         OP_STRIP_EMPTY_GLOSSARY,
+        OP_TRIM_DEFINITION_BREAKS,
         OP_ADD_TAGS,
     }
 )
@@ -116,7 +125,7 @@ OPS_TOUCHING_NONEMPTY = frozenset(
 class PlannedWrite:
     """One field change. ``old_value`` empty <=> OP_FILL.
 
-    Eight ops may write a non-empty value, each guarded: the two approved
+    Nine ops may write a non-empty value, each guarded: the two approved
     replaces (blob Source — the blob URL is recorded in the audit log;
     fragment Sentence — the fragment survives in the scene text and in
     cloze-* on sentence-mined cards), the markup-only bold repair
@@ -126,8 +135,9 @@ class PlannedWrite:
     characters, QUALITY Q-D11), the Expression spelling repair (the new value
     is the note's own furigana base, QUALITY Q-D12), the empty-glossary
     cleanup (clears only a definition shell that renders as nothing,
-    QUALITY Q-D13), and the tags union (``new_value`` is a superset of
-    ``old_value``). All carry badges.
+    QUALITY Q-D13), the definition edge-break trim (markup-only: the rendered
+    text is unchanged, QUALITY Q-D17), and the tags union (``new_value`` is a
+    superset of ``old_value``). All carry badges.
     """
 
     note_id: int
@@ -1388,6 +1398,44 @@ def _empty_glossary_writes(
             )
         )
     return out
+
+
+def _definition_break_writes(target: NoteRecord, reserved_fields: set[str]) -> list[PlannedWrite]:
+    """Trim leading/trailing line breaks from ``Definition`` (owner ask 2026-11-29).
+
+    A definition that begins or ends with a line break (``<br>`` variants or a
+    literal newline) shows a stray blank line on the card. Only the edge run is
+    removed; a break between two visible lines is the definition's own
+    structure and stays as mined (:func:`normalize.trim_definition_line_breaks`).
+
+    The rewrite is markup-only and the guard is re-checked here before a write
+    is offered: ``strip_renderable(new) == strip_renderable(old)``. A field
+    already owned by another checked write (the empty-glossary clear, a word
+    fill) is skipped so one field never carries two competing rows. The
+    ``Extended definition`` field is deliberately out of scope (owner choice:
+    plain ``Definition`` only).
+    """
+    if DEFINITION_BREAK_FIELD in reserved_fields:
+        return []
+    value = target.get(DEFINITION_BREAK_FIELD)
+    if is_empty(value):
+        return []
+    new_value = trim_definition_line_breaks(value)
+    if new_value == value:
+        return []
+    if strip_renderable(new_value) != strip_renderable(value):
+        return []
+    return [
+        PlannedWrite(
+            note_id=target.note_id,
+            field=DEFINITION_BREAK_FIELD,
+            op=OP_TRIM_DEFINITION_BREAKS,
+            old_value=value,
+            new_value=new_value,
+            default_checked=True,
+            badges=("trimmed-definition-line-breaks",),
+        )
+    ]
 
 
 def _episode_key(source: str) -> str | None:
@@ -2884,6 +2932,12 @@ def build_plan(
             _empty_glossary_writes(
                 target, cfg, {w.field for w in target_writes if w.default_checked}
             )
+        )
+        # Definition edge breaks (owner ask 2026-11-29): a stray blank line at
+        # the start or end of Definition is markup-only noise. Runs after the
+        # empty-glossary clear so a shell is cleared once, never trimmed too.
+        target_writes.extend(
+            _definition_break_writes(target, {w.field for w in target_writes if w.default_checked})
         )
         # Expression spelling repair (dimension 4, self-oracled). Deferred
         # while a word-level write is queued: those values come from the old

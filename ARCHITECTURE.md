@@ -132,10 +132,10 @@ the first write, chunked apply, post-write verification.
 - `NoteState`, `ApplyDecision` (`applier.py`) — the live values read back at
   apply time and the resulting writes/skips.
 
-`PLAN_VERSION` (currently **10**) is bumped whenever the plan's meaning changes;
+`PLAN_VERSION` (currently **11**) is bumped whenever the plan's meaning changes;
 it is recorded in every audit log so old and new plans are distinguishable.
 
-## The nine ops
+## The ten ops
 
 | op | may write non-empty? | guard |
 |---|---|---|
@@ -147,6 +147,7 @@ it is recorded in every audit log so old and new plans are distinguishable.
 | `regenerate_furigana` | yes | generated from the post-write sentence; no other `Sentence (furigana)` write queued; ruby base text must equal the sentence (`furigana_base_matches`); an inline-reading override may replace the reading of the annotated span only (Q-C10) |
 | `repair_expression` | yes | self-oracled from the note's own `furigana` base; reading matches `reading_from_furigana`; word-like kanji completion only; deferred while word fills are queued |
 | `strip_empty_glossary` | yes | clears a definition field holding only empty container markup (`normalize.is_empty_glossary_shell`) |
+| `trim_definition_breaks` | yes (markup only) | removes only the leading/trailing line-break run of `Definition` (`normalize.trim_definition_line_breaks`); `strip_renderable` equality must hold; internal breaks stay; `Extended definition` out of scope |
 | `add_tags` | yes | `new_value` tags ⊇ `old_value` tags; reserved tags excluded |
 
 `OPS_TOUCHING_NONEMPTY` in `plan.py` is the single list of ops allowed to
@@ -168,7 +169,8 @@ overwrite content; a test asserts nothing else ever does.
   (`normalize.word_key`). No reading-only matching: 氏/詩/師/死 all read し.
   `Definition` and `Extended definition` belong to `FIELD_NEVER_COPY` and are
   never copied between cards; empty Yomitan `<ol></ol>` shells in definition
-  fields are cleared by `strip_empty_glossary`.
+  fields are cleared by `strip_empty_glossary`, and a leading/trailing line
+  break in `Definition` is trimmed by `trim_definition_breaks` (markup-only).
 - **Scene key with inline readings.** A show-specific reading annotation
   (`本町(ほんちゅう)`) is not spoken text, so a card carrying one is matched on
   the annotation-free text (`build_plan` pre-seeds the normalization cache with

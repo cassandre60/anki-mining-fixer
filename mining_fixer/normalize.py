@@ -36,6 +36,7 @@ __all__ = [
     "norm_reading",
     "reading_from_furigana",
     "repair_sentence",
+    "trim_definition_line_breaks",
     "furigana_base_matches",
     "furigana_format_matches",
     "strip_furigana_annotation_space",
@@ -378,6 +379,48 @@ def is_empty_glossary_shell(value: str) -> bool:
         return False
     residue = html.unescape(_CONTAINER_TAG_RE.sub("", text))
     return not residue.replace("\u00a0", " ").strip()
+
+
+# --- definition edge line breaks --------------------------------------------
+#
+# Owner ask 2026-11-29: a `Definition` value that begins or ends with a line
+# break (``<br>`` variants or a literal newline) carries a stray blank line on
+# the card, so those edge breaks are removed. A break *between* two visible
+# lines is the definition's own structure and stays exactly as mined. The
+# rewrite is markup-only: the rendered text is unchanged (a blank edge renders
+# as nothing), which the function verifies before returning a new value.
+
+_LINE_BREAK_TOKEN = r"(?:<br\s*/?>|\r\n|\r|\n)"
+_LEADING_LINE_BREAK_RE = re.compile(rf"\A(?:\s*{_LINE_BREAK_TOKEN})+\s*", re.IGNORECASE)
+_TRAILING_LINE_BREAK_RE = re.compile(rf"\s*(?:{_LINE_BREAK_TOKEN}\s*)+\Z", re.IGNORECASE)
+
+
+def trim_definition_line_breaks(value: str) -> str:
+    """Remove leading and trailing line breaks from a Definition value.
+
+    The mining export can leave a ``Definition`` wrapped in stray breaks
+    (``<br>いっぱく【一白】<br>``); the blank line above/below the gloss is
+    noise. Every edge break is removed together with the whitespace beside it
+    (``<br>``, ``<br/>``, ``<br />`` and literal newlines), while an internal
+    break survives:
+
+    - ``"<br>foo<br>"`` -> ``"foo"``
+    - ``"\\nfoo\\n"`` -> ``"foo"``
+    - ``"foo<br>bar"`` -> unchanged (internal break is structure)
+
+    Returns ``value`` unchanged when no line break sits at an edge, when the
+    value is blank, or when the rewrite would change the rendered text
+    (:func:`strip_renderable` equality). Media and markup inside the value are
+    preserved. Pure; idempotent.
+    """
+    text = value or ""
+    if not text.strip():
+        return text
+    trimmed = _LEADING_LINE_BREAK_RE.sub("", text)
+    trimmed = _TRAILING_LINE_BREAK_RE.sub("", trimmed)
+    if trimmed != text and strip_renderable(trimmed) != strip_renderable(text):
+        return text
+    return trimmed
 
 
 # --- sentence repair (bulk-fix dimension 2: subtitle noise) -----------------

@@ -578,6 +578,16 @@ below, never as silent scope creep inside a coding session.
   Updated `_fillable_and_payload` in `matching.py` and `_scene_writes_for` in `plan.py`
   to fill empty Source (`is_empty(candidate.get("Source"))`) with `OP_FILL` and badge
   `fills-empty-source`. Pinned in `test_plan.py` (`test_scene_fill_empty_source`).
+- **T40 — Definition edge line-break trim (owner ask 2026-11-29).**
+  A `Definition` value that starts or ends with a line break (`<br>` variants
+  or a literal newline) shows a stray blank line on the card;
+  `trim_definition_breaks` (`PLAN_VERSION` 11) removes the leading/trailing
+  run, markup-only (`strip_renderable` equality), while a break between two
+  visible lines stays as mined. Plain `Definition` only (`Extended
+  definition` is out of scope, owner choice); a field already owned by the
+  empty-glossary clear is skipped; idempotent and on by default
+  (`batch.SAFE_OPS`). Pure helper `normalize.trim_definition_line_breaks`;
+  QUALITY Q-D17; pinned in `tests/test_normalize.py` and `tests/test_plan.py`.
 - **B9 — Dictionary spelling for kana expressions** (owner ask 2026-11-16;
   text in [`FUTURE_FEATURES.md`](FUTURE_FEATURES.md) §F2, design in
   [`BULK_FIX.md`](BULK_FIX.md) dimension 4 / slice 4). Rewrite a kana-only

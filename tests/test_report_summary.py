@@ -14,6 +14,7 @@ from mining_fixer.plan import (
     OP_REPAIR_EXPRESSION,
     OP_REPAIR_SENTENCE,
     OP_REPLACE_SOURCE,
+    OP_TRIM_DEFINITION_BREAKS,
     Plan,
     PlannedWrite,
 )
@@ -347,6 +348,7 @@ def test_all_known_badges_have_explanations():
         "expression-normalized-to-lemma",
         # Glossary
         "cleared-empty-glossary",
+        "trimmed-definition-line-breaks",
         # Tags
         "tags-union-never-removes",
         # Source
@@ -564,6 +566,19 @@ def test_change_summary_names_the_action_not_the_raw_value():
             )
         )
         == "expression: ひと握り → 一握り"
+    )
+    assert (
+        change_summary(
+            PlannedWrite(
+                note_id=1,
+                field="Definition",
+                op=OP_TRIM_DEFINITION_BREAKS,
+                old_value="<br>しんさつ【診察】<br>",
+                new_value="しんさつ【診察】",
+                default_checked=True,
+            )
+        )
+        == "trim definition line breaks"
     )
 
 

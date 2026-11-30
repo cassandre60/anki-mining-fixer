@@ -16,8 +16,9 @@ first, with the reason.
   `cloze-*` and `Definition` / `Extended
   definition` belong to `FIELD_NEVER_COPY` and are never copied from sibling
   cards; empty container markup in definition fields (`<ol></ol>`) is cleared
-  solely by `strip_empty_glossary` (Q-D13).
-- **Q-D2 — Eight approved non-empty writes, each information-preserving.**
+  solely by `strip_empty_glossary` (Q-D13), and a leading/trailing line break
+  in `Definition` is trimmed solely by `trim_definition_breaks` (Q-D17).
+- **Q-D2 — Nine approved non-empty writes, each information-preserving.**
   `replace_source` (blob URL is logged), `expand_sentence` (the card's mined
   fragment survives: the scene matcher proved it is contained in the new
   sentence — `cloze-*` holds it too on a sentence-mined card — Q-D16),
@@ -27,7 +28,9 @@ first, with the reason.
   characters, Q-D11), `repair_expression` (the new spelling is the note's own
   furigana base, cross-checked against its reading field, Q-D12; the old
   spelling survives in the run log, Q-D7), `strip_empty_glossary` (only a
-  definition that renders as nothing, Q-D13), `add_tags` (superset only —
+  definition that renders as nothing, Q-D13), `trim_definition_breaks`
+  (markup-only: only the edge line-break run of `Definition` changes and the
+  rendered text is unchanged, Q-D17), `add_tags` (superset only —
   this is also the op that writes the clean-run `applied_tag`, Q-C11).
   `OPS_TOUCHING_NONEMPTY` is the single source of
   truth and a test asserts no other op writes a non-empty value.
@@ -313,6 +316,26 @@ first, with the reason.
   Verified by `test_a_jidoujisho_clip_is_scene_audio_and_completes_the_card`,
   `test_a_stale_fragment_ruby_is_regenerated_when_the_engine_is_available`,
   `test_a_completed_sentence_is_never_expanded_again`, and the 正道 replay.
+- **Q-D17 — A definition's edge line breaks are trimmed, markup-only.**
+  Owner ask 2026-11-29: a `Definition` value that starts or ends with a line
+  break (`<br>`, `<br/>`, `<br />` or a literal newline) shows a stray blank
+  line on the card. `trim_definition_breaks` removes the leading/trailing run
+  (with the whitespace beside it) and nothing else:
+  - the field is `Definition` only — `Extended definition` keeps its breaks
+    (owner decision 2026-11-29);
+  - a break between two visible lines is the definition's own structure and
+    stays exactly as mined;
+  - the rewrite is markup-only and guarded per write by
+    `strip_renderable(new) == strip_renderable(old)`, so no visible character,
+    media reference or markup span is lost;
+  - a field already owned by another checked write (the empty-glossary clear)
+    is skipped, so one field never carries two competing rows;
+  - the trim is idempotent, so a second Apply writes nothing (Q-A2).
+  Verified by `test_a_definition_with_edge_line_breaks_is_trimmed`,
+  `test_only_the_plain_definition_field_is_trimmed`,
+  `test_a_definition_with_only_internal_breaks_is_kept`,
+  `test_definition_trim_is_idempotent`, and
+  `test_a_shell_definition_with_an_edge_break_is_cleared_once`.
 
 ## Correctness of decisions
 

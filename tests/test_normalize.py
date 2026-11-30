@@ -16,6 +16,7 @@ from mining_fixer.normalize import (
     reading_from_furigana,
     repair_sentence,
     strip_furigana_annotation_space,
+    trim_definition_line_breaks,
     word_key,
 )
 
@@ -458,6 +459,40 @@ def test_empty_glossary_shell_never_matches_real_content():
     # An already-empty value is nothing to clean.
     assert not is_empty_glossary_shell("")
     assert not is_empty_glossary_shell("   ")
+
+
+# --- trim_definition_line_breaks (definition edge cleanup) -------------------
+
+
+def test_trim_definition_removes_leading_and_trailing_breaks():
+    assert trim_definition_line_breaks("<br>いっぱく【一白】<br>") == "いっぱく【一白】"
+    assert trim_definition_line_breaks("<br/>しんさつ【診察】") == "しんさつ【診察】"
+    assert trim_definition_line_breaks("しんさつ【診察】<br />") == "しんさつ【診察】"
+    assert trim_definition_line_breaks("\nしんさつ【診察】\n") == "しんさつ【診察】"
+    # Every edge break goes, together with the whitespace beside it.
+    assert trim_definition_line_breaks("<br>\n<br>  gloss  <br>\n") == "gloss"
+
+
+def test_trim_definition_keeps_internal_breaks_and_untouched_values():
+    # A break between two visible lines is the definition's own structure.
+    assert trim_definition_line_breaks("line one<br>line two") == "line one<br>line two"
+    assert trim_definition_line_breaks("line one\nline two") == "line one\nline two"
+    # No edge break at all: the value is returned byte-identically, even when
+    # it has surrounding whitespace.
+    assert trim_definition_line_breaks("  gloss  ") == "  gloss  "
+    assert trim_definition_line_breaks("") == ""
+    assert trim_definition_line_breaks("   ") == "   "
+
+
+def test_trim_definition_preserves_markup_and_media():
+    assert trim_definition_line_breaks("<b>gloss</b><br>") == "<b>gloss</b>"
+    assert trim_definition_line_breaks("<br>[sound:def.webm]") == "[sound:def.webm]"
+    assert trim_definition_line_breaks('<br><img src="x.jpg">') == '<img src="x.jpg">'
+
+
+def test_trim_definition_is_idempotent():
+    once = trim_definition_line_breaks("<br>いっぱく【一白】<br>")
+    assert trim_definition_line_breaks(once) == once
 
 
 # --- furigana_base (bulk-fix dimension 4: the Expression-repair oracle) -------
