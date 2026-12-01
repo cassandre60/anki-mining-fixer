@@ -111,6 +111,9 @@ class Preview:
     #: subtitle line (B12 scope propagation). Their rows carry the
     #: ``scene-neighbour`` badge.
     neighbours: tuple[int, ...] = ()
+    #: The raw records this plan was built from (deck load or caller snapshot),
+    #: before scope expansion and target additions; empty on error.
+    source_records: tuple[NoteRecord, ...] = ()
     error: str | None = None
 
 
@@ -415,6 +418,9 @@ def plan_preview(
         records = loaded
     else:
         records = list(records)
+    # Snapshot before scope expansion mutates `records`; a per-epoch caller can
+    # re-plan later cards from this without re-querying the deck.
+    source_records = tuple(records)
     note_type_id = col.models.id_for_name(note_type_name)
     by_id = {r.note_id: r for r in records}
 
@@ -487,6 +493,7 @@ def plan_preview(
         excluded=tuple(excluded),
         missing=tuple(missing),
         neighbours=tuple(neighbours),
+        source_records=source_records,
     )
 
 

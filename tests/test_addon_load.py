@@ -15,6 +15,8 @@ from typing import Any
 
 import pytest
 
+from mining_fixer.matching import NoteRecord
+
 MENU_LABELS: list[str] = []
 
 
@@ -495,6 +497,137 @@ def test_reviewer_did_show_answer_requests_the_status(loaded_addon, monkeypatch)
     monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
     loaded_addon._on_reviewer_did_show_answer(_reviewer_card())
     assert calls == [123]
+
+
+class _SyncQueryOp:
+    """QueryOp stand-in that runs the op and completes immediately."""
+
+    def __init__(self, *, parent, op, success, col):
+        self._op = op
+        self._success = success
+        self._failure = None
+        self._col = col
+
+    def failure(self, callback):
+        self._failure = callback
+        return self
+
+    def run_in_background(self):
+        try:
+            self._success(self._op(self._col))
+        except Exception as exc:
+            if self._failure is not None:
+                self._failure(exc)
+            else:
+                raise
+
+
+def _install_sync_query_op(loaded_addon, monkeypatch):
+    aqt_mod = sys.modules["aqt"]
+    operations = types.ModuleType("aqt.operations")
+    monkeypatch.setattr(
+        operations,
+        "QueryOp",
+        lambda **kwargs: _SyncQueryOp(**kwargs, col=aqt_mod.mw.col),
+        raising=False,
+    )
+    monkeypatch.setitem(sys.modules, "aqt.operations", operations)
+
+
+def test_reviewer_status_reuses_one_deck_snapshot_per_epoch(loaded_addon, monkeypatch):
+    """Q-P1: two reviewer status requests in one epoch read the deck once.
+
+    The first request loads the full deck (``records=None``); the second must
+    receive the captured snapshot instead of re-running ``deck_records``.
+    """
+    _configure_reviewer_mw(loaded_addon, mid=42, config={"deck_name": "Mining Deck"})
+    aqt_mod = sys.modules["aqt"]
+    mw = aqt_mod.mw
+    card = types.SimpleNamespace(nid=123)
+    mw.reviewer = types.SimpleNamespace(card=card, state="answer", web=None)
+
+    collection_io = importlib.import_module("mining_fixer.collection_io")
+
+    sample = [
+        NoteRecord(note_id=123, notetype_id=42, fields={}, tags=frozenset()),
+        NoteRecord(note_id=456, notetype_id=42, fields={}, tags=frozenset()),
+    ]
+    deck_calls: list[tuple[str, str]] = []
+
+    def fake_deck_records(col, deck_name, note_type_name):
+        deck_calls.append((deck_name, note_type_name))
+        return list(sample)
+
+    monkeypatch.setattr(collection_io, "deck_records", fake_deck_records)
+    _install_sync_query_op(loaded_addon, monkeypatch)
+
+    real_in_background = collection_io.plan_preview_in_background
+    records_args: list = []
+
+    def spy(parent, cfg, scope_note_ids, records, on_success, on_failure):
+        records_args.append(records)
+        return real_in_background(parent, cfg, scope_note_ids, records, on_success, on_failure)
+
+    monkeypatch.setattr(collection_io, "plan_preview_in_background", spy)
+
+    loaded_addon._request_status(123)
+    card.nid = 456
+    loaded_addon._request_status(456)
+
+    assert len(records_args) == 2
+    assert records_args[0] is None  # first request: the worker reads the deck
+    assert records_args[1] is not None  # second request: the per-epoch snapshot
+    assert {r.note_id for r in records_args[1]} == {123, 456}
+    assert deck_calls == [("Mining Deck", "Mining")]  # full-deck read happened once
+
+
+def test_reviewer_snapshot_is_dropped_on_every_watched_epoch_change(loaded_addon):
+    """Q-P1/Q-A12: no content write can serve a stale plan."""
+    snap = (NoteRecord(note_id=123, notetype_id=42, fields={}, tags=frozenset()),)
+    key = ("Mining Deck", "Mining")
+
+    def keep() -> None:
+        loaded_addon._RECORDS_SNAPSHOT = snap
+        loaded_addon._RECORDS_SNAPSHOT_KEY = key
+
+    # Every content/config write invalidates the snapshot.
+    for flag in ("note_text", "note", "tag", "notetype", "config", "deck_config"):
+        keep()
+        loaded_addon._on_operation_did_execute(types.SimpleNamespace(**{flag: True}), None)
+        assert loaded_addon._RECORDS_SNAPSHOT is None, flag
+        assert loaded_addon._RECORDS_SNAPSHOT_KEY is None, flag
+
+    # Deck membership changes set exactly one of card/deck (Anki 26.09):
+    # adding/renaming a deck sets deck, set_deck/suspend set card.
+    for shape in ({"deck": True}, {"card": True}):
+        keep()
+        loaded_addon._on_operation_did_execute(types.SimpleNamespace(**shape), None)
+        assert loaded_addon._RECORDS_SNAPSHOT is None, shape
+
+    # An answer reports card+deck+mtime+study_queues; it changes only
+    # scheduling, so neither the snapshot nor the epoch may move.
+    answer = types.SimpleNamespace(
+        card=True,
+        deck=True,
+        mtime=True,
+        browser_table=True,
+        browser_sidebar=True,
+        study_queues=True,
+        scheduling=True,
+    )
+    keep()
+    epoch = loaded_addon._STATUS_EPOCH
+    loaded_addon._on_operation_did_execute(answer, None)
+    assert epoch == loaded_addon._STATUS_EPOCH
+    assert snap == loaded_addon._RECORDS_SNAPSHOT
+    assert key == loaded_addon._RECORDS_SNAPSHOT_KEY
+
+    # A bare mtime bump (save/sync bookkeeping) is not a content change.
+    keep()
+    epoch = loaded_addon._STATUS_EPOCH
+    loaded_addon._on_operation_did_execute(types.SimpleNamespace(mtime=True), None)
+    assert epoch == loaded_addon._STATUS_EPOCH
+    assert snap == loaded_addon._RECORDS_SNAPSHOT
 
 
 def test_update_control_never_injects_on_the_question_side(loaded_addon):

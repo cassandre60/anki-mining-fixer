@@ -20,6 +20,7 @@ import traceback
 from pathlib import Path
 
 from . import reviewer_status
+from .matching import NoteRecord
 
 try:
     from aqt import gui_hooks, mw
@@ -50,6 +51,12 @@ _PREVIEW_SLOT: tuple[int, int, object] | None = None
 #: Post-click feedback for the card the learner just fixed. It stays visible
 #: until the reviewer moves to another card, then clears.
 _FIXED_SLOT: tuple[int, reviewer_status.Status] | None = None
+#: Full-deck snapshot loaded once per collection epoch and re-used for later
+#: reviewer cards, so each newly seen card does not re-scan the whole deck on
+#: Anki's serialized collection worker (Q-P1). Keyed by deck + note type;
+#: cleared in ``_bump_status_epoch`` alongside ``_STATUS_CACHE``.
+_RECORDS_SNAPSHOT: tuple[NoteRecord, ...] | None = None
+_RECORDS_SNAPSHOT_KEY: tuple[str, str] | None = None
 _STATUS_EPOCH = 0
 _STATUS_EPOCH_AT_START = 0
 _STATUS_IN_FLIGHT: int | None = None
@@ -309,33 +316,64 @@ def _store_preview(note_id: int, preview) -> None:
     _PREVIEW_SLOT = (_STATUS_EPOCH, note_id, preview)
 
 
+def _records_snapshot_key(cfg: dict) -> tuple[str, str]:
+    """The collection slice a snapshot covers; addon config is read per call."""
+    return (str(cfg.get("deck_name") or ""), str(cfg.get("note_type_name") or ""))
+
+
+def _records_snapshot_for(cfg: dict) -> tuple[NoteRecord, ...] | None:
+    """The epoch snapshot, or ``None`` so the worker loads the deck itself."""
+    if _RECORDS_SNAPSHOT is None:
+        return None
+    if _records_snapshot_key(cfg) != _RECORDS_SNAPSHOT_KEY:
+        return None
+    return _RECORDS_SNAPSHOT
+
+
+def _store_records_snapshot(preview, key: tuple[str, str] | None) -> None:
+    """Cache the raw deck snapshot; only a successful, non-empty plan counts."""
+    global _RECORDS_SNAPSHOT, _RECORDS_SNAPSHOT_KEY
+    if key is None:
+        return
+    if getattr(preview, "error", None):
+        return
+    source = getattr(preview, "source_records", None) or ()
+    if not source:
+        return
+    _RECORDS_SNAPSHOT = tuple(source)
+    _RECORDS_SNAPSHOT_KEY = key
+
+
 def _bump_status_epoch() -> None:
-    global _STATUS_EPOCH, _PREVIEW_SLOT
+    global _STATUS_EPOCH, _PREVIEW_SLOT, _RECORDS_SNAPSHOT, _RECORDS_SNAPSHOT_KEY
     _STATUS_EPOCH += 1
     _STATUS_CACHE.clear()
     _PREVIEW_SLOT = None
+    _RECORDS_SNAPSHOT = None
+    _RECORDS_SNAPSHOT_KEY = None
+
+
+#: Change flags that can alter a cached ``NoteRecord`` or its plan. Note
+#: scheduling is deliberately absent: Anki 26.09 reports ``card``, ``deck``,
+#: ``mtime`` and ``study_queues`` on every answer, and a rating changes none of
+#: the note data a plan is built from.
+_CONTENT_CHANGES = ("note_text", "note", "tag", "notetype", "config", "deck_config")
 
 
 def _on_operation_did_execute(changes, _handler) -> None:
     """Drop cached statuses when the data they described has changed.
 
-    Card scheduling changes (a rating) do not change the plan, so they are
-    deliberately not in this list; a note/tag/deck/notetype/config change is.
+    Ratings do not change a note's fields, tags, note type or the configured
+    deck slice, so an answer must not throw the per-epoch snapshot away.
+    Deck-membership changes are still caught: Anki sets exactly one of
+    ``card``/``deck`` for them (``set_deck``/suspend set ``card``; adding or
+    renaming a deck sets ``deck``), while an answer sets both.
     """
     try:
-        if any(
-            getattr(changes, name, False)
-            for name in (
-                "note_text",
-                "note",
-                "tag",
-                "deck",
-                "notetype",
-                "config",
-                "deck_config",
-                "mtime",
-            )
-        ):
+        content = any(getattr(changes, name, False) for name in _CONTENT_CHANGES)
+        card = bool(getattr(changes, "card", False))
+        deck = bool(getattr(changes, "deck", False))
+        if content or card != deck:
             _bump_status_epoch()
     except Exception:
         pass
@@ -467,12 +505,16 @@ def _request_status(note_id: int) -> None:
     _STATUS_EPOCH_AT_START = _STATUS_EPOCH
     from .collection_io import plan_preview_in_background
 
+    cfg = _reviewer_config()
+    key = _records_snapshot_key(cfg)
     started = plan_preview_in_background(
         mw,
-        _reviewer_config(),
+        cfg,
         [note_id],
-        None,
-        lambda preview: _status_done(note_id, preview),
+        # First reviewer plan of the epoch reads the deck itself (records=None);
+        # later cards reuse the snapshot captured then (Q-P1).
+        _records_snapshot_for(cfg),
+        lambda preview: _status_done(note_id, preview, records_key=key),
         lambda exc: _status_failed(note_id, exc),
     )
     if not started:
@@ -493,7 +535,7 @@ def _status_from_preview(note_id: int, preview) -> reviewer_status.Status:
     return reviewer_status.status_from_plan(plan, selection, note_id, neighbours)
 
 
-def _status_done(note_id: int, preview) -> None:
+def _status_done(note_id: int, preview, *, records_key: tuple[str, str] | None = None) -> None:
     global _STATUS_IN_FLIGHT, _STATUS_PENDING
     stale = _STATUS_EPOCH_AT_START != _STATUS_EPOCH
     try:
@@ -501,6 +543,7 @@ def _status_done(note_id: int, preview) -> None:
             status = _status_from_preview(note_id, preview)
             _store_status(note_id, status)
             _store_preview(note_id, preview)
+            _store_records_snapshot(preview, records_key)
             if note_id != _FIX_IN_FLIGHT:
                 _update_control(note_id, status)
     except Exception:

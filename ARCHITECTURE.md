@@ -91,11 +91,19 @@ control injected at render time (`gui_hooks.card_will_show`, kind
 `reviewAnswer`, plus `reviewer_did_show_answer` for the status probe),
 floating in the reviewer's bottom-right corner so it takes no layout space
 and depends on no template-specific element. Its status is the same plan, not
-a tag read: `__init__._request_status` runs `collection_io.plan_preview` for
-the current note on Anki's background task manager and maps `batch.select`
-through `reviewer_status.status_from_plan`. The control is **hidden unless
-actionable** — it is shown only when the plan selects rows for the card or
-its same-line neighbours, while fixing, and as the post-click `Fixed ✓`;
+a tag read: `__init__._request_status` runs
+`collection_io.plan_preview_in_background` for the current note on Anki's
+background task manager and maps `batch.select`
+through `reviewer_status.status_from_plan`. One full-deck `NoteRecord`
+snapshot (`collection_io.deck_records`, exposed as `Preview.source_records`)
+is read at most once per collection epoch and reused for later cards
+(`records=...`); it is keyed by deck + note type and dropped in
+`_bump_status_epoch` on content writes and deck-membership changes, not on a
+rating, so a card outside the configured deck is still added per card and
+neighbour/source semantics are unchanged (Q-P1). The control is **hidden
+unless actionable** — it is shown only when the plan selects rows for the
+card or its same-line neighbours, while fixing, and as the post-click
+`Fixed ✓`;
 clean, no-source, guarded, locked, checking and error states draw nothing
 visible (a hidden placeholder exists only while the plan is checked, then is
 replaced or removed). A click reuses the cached `Preview`,

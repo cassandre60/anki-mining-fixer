@@ -352,6 +352,7 @@ modules need a real `aqt`).
   interactive latency. Regressions that re-introduce synchronous `.colpkg`
   compression (`_take_backup`), full-deck 3-gram indexing on bounded selections,
   or whole-collection SQLite re-queries during fixpoint passes are refused.
+  Reviewer status planning must not re-read the full deck per newly seen card.
 - **Pinned invariants:**
   - `tests/test_apply_fixpoint.py::test_take_backup_is_noop_and_never_calls_create_backup`
     asserts `col.create_backup` is never invoked on the fix path.
@@ -359,6 +360,13 @@ modules need a real `aqt`).
     asserts fixpoint passes reuse in-memory records and update only touched notes.
   - `tests/test_plan.py::test_scoped_plan_parent_windowing_matches_scene_without_indexing_entire_deck`
     asserts candidate parent indexing is bounded by `window_ms`.
+  - `tests/test_addon_load.py::test_reviewer_status_reuses_one_deck_snapshot_per_epoch`
+    asserts two reviewer status requests in one epoch call `deck_records` once
+    and the second receives the snapshot.
+  - `tests/test_addon_load.py::test_reviewer_snapshot_is_dropped_on_every_watched_epoch_change`
+    asserts the snapshot is dropped on content/config writes and deck-membership
+    changes, but survives an answer (`card`+`deck`+`mtime`+`study_queues`) and a
+    bare `mtime` bump.
 
 ## Fail-to-pass for bug fixes
 

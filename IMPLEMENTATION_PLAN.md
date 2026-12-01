@@ -588,6 +588,20 @@ below, never as silent scope creep inside a coding session.
   empty-glossary clear is skipped; idempotent and on by default
   (`batch.SAFE_OPS`). Pure helper `normalize.trim_definition_line_breaks`;
   QUALITY Q-D17; pinned in `tests/test_normalize.py` and `tests/test_plan.py`.
+- **T41 — Per-epoch reviewer deck snapshot (PERFORMANCE_INVESTIGATION.md).**
+  Reviewer status planning (`__init__._request_status`) read
+  `deck_records` — a full-deck scan on Anki's single serialized collection
+  worker — once per newly seen card. Now the raw `NoteRecord` list is loaded
+  at most once per collection epoch (`plan_preview` exposes it as
+  `Preview.source_records`; `plan_preview_in_background(records=...)` reuses
+  it for later cards), keyed by deck + note type, dropped in
+  `_bump_status_epoch` on content/config writes and deck-membership changes;
+  an answer (card+deck+mtime+study_queues) deliberately keeps it;
+  neighbour expansion and source semantics
+  unchanged (Q-C12, Q-D16); Q-P1/Q-A12. Pinned in
+  `tests/test_addon_load.py::test_reviewer_status_reuses_one_deck_snapshot_per_epoch`
+  and `::test_reviewer_snapshot_is_dropped_on_every_watched_epoch_change`.
+  Per-card `build_plan` CPU / MeCab work is not removed.
 - **B9 — Dictionary spelling for kana expressions** (owner ask 2026-11-16;
   text in [`FUTURE_FEATURES.md`](FUTURE_FEATURES.md) §F2, design in
   [`BULK_FIX.md`](BULK_FIX.md) dimension 4 / slice 4). Rewrite a kana-only
