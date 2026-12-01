@@ -26,7 +26,9 @@ from aqt import mw
 
 from .applier import (
     ApplyDecision,
+    FieldWrite,
     NoteState,
+    TagsWrite,
     build_run_log,
     decide,
     decide_undo,
@@ -884,6 +886,11 @@ def apply_plan_to_fixpoint(
     )
     final_plan: Plan | None = None
     touched: set[int] = set()
+    # The last write this Apply made for each field and tag set. Verification
+    # reads the state *after the whole Apply*, so a problem an early pass
+    # reported must not survive once a later pass has fixed it (Q-A2).
+    expected_fields: dict[tuple[int, str], FieldWrite] = {}
+    expected_tags: dict[int, TagsWrite] = {}
     for _pass in range(MAX_APPLY_PASSES):
         if decision is None:
             preview = _replan(col, cfg, scope, records_by_id)
@@ -909,7 +916,17 @@ def apply_plan_to_fixpoint(
         backed_up = True  # at most one backup per Apply, before its first real pass
         combined.writes += result.writes
         combined.modified += result.modified
-        combined.problems.extend(result.problems)
+        if result.log_path is None:
+            # The pass aborted before writing (a missing field, a failed
+            # backup): its problems describe no written state, so keep them.
+            combined.problems.extend(result.problems)
+        else:
+            # A write pass: remember the final expected value so the whole
+            # Apply is verified once, against the settled collection.
+            for write in getattr(decision, "field_writes", None) or ():
+                expected_fields[(write.note_id, write.field)] = write
+            for write in getattr(decision, "tags_writes", None) or ():
+                expected_tags[write.note_id] = write
         if result.backup_created:
             combined.backup_created = True
         if result.log_path is not None:
@@ -944,6 +961,21 @@ def apply_plan_to_fixpoint(
                     f"still {len(residual)} row(s) to write after "
                     f"{MAX_APPLY_PASSES} passes — press Apply again"
                 )
+    # Verify the *settled* collection once, not each pass's snapshot: re-read
+    # every field and tag this Apply wrote and report only what is still wrong
+    # now. An earlier pass's problem that a later pass fixed must not appear.
+    if (expected_fields or expected_tags) and col is not None and hasattr(col, "get_note"):
+        settled = ApplyDecision(
+            field_writes=list(expected_fields.values()),
+            tags_writes=list(expected_tags.values()),
+        )
+        combined.problems.extend(
+            verify_writes(
+                settled,
+                lambda nid: read_state(col, nid),
+                media_exists=lambda name: _media_exists(col, name),
+            )
+        )
     # The `applied_tag` means "the add-on is finished with this card", so it is
     # written last, only for notes that ended the whole Apply with nothing left
     # to do (no residual row, no guarded row, no reported reason, no row the

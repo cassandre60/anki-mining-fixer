@@ -698,13 +698,20 @@ def _fix_applied(reviewer, note_id: int, result) -> None:
     modified = int(getattr(result, "modified", 0) or 0)
     problems = list(getattr(result, "problems", ()) or ())
     if problems:
-        lines = ["Mining Fixer: the fix did not verify:"]
+        lines = [f"Mining Fixer: the fix was written, but {len(problems)} check(s) failed:"]
         lines.extend(f"• {problem}" for problem in problems[:5])
         if len(problems) > 5:
             lines.append(f"… and {len(problems) - 5} more — see the run log.")
+        lines.append(
+            "Each line names a card the add-on re-read and could not confirm: "
+            "the change is applied, but the card is not fully consistent."
+        )
         lines.append("Undo: Tools → Mining Fixer: undo last run.")
         _show_info("\n".join(lines))
-        _update_control(note_id, reviewer_status.error(note_id, "the fix did not verify"))
+        _update_control(
+            note_id,
+            reviewer_status.error(note_id, "the change was written but did not pass the check"),
+        )
     elif writes:
         _tooltip(f"Mining Fixer: fixed {modified} card(s) · {writes} change(s) · undo in Tools.")
         applied = reviewer_status.applied(note_id, modified, writes)

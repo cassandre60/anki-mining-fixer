@@ -337,3 +337,74 @@ def test_fixpoint_replans_after_a_problem_to_reach_a_clean_pass(controller):
     assert len(applied) == 1  # only the writing pass applied
     assert seen_rows == [1]  # a fresh re-plan happened after the problem
     assert result.writes == 1
+
+
+def _wired_for_settled_verification(ci, log, apply_problems):
+    """A fixpoint run in which pass 1 writes and pass 2 finds nothing left."""
+    ci.plan_preview = lambda col, cfg, scope_note_ids=None, **kw: types.SimpleNamespace(
+        plan=object(), error=None, records_by_id={}
+    )
+    ci.select = lambda plan, ops: types.SimpleNamespace(rows=[])
+    remaining = [_Decision(0)]  # pass 2: nothing left to write
+
+    def build_batch_decision(col, plan, rows, cfg):
+        return remaining.pop(0) if remaining else _Decision(0)
+
+    def apply_batch(col, decision, meta, *, take_backup=True):
+        return ci.BatchResult(
+            writes=decision.row_count(),
+            modified=1,
+            log_path=log,
+            problems=list(apply_problems),
+        )
+
+    ci.build_batch_decision = build_batch_decision
+    ci.apply_batch = apply_batch
+
+
+def test_fixpoint_reports_the_settled_state_not_intermediate_problems(controller, tmp_path):
+    """A problem an early pass reports and a later pass fixes is not in the result.
+
+    The report describes the collection the Apply *ended* in (Q-A2/Q-A6): the
+    run re-verifies once over the settled state, so a transient verify problem
+    (a furigana the next pass regenerated) must not survive into the message.
+    """
+    from mining_fixer.applier import ApplyDecision, FieldWrite
+
+    ci = controller
+    log = tmp_path / "run-1.json"
+    log.write_text('{"records": []}', encoding="utf-8")
+    ruby = FieldWrite(1, "Sentence (furigana)", "regenerate_furigana", "", "見出し[みだし]")
+    _wired_for_settled_verification(
+        ci, log, ["note 1 Sentence (furigana): ruby does not match the sentence"]
+    )
+    seen: list = []
+
+    def verify(decision, read_state, media_exists=None):
+        seen.append(decision)
+        return []  # the settled state is clean
+
+    ci.verify_writes = verify
+    first = ApplyDecision(field_writes=[ruby])
+    col = types.SimpleNamespace(get_note=lambda nid: None)
+    result = ci.apply_plan_to_fixpoint(col, {}, [1], {}, first_decision=first, take_backup=False)
+    assert result.problems == []  # the intermediate pass problem was resolved
+    assert len(seen) == 1  # verified once, against the settled writes
+    assert [write.field for write in seen[0].field_writes] == ["Sentence (furigana)"]
+
+
+def test_fixpoint_reports_a_problem_the_settled_state_still_has(controller, tmp_path):
+    """A problem that survives to the final state is still reported verbatim."""
+    from mining_fixer.applier import ApplyDecision, FieldWrite
+
+    ci = controller
+    log = tmp_path / "run-1.json"
+    log.write_text('{"records": []}', encoding="utf-8")
+    ruby = FieldWrite(1, "Sentence (furigana)", "regenerate_furigana", "", "見出し[みだし]")
+    _wired_for_settled_verification(ci, log, [])
+    problem = "note 1 Sentence (furigana): ruby does not match the sentence"
+    ci.verify_writes = lambda decision, read_state, media_exists=None: [problem]
+    first = ApplyDecision(field_writes=[ruby])
+    col = types.SimpleNamespace(get_note=lambda nid: None)
+    result = ci.apply_plan_to_fixpoint(col, {}, [1], {}, first_decision=first, take_backup=False)
+    assert result.problems == [problem]

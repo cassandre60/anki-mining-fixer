@@ -477,9 +477,12 @@ first, with the reason.
   re-plans on the *real* post-write state and stops when a pass writes
   nothing (`collection_io.apply_plan_to_fixpoint`); the per-pass undo logs are
   merged into one (`applier.merge_run_logs`), so one Apply — and one Undo —
-  cover the whole fixpoint. A cross-run cascade (a card completed here
-  becoming a source for a neighbour) is therefore resolved **inside the same
-  Apply**, never deferred. Measured by `scripts/scene_audit.py` (class **F**),
+  cover the whole fixpoint. Verification runs once against the collection the
+  Apply *ended* in, not each intermediate pass: a problem an early pass
+  reported but a later pass repaired is never in the report. A cross-run
+  cascade (a card completed here becoming a source for a neighbour) is
+  therefore resolved **inside the same Apply**, never deferred. Measured by
+  `scripts/scene_audit.py` (class **F**),
   which mirrors that loop: apply the selection to a fixpoint, then re-plan it;
   **the residual must be 0**. The 2026-11-17 measurement on the newest 300
   cards is **0 rows** (it was 33 before the bold `old_value` fix and 21 before
@@ -500,8 +503,11 @@ first, with the reason.
   legacy-editor teardown race.
 - **Q-A6 — A run is recoverable before it starts via surgical inverse logs.**
   Every run writes its undo log **before the first write**, applies in chunks,
-  and then re-reads every written field and tag set to verify the values landed
-  (`collection_io.apply_batch`, `applier.verify_writes`). Because the JSON
+  and then re-reads the written fields and tag sets to verify the values landed
+  (`collection_io.apply_batch`, `applier.verify_writes`). A multi-pass Apply
+  verifies once against the state it *ended* in (`apply_plan_to_fixpoint`), so
+  an intermediate pass's problem that a later pass fixed is not reported.
+  Because the JSON
   inverse log records the exact prior values and is written before SQLite is
   touched, an interrupted or crashed run is immediately reversible via Tools →
   Mining Fixer: undo last run without multi-second UI freezing or review history

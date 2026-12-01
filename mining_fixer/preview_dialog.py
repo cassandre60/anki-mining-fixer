@@ -752,10 +752,18 @@ def _finish_apply(
     if modified:
         notify_collection_changed(browser=browser)
     if problems:
-        lines = [f"Applied {writes} change(s) to {modified} card(s), but some did not verify:"]
+        lines = [
+            f"Applied {writes} change(s) to {modified} card(s).",
+            f"{len(problems)} check(s) failed after the change was written:",
+        ]
         lines.extend(f"• {problem}" for problem in problems[:5])
         if len(problems) > 5:
             lines.append(f"… and {len(problems) - 5} more — see the run log.")
+        lines.append(
+            "Each line names a card the add-on re-read and could not confirm: "
+            "the change is applied, but the card is not fully consistent "
+            "(for example, a furigana that does not match its sentence)."
+        )
         lines.append("Undo: Tools → “Mining Fixer: undo last run”.")
         showInfo("\n".join(lines), parent=parent)
         return

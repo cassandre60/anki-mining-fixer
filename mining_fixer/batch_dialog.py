@@ -463,11 +463,17 @@ def _finish_batch(col, pending, browser=None, parent=None) -> None:
         return
     if result.problems:
         lines = [
-            f"Fixed {result.modified} card(s) · {result.writes} change(s), but some did not verify:"
+            f"Fixed {result.modified} card(s) · {result.writes} change(s).",
+            f"{len(result.problems)} check(s) failed after the change was written:",
         ]
         lines.extend(f"• {problem}" for problem in result.problems[:5])
         if len(result.problems) > 5:
             lines.append(f"… and {len(result.problems) - 5} more — see the run log.")
+        lines.append(
+            "Each line names a card the add-on re-read and could not confirm: "
+            "the change is applied, but the card is not fully consistent "
+            "(for example, a furigana that does not match its sentence)."
+        )
         lines.append('Undo: Tools → "Mining Fixer: undo last run".')
         showInfo("\n".join(lines), parent=parent)
         return

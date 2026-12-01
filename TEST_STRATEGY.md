@@ -251,6 +251,11 @@ not have and must never be given.
   that ended with no residual row, no guarded row, no reason and nothing the
   user declined; `_tag_finished_clean_notes` writes `add_tags` for exactly
   those notes (one merged undo log).
+- **Fixpoint reporting describes the settled state** (QUALITY Q-A2, Q-A6) is
+  pinned in `tests/test_apply_fixpoint.py`: a problem an early pass reports
+  and a later pass fixes is dropped from the result, while a problem the final
+  state still has is reported verbatim; verification runs once, against the
+  last write each field and tag set received.
 - **Batch policy** lives in `tests/test_batch.py`: the default tier is
   lossless, the text unit (sentence + ruby) is atomic, a text-safety guard
   drops only the sentence while the scene's audio/picture are still filled, a
