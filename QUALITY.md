@@ -48,6 +48,10 @@ first, with the reason.
   unambiguous inflected / alternate-kanji form identified via morphological
   analysis (淀む → <b>よどん</b>, 日差し → <b>日射し</b>, 読む → <b>読め</b>;
   badge `bold-added-to-inflected-form`, config key `batch_bold_inflected`).
+  A single already-bold inflected tested word (e.g. contracted progressive
+  <b>演じてる</b> for 演じる, alongside an unbolded 演じる elsewhere) is already
+  correct and not rewritten; the auxiliary `てる`, which the bundled MeCab
+  tags `動詞`/lemma `てる`, counts as an auxiliary tail in `_is_morph_match`.
   Expression-derived tiers require the Expression to be
   *word-like* — no whitespace, no sentence punctuation, clause patterns
   rejected, and character count capped (`MAX_EXPRESSION_CHARS`, 25) while

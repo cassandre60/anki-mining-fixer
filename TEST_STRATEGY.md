@@ -87,7 +87,11 @@ not have and must never be given.
   (淀む → `<b>よどん</b>だ`, 読む → `<b>読め</b>`) and alternate kanji
   (日差し → `<b>日射し</b>`) are recognized and placed via `morph_tokenizer`
   without guessing — `test_bold_repair_recognizes_inflected_span_with_morph_tokenizer`
-  and `test_bold_repair_places_inflected_bold_with_morph_tokenizer`.
+  and `test_bold_repair_places_inflected_bold_with_morph_tokenizer`. An
+  already-correct single bold on a contracted progressive inflected form
+  (`演じてる`, MeCab `演じ`+`てる`, alongside an unbolded `演じる`;
+  issue #33, note 1737389630752) is left alone and the second plan is a
+  no-op — `test_bold_repair_already_correct_on_te_ru_progressive_is_noop`.
 - **The expanded rule set and convergence** are pinned in
   `tests/test_normalize.py` (a line-opening speaker tag's break joins; a
   long parenthetical keeps its break; `test_repair_join_keeps_the_break_after_a_mid_line_parenthetical`

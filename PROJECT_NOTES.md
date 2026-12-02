@@ -450,3 +450,11 @@ Durable, verified facts. Append; do not duplicate. Prune when superseded.
   playable audio, thumbnail, highlighted changed span) and group changes per
   card. Tracked in issue #31.
   Verified by: owner verdict in the 2026-11-29 session and the issue text.
+- [2026-12-02, OpenCode] Japanese Support's bundled MeCab tokenizes the
+  contracted progressive `-てる` (`演じてる`, `見てる`, `食べてる`, `してる`,
+  `決まってる`) as stem(動詞) + `てる`(動詞, lemma `てる`), NOT 助動詞; an
+  already-correct single `<b>` on an inflected tested word is then wrongly
+  "normalized" to `bold_cloze_word` unless `_is_morph_match`'s auxiliary-tail
+  whitelist accepts `てる`; the rest are `助動詞`, `動詞`
+  `れる/られる/せる/させる/得る`, `名詞` `さ/み/げ`. Issue #33, note 1737389630752 (演じる / `<b>演じてる</b>`).
+  Verified by: read-only pure-planner repro + `tests/test_plan.py::test_bold_repair_already_correct_on_te_ru_progressive_is_noop`.
