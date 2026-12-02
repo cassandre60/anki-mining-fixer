@@ -547,7 +547,10 @@ def _is_morph_match(
             tok = tokens[0]
             if len(tokens) > 1 and not all(
                 t.pos == "助動詞"
-                or (t.pos == "動詞" and t.lemma in ("れる", "られる", "せる", "させる", "得る"))
+                or (
+                    t.pos == "動詞"
+                    and t.lemma in ("れる", "られる", "せる", "させる", "得る", "てる")
+                )
                 or (t.pos == "名詞" and t.surface in ("さ", "み", "げ"))
                 for t in tokens[1:]
             ):
