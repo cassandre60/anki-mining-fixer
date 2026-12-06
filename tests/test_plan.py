@@ -1066,14 +1066,19 @@ def test_bold_repair_surface_form():
     assert strip_renderable(bold[0].new_value) == strip_renderable(bold[0].old_value)
 
 
-def test_bold_repair_ambiguous_not_guessed():
-    # Two occurrences of the tested word: never guess which to bold.
+def test_bold_repair_repeated_word_bolds_first_occurrence_not_guessed_candidate():
+    # Q-D3 owner rule: a repeated *same* word no longer blocks bold repair —
+    # bold the first safe occurrence in reading order, markup-only, still
+    # exactly one bold. General rule, not a per-card patch.
     f = dict(CHILD.fields)
-    f["Sentence"] = "診察の先生は今 診察中ですので➡"
+    f["Sentence"] = "診察の先生は今 診察中ですので"
     c = rec(CHILD.note_id, f, tags=("yomitan",))
     plan = build_plan([c], CFG, scope_note_ids=[CHILD.note_id])
-    assert not [w for w in plan.writes if w.op == OP_BOLD_CLOZE_WORD]
-    assert any("occurs 2 times" in w for w in plan.warnings)
+    bold = [w for w in plan.writes if w.op == OP_BOLD_CLOZE_WORD]
+    assert len(bold) == 1
+    assert bold[0].new_value == "<b>診察</b>の先生は今 診察中ですので"
+    assert strip_renderable(bold[0].new_value) == strip_renderable(bold[0].old_value)
+    assert bold[0].new_value.count("<b>") == 1
 
 
 def test_bold_repair_trims_punctuation_on_repeated_word():
@@ -1288,7 +1293,9 @@ def test_a_short_reading_is_never_bolded():
     assert not [w for w in plan.writes if w.op == OP_BOLD_CLOZE_WORD]
 
 
-def test_an_ambiguous_reading_is_reported_not_bolded():
+def test_repeated_reading_form_bolds_first_occurrence():
+    # Q-D3 owner rule: a repeated *same* reading-form candidate no longer
+    # blocks bold repair — bold the first safe occurrence, markup-only.
     target = rec(
         1,
         {
@@ -1300,8 +1307,11 @@ def test_an_ambiguous_reading_is_reported_not_bolded():
         },
     )
     plan = build_plan([target], CFG, scope_note_ids=[1])
-    assert not [w for w in plan.writes if w.op == OP_BOLD_CLOZE_WORD]
-    assert any("occurs 2 times" in warning for warning in plan.warnings)
+    bold = [w for w in plan.writes if w.op == OP_BOLD_CLOZE_WORD]
+    assert len(bold) == 1
+    assert bold[0].new_value == "<b>かねて</b>から かねてより"
+    assert "bold-added-to-reading-form" in bold[0].badges
+    assert strip_renderable(bold[0].new_value) == strip_renderable(bold[0].old_value)
 
 
 def test_two_agreeing_parents_beat_a_divergent_one():

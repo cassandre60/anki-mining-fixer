@@ -42,12 +42,22 @@ first, with the reason.
   (`<b>とんでもない</b>>`, `<b>芸者</b>&gt;`), preserving the exact occurrence
   the existing bold already sits on even when the word repeats elsewhere in the
   sentence (badge `bold-trimmed-punctuation`). The word is found in five
-  tiers, each requiring exactly one occurrence: the `cloze-body` (the mined
-  word), the `Expression` verbatim, a reading-derived mixed-kana surface form
-  (鬱病 → うつ病), furigana per-kanji spellings (類い希 → 類いまれ), or an
-  unambiguous inflected / alternate-kanji form identified via morphological
-  analysis (淀む → <b>よどん</b>, 日差し → <b>日射し</b>, 読む → <b>読め</b>;
-  badge `bold-added-to-inflected-form`, config key `batch_bold_inflected`).
+  tiers: the `cloze-body` (the mined word), the `Expression` verbatim, a
+  reading-derived mixed-kana surface form (鬱病 → うつ病), furigana per-kanji
+  spellings (類い希 → 類いまれ), or an inflected / alternate-kanji form
+  identified via morphological analysis (淀む → <b>よどん</b>, 日差し →
+  <b>日射し</b>, 読む → <b>読め</b>; badge `bold-added-to-inflected-form`,
+  config key `batch_bold_inflected`). Tier selection uses the existing
+  precedence and still refuses **several distinct candidates**
+  (`cloze-word-ambiguous`, never a guess *which word*); within the **chosen candidate**,
+  a repeated word no longer blocks bold repair — **bold the first safe
+  occurrence in reading order** after subtitle-noise repair, preserving rendered
+  text, preserving an occurrence safely outside HTML markup, and ending with
+  **exactly one bold** on the tested word. This is a deterministic tie-break,
+  not a claim that the first occurrence is proven to be the studied one; no
+  note data is invented to disambiguate. Owner change 2026-12-06 (was: every
+  tier required exactly one occurrence; several occurrences were
+  `cloze-word-ambiguous`).
   A single already-bold inflected tested word (e.g. contracted progressive
   <b>演じてる</b> for 演じる, alongside an unbolded 演じる elsewhere) is already
   correct and not rewritten; the auxiliary `てる`, which the bundled MeCab
@@ -65,9 +75,10 @@ first, with the reason.
   template front is audio-only are skipped entirely — the sentence is not
   displayed: either a `listening` tag with usable audio, or no
   `Definition`/`Extended definition`/`Frequency` with `Sentence Audio`
-  present (`plan.is_listening_front`, verified against the template). Ambiguity
-  — several occurrences or several candidates — is never resolved by
-  guessing. The word is located under **width folding**: a subtitle dump can
+  present (`plan.is_listening_front`, verified against the template). Several
+  distinct candidates, unsafe occurrences, and complex/non-simple bold markup
+  (`_has_complex_bold_markup`) remain `cloze-word-ambiguous` / left alone,
+  never guessed. The word is located under **width folding**: a subtitle dump can
   carry half-width katakana (`ｽﾍﾟｸﾄﾗﾑ`) where the mined word and its furigana
   are full-width (`スペクトラム`), so the match is made on the NFKC-folded
   text while the bold wraps the sentence's own characters (author's
@@ -385,7 +396,10 @@ first, with the reason.
 - **Q-C1 — Never guess.** Ambiguity becomes a visible `reason` or `warning`:
   `no-parent-that-fills`, `cloze-word-ambiguous`, `cloze-word-not-in-sentence`,
   divergent parents. No tie is resolved by choosing one of several plausible
-  values.
+  values, **except** Q-D3 bold repair's explicit deterministic rule: after
+  choosing a unique candidate word, a repeated occurrence is placed on the
+  **first safe occurrence in reading order**, markup-only; *several distinct
+  candidates* remain `cloze-word-ambiguous`, never guessed.
 - **Q-C2 — Scope is a hard cap.** Scene parents are searched only inside the
   temporal window (default ±3 days, `MAX_WINDOW_MS` ceiling). A miss is
   reported; the window is never widened silently.

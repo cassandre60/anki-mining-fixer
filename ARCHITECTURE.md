@@ -166,7 +166,7 @@ the first write, chunked apply, post-write verification.
 - `NoteState`, `ApplyDecision` (`applier.py`) — the live values read back at
   apply time and the resulting writes/skips.
 
-`PLAN_VERSION` (currently **12**) is bumped whenever the plan's meaning changes;
+`PLAN_VERSION` (currently **13**) is bumped whenever the plan's meaning changes;
 it is recorded in every audit log so old and new plans are distinguishable.
 
 ## The ten ops
@@ -176,7 +176,7 @@ it is recorded in every audit log so old and new plans are distinguishable.
 | `fill` | no | target field is empty (`old_value == ""`) and not in `FIELD_NEVER_COPY` / `never_copy_fields` |
 | `replace_source` | yes | old value is an asbplayer blob URL; the URL is kept in the run log |
 | `expand_sentence` | yes | the card is missing its `Sentence Audio`; the scene matcher proved its sentence is contained in the new one (so the fragment is kept, Q-D16); the cloze anchor occurs exactly once — or inside the card's own fragment; furigana ships in the same row, is regenerated in the same plan, or the row is unchecked |
-| `bold_cloze_word` | yes (markup / noise only) | `strip_renderable(new) == strip_renderable(cleaned_old)`; the word occurs exactly once |
+| `bold_cloze_word` | yes (markup / noise only) | `strip_renderable(new) == strip_renderable(cleaned_old)`; unique candidate word; a repeated occurrence bolds the first safe occurrence in reading order (Q-D3); exactly one bold in result |
 | `repair_sentence` | yes (configured noise only) | only the configured rules change the value; no other `Sentence` write queued; tested-word occurrence count unchanged; an inline reading (`strip-inline-readings`) requires a ruby write that can carry its reading (Q-C10) |
 | `regenerate_furigana` | yes | generated from the post-write sentence; no other `Sentence (furigana)` write queued; ruby base text must equal the sentence (`furigana_base_matches`); an inline-reading override may replace the reading of the annotated span only (Q-C10) |
 | `repair_expression` | yes | self-oracled from the note's own `furigana` base; reading matches `reading_from_furigana`; word-like kanji completion only; deferred while word fills are queued |
@@ -210,18 +210,25 @@ overwrite content; a test asserts nothing else ever does.
   the annotation-free text (`build_plan` pre-seeds the normalization cache with
   `detect_inline_readings`'s cleaned sentence). Without it the annotated card
   is not contained in its own siblings' blocks and the whole scene is missed.
-- **Bold repair** (`plan._bold_repair_for`). Tier 1: the `cloze-body` occurs
-  exactly once in `Sentence` → wrap it. Tier 2 (body absent, i.e. `cloze-*`
+- **Bold repair** (`plan._bold_repair_for`, QUALITY Q-D3). Tier 1: the
+  `cloze-body` in `Sentence` → wrap it. Tier 2 (body absent, i.e. `cloze-*`
   hold dictionary-entry text): try `Expression` verbatim. Tier 3: mixed-kana
   spellings derived from `(Expression, reading)` (`_mixed_form_candidates`,
   requires at least one kanji). Tier 4: whole reading (if $\ge 3$ kana).
   Tier 5: offline morphological tokenization via injected `morph_tokenizer`
   (recognizes inflected verbs `よどん` $\leftarrow$ `淀む`, alternate kanji `日射し`
-  $\leftarrow$ `日差し`, and bolds unambiguous single content tokens `読む` $\to$
-  `読め` behind config toggle `batch_bold_inflected: true`). Trims outer
+  $\leftarrow$ `日差し`, and bolds inflected content tokens `読む` $\to$
+  `読め` behind config toggle `batch_bold_inflected: true`). **Unique candidate,
+  repeated occurrence:** several distinct candidates stay `cloze-word-ambiguous`
+  (never guessed *which word*); within the chosen candidate, a repeated word
+  no longer blocks — **bold the first safe occurrence in reading order** after
+  subtitle-noise repair, markup-only (`strip_renderable` equality), preserving
+  occurrences safely outside HTML markup, ending with exactly one bold; a
+  deterministic tie-break, not proof it is the studied occurrence. Trims outer
   punctuation from existing bold tags without altering renderable text.
-  Anything ambiguous → warning, no write. Never issued when a `Sentence`
-  expansion is queued for the same note (they would fight over the field).
+  Anything else ambiguous (unsafe occurrence, complex/non-simple bold markup)
+  → warning, no write. Never issued when a `Sentence` expansion is queued for
+  the same note (they would fight over the field).
 
 ## Apply contract
 

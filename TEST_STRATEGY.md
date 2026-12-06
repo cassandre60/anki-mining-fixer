@@ -69,9 +69,18 @@ not have and must never be given.
   with its opt-out key). The audit's class **E** (no block markup in a
   sentence field) is the whole-selection gate.
 - **Bold repair** (template contract) is pinned in `tests/test_plan.py`:
-  the three tiers (cloze-body, Expression verbatim, reading-derived
-  surface form), exactly-one occurrence, markup-only verification,
-  ambiguity reported, the word-like gate (a clause-like Expression such
+  the five tiers (cloze-body, Expression verbatim, reading-derived
+  surface form, whole reading, inflected / alternate-kanji form),
+  markup-only verification, several-distinct-candidate ambiguity reported,
+  **Q-D3 owner rule: a repeated occurrence of the chosen candidate no
+  longer blocks bold repair — bold the first safe occurrence in reading
+  order, markup-only, still exactly one bold**
+  (`test_bold_repair_repeated_word_bolds_first_occurrence_not_guessed_candidate`,
+  `test_repeated_reading_form_bolds_first_occurrence`,
+  `test_bold_repair_refuses_ambiguous_multiple_inflections`, and real-card
+  `test_repeated_word_real_card_bolds_first_occurrence_note_1785869567289`
+  in `tests/test_real_cards.py`; both new repeated-word tests fail on the
+  pre-change planner), the word-like gate (a clause-like Expression such
   as 漢字は読めるようになりたいかな is refused with
   `expression-not-word-like`; an over-long word is skipped too), and the
   listening predicate (tag + audio; no-gloss/no-frequency/audio shape;
@@ -359,7 +368,7 @@ expected counts are:
 
 | Environment | Result |
 |---|---|
-| Author's machine (`python3 -m pytest`, Anki present) | **517 passed** |
+| Author's machine (`python3 -m pytest`, Anki present) | **518 passed** |
 | CI / a venv without Anki | **green — the Anki-only import checks self-skip** |
 
 Both are green; the difference is the Anki-only import checks (the dialog

@@ -528,6 +528,34 @@ below, never as silent scope creep inside a coding session.
   and `tests/test_addon_load.py` (the Tools entry fires the opener); the live
   window is a Ring 3 manual pass.
 
+- **T44 — Repeated tested word bolds first occurrence (Q-D3 owner change
+  2026-12-06, `PLAN_VERSION` 13).** Bold repair no longer treats multiple
+  occurrences of the **same chosen candidate** as `cloze-word-ambiguous`.
+  General rule, not a per-card patch: choose a **unique candidate word** by
+  existing tier precedence (cloze-body → Expression verbatim → mixed-kana
+  surface → reading → kana-mix → inflected/alternate-kanji, still never
+  bolding clause-like/word-unlike Expressions or listening fronts); then,
+  after subtitle-noise repair (and preserving tested-word count), **bold the
+  first safe occurrence in reading order**, markup-only
+  (`strip_renderable(new) == strip_renderable(cleaned_old)`), preserving
+  occurrences safely outside HTML markup, ending with **exactly one bold**.
+  **Several distinct candidates** remain `cloze-word-ambiguous`; unsafe
+  occurrences and complex/non-simple bold markup stay refused; no note data
+  is invented; a deterministic tie-break, not proof the first occurrence is
+  the studied one. QUALITY Q-D3/Q-C1 updated. `_wrap_first_occurrence`
+  returns first safe occurrence. `_bold_repair_for` no longer returns
+  `cloze-word-ambiguous` on `count > 1` for the chosen candidate in any
+  no-bold tier; `cloze-word-ambiguous` remains for distinct candidates.
+  Pinned by `test_bold_repair_repeated_word_bolds_first_occurrence_not_guessed_candidate`,
+  `test_repeated_reading_form_bolds_first_occurrence`,
+  `test_bold_repair_refuses_ambiguous_multiple_inflections`, and real-card
+  note 1785869567289 `test_repeated_word_real_card_bolds_first_occurrence_note_1785869567289`
+  (minimal read-only capture; no secrets); both new repeated-word tests fail
+  on the pre-change planner. ARCHITECTURE `PLAN_VERSION`/Q-D3 updated;
+  TEST_STRATEGY updated. `PLAN_VERSION` bumped 12→13. No collection edit.
+  **Ring-3 verified live in Anki on the author's machine 2026-12-06**:
+  user-confirmed “works”; marked verified.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in
@@ -577,6 +605,13 @@ below, never as silent scope creep inside a coding session.
   speaker tags omitted from the front (`ruby_speaker and not sent_speaker`) or
   encloses the front sentence, the field is protected and never overwritten.
   Pinned in `test_plan.py` (`test_regeneration_protects_user_authored_ruby_context`).
+  The `pending` relaxation (a queued own `bold_cloze_word`/`repair_sentence`
+  no longer switches the guard off; scene `expand_sentence` + Q-C10
+  `allow_override` excepted; QUALITY Q-D11) is pinned in `test_plan.py`
+  (`test_regeneration_protects_user_authored_ruby_when_a_local_sentence_write_is_queued`)
+  and **Ring-3 verified live in Anki on the author's machine 2026-12-06**
+  (見学 card: trimmed `Sentence` + kept hints in `Sentence (furigana)`,
+  applied add-on, hints preserved).
 - **T28 — Fill empty Source from verified scene parent (owner report 2026-11-21).**
   Cards mined without an asbplayer blob (or whose Source was empty) previously fell
   through the cracks: `replace_source` only fired when `is_blob_source` was true,

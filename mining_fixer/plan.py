@@ -80,7 +80,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 12
+PLAN_VERSION = 13
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -430,17 +430,21 @@ def _mixed_form_candidates(expression: str, reading: str) -> list[str]:
 
 
 def _wrap_first_occurrence(sentence: str, word: str) -> str | None:
-    """``word`` wrapped in ``<b>`` at its first occurrence, or None if unsafe.
+    """``word`` wrapped in ``<b>`` at its first **safe** occurrence, or None.
 
-    Unsafe: the occurrence sits inside an HTML tag (e.g. an attribute
-    value). The caller additionally verifies the wrapping is markup-only.
+    Unsafe: no occurrence, or every occurrence sits inside an HTML tag (e.g.
+    an attribute value). The first occurrence *in reading order* that is safely
+    outside markup is chosen (Q-D3 owner rule for repeated words); the caller
+    additionally verifies the wrapping is markup-only. Pure.
     """
-    start = sentence.find(word)
-    if start < 0:
+    if not word:
         return None
-    if sentence.rfind("<", 0, start) > sentence.rfind(">", 0, start):
-        return None  # the occurrence lives inside a tag
-    return f"{sentence[:start]}<b>{word}</b>{sentence[start + len(word) :]}"
+    start = sentence.find(word)
+    while start >= 0:
+        if sentence.rfind("<", 0, start) <= sentence.rfind(">", 0, start):
+            return f"{sentence[:start]}<b>{word}</b>{sentence[start + len(word) :]}"
+        start = sentence.find(word, start + 1)
+    return None
 
 
 _BOLD_TAG_RE = re.compile(r"<(?:b(?:\s|>)|strong\b)", re.IGNORECASE)
@@ -780,14 +784,20 @@ def _bold_repair_for(
     may still occur as a different surface form. Listening cards (audio-only
     front) are skipped: nothing displays the sentence.
 
-    Tier 1: the cloze body occurs exactly once. Tier 2: the Expression
-    itself occurs verbatim exactly once (the mined word is missing from
-    cloze-*). Tier 3: a mixed-kana spelling derived from (Expression,
-    reading) occurs exactly once (鬱病 -> うつ病). Tiers 2–3 require a
-    word-like Expression (:func:`_expression_is_word_like`): a clause-like
-    value such as 漢字は読めるようになりたいかな is reported
-    (``expression-looks-like-a-clause``), never bolded. Ambiguity — more
-    than one occurrence — is never resolved by guessing.
+    Tier 1: the cloze body. Tier 2: the Expression itself verbatim (the
+    mined word is missing from cloze-*). Tier 3: a mixed-kana spelling
+    derived from (Expression, reading) (鬱病 -> うつ病). Tier 4: the whole
+    reading. Tier 5: an inflected / alternate-kanji form via morphological
+    analysis. Tier precedence picks a *unique candidate word*; a repeated
+    occurrence of that chosen candidate no longer blocks bold repair —
+    **bold the first safe occurrence in reading order** after subtitle-noise
+    repair, markup-only (Q-D3 owner rule); *several distinct candidates*
+    remain ``cloze-word-ambiguous``, never a guess *which word*; an
+    occurrence inside HTML markup is not an anchor; complex/non-simple bold
+    markup is left alone. Expression-derived tiers require a word-like
+    Expression (:func:`_expression_is_word_like`): a clause-like value such
+    as 漢字は読めるようになりたいかな is reported
+    (``expression-not-word-like``), never bolded.
 
     ``rules`` (the configured repair rules) are applied to the sentence
     *before* the word is located: the bold write replaces the field, so it
@@ -933,12 +943,15 @@ def _bold_repair_for(
     body = strip_renderable(target.get("cloze-body")).strip()
     expr = strip_renderable(target.get("Expression")).strip()
 
-    # Tier 1: the mined word (cloze body) occurs exactly once.
+    # Tier 1: the mined word (cloze body). A repeated candidate is not
+    # ambiguous *which word* to bold (Q-D3 owner rule): bold the first safe
+    # occurrence in reading order, markup-only; several distinct candidates
+    # remain ambiguous; an occurrence with no anchor outside HTML markup is
+    # refused. `count` includes raw occurrences; `_wrap_first_occurrence`
+    # finds the first safe one.
     if body:
         count = sentence.count(body)
-        if count > 1:
-            return None, "cloze-word-ambiguous", f"cloze word '{body}' occurs {count} times"
-        if count == 1:
+        if count >= 1:
             new_value = _wrap_first_occurrence(sentence, body)
             if new_value is not None and strip_renderable(new_value) == strip_renderable(sentence):
                 write = PlannedWrite(
@@ -970,11 +983,11 @@ def _bold_repair_for(
             )
         return None, None, None
 
-    # Tier 2: the Expression itself occurs verbatim exactly once.
+    # Tier 2: the Expression itself occurs verbatim. A repeated candidate is
+    # not ambiguous *which word* to bold (Q-D3 owner rule): bold the first
+    # safe occurrence in reading order, markup-only.
     verbatim = sentence.count(expr)
-    if verbatim > 1:
-        return None, "cloze-word-ambiguous", f"expression '{expr}' occurs {verbatim} times"
-    if verbatim == 1:
+    if verbatim >= 1:
         new_value = _wrap_first_occurrence(sentence, expr)
         if new_value is not None and strip_renderable(new_value) == strip_renderable(sentence):
             write = PlannedWrite(
@@ -988,16 +1001,17 @@ def _bold_repair_for(
             )
             return write, None, None
 
-    # Tier 3: reading-derived mixed-kana surface forms.
+    # Tier 3: reading-derived mixed-kana surface forms. A repeated occurrence
+    # of the *same* candidate is not ambiguous *which word* to bold (Q-D3
+    # owner rule): bold the first safe occurrence in reading order,
+    # markup-only; *several distinct candidates* remain `cloze-word-ambiguous`.
     hits = [
         (cand, sentence.count(cand))
         for cand in _mixed_form_candidates(target.get("Expression"), target.get("reading"))
         if cand in sentence
     ]
-    single = [cand for cand, n in hits if n == 1]
-    multi = [(cand, n) for cand, n in hits if n > 1]
-    if len(single) == 1 and not multi:
-        new_value = _wrap_first_occurrence(sentence, single[0])
+    if len(hits) == 1:
+        new_value = _wrap_first_occurrence(sentence, hits[0][0])
         if new_value is not None and strip_renderable(new_value) == strip_renderable(sentence):
             write = PlannedWrite(
                 note_id=target.note_id,
@@ -1017,15 +1031,15 @@ def _bold_repair_for(
     # the oracle (予て, reading かねて, appears as かねて in the sentence;
     # the author's own card). Only readings of three kana or more are used:
     # shorter readings (して, から) match too much to bold without a guess.
-    # Ambiguity is reported, never resolved.
+    # A repeated occurrence of the *same* reading is not ambiguous *which
+    # word* to bold (Q-D3 owner rule): bold the first safe occurrence in
+    # reading order, markup-only.
     reading = kana_fold(norm_reading(target.get("reading") or ""))
     if len(reading) < 3:
         reading = kana_fold(reading_from_furigana(target.get("furigana")) or "")
     if len(reading) >= 3:
         count = sentence.count(reading)
-        if count > 1:
-            return None, "cloze-word-ambiguous", f"reading '{reading}' occurs {count} times"
-        if count == 1:
+        if count >= 1:
             new_value = _wrap_first_occurrence(sentence, reading)
             if new_value is not None and strip_renderable(new_value) == strip_renderable(sentence):
                 write = PlannedWrite(
@@ -1041,32 +1055,35 @@ def _bold_repair_for(
 
     # Tier 3b: the note's own furigana, spelled with some kanji written in
     # kana (類い希 -> 類いまれ — the author's card). Every per-kanji mix is a
-    # candidate; exactly one occurrence is required, as everywhere else.
+    # candidate; *several distinct candidates* remain `cloze-word-ambiguous`;
+    # a repeated occurrence of the *same* candidate is not ambiguous *which
+    # word* to bold (Q-D3 owner rule): bold the first safe occurrence in
+    # reading order, markup-only.
+    mix_hits: list[tuple[str, int]] = []
     for candidate in kana_spelling_candidates(
         target.get("Expression") or "", target.get("furigana") or ""
     ):
         if candidate == expr or len(candidate) < 2:
             continue
         count = sentence.count(candidate)
-        if count == 1:
-            new_value = _wrap_first_occurrence(sentence, candidate)
-            if new_value is not None and strip_renderable(new_value) == strip_renderable(sentence):
-                write = PlannedWrite(
-                    note_id=target.note_id,
-                    field="Sentence",
-                    op=OP_BOLD_CLOZE_WORD,
-                    old_value=raw_sentence,
-                    new_value=new_value,
-                    default_checked=True,
-                    badges=("bold-added-to-kana-mix", *noise_rules),
-                )
-                return write, None, None
-        elif count > 1:
-            return (
-                None,
-                "cloze-word-ambiguous",
-                f"spelling '{candidate}' occurs {count} times",
+        if count >= 1:
+            mix_hits.append((candidate, count))
+    if len(mix_hits) == 1:
+        new_value = _wrap_first_occurrence(sentence, mix_hits[0][0])
+        if new_value is not None and strip_renderable(new_value) == strip_renderable(sentence):
+            write = PlannedWrite(
+                note_id=target.note_id,
+                field="Sentence",
+                op=OP_BOLD_CLOZE_WORD,
+                old_value=raw_sentence,
+                new_value=new_value,
+                default_checked=True,
+                badges=("bold-added-to-kana-mix", *noise_rules),
             )
+            return write, None, None
+    elif mix_hits:
+        listed = ", ".join(f"'{cand}' ×{n}" for cand, n in sorted(mix_hits))
+        return None, "cloze-word-ambiguous", f"spelling candidates: {listed}"
 
     # Tier 5: inflected / alternate-kanji matching via morphological analysis (B10, Issue #1).
     if (
@@ -1121,16 +1138,21 @@ def _bold_repair_for(
                             break
                     content_matches.append((tok, full_surface))
 
-            if len(content_matches) > 1:
+            # Q-D3 owner rule: a repeated occurrence of the *same* inflected
+            # candidate is not ambiguous *which word* to bold — bold the
+            # first safe occurrence in reading order, markup-only; *several
+            # distinct* inflected candidates remain `cloze-word-ambiguous`.
+            distinct_surfaces = {surface for _tok, surface in content_matches}
+            if len(distinct_surfaces) > 1:
                 return (
                     None,
                     "cloze-word-ambiguous",
                     f"multiple inflected tokens for '{expr}' in sentence",
                 )
-            if len(content_matches) == 1:
+            if content_matches:
                 chosen_surface = content_matches[0][1]
                 count = sentence.count(chosen_surface)
-                if count == 1:
+                if count >= 1:
                     new_value = _wrap_first_occurrence(sentence, chosen_surface)
                     if new_value is not None and strip_renderable(new_value) == strip_renderable(
                         sentence
@@ -1145,12 +1167,6 @@ def _bold_repair_for(
                             badges=("bold-added-to-inflected-form", *noise_rules),
                         )
                         return write, None, None
-                elif count > 1:
-                    return (
-                        None,
-                        "cloze-word-ambiguous",
-                        f"inflected form '{chosen_surface}' occurs {count} times",
-                    )
         except Exception:
             pass
 

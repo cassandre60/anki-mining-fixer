@@ -317,3 +317,56 @@ def test_each_card_ends_with_a_ruby_that_matches_its_sentence():
         if not ruby.strip() or not sentence.strip():
             continue
         assert furigana_base_matches(ruby, sentence), (note.note_id, note.get("Expression"))
+
+
+def test_repeated_word_real_card_bolds_first_occurrence_note_1785869567289():
+    # Real read-only capture (minimal fields, no secrets): note 1785869567289
+    # (card 1785869567291, 弁償). 弁償 occurs twice in `Sentence`
+    # (…べ… 弁償しますんで… and …（子分）弁償？…); no bold; `cloze-*` empty
+    # around the mined word; `cloze-body` 弁償. Q-D3 owner rule: unique
+    # candidate + repeated occurrence → bold first safe occurrence in reading
+    # order, markup-only, exactly one bold. Not a per-card patch.
+    sentence = (
+        "（子分）おい てめえ<br>何 テツさんのおでん倒してくれてんだよ<br>"
+        "（春日）す… すいません えっと あの…<br>べ… 弁償しますんで…<br>"
+        "（子分）弁償？<br>それで済むと思ってんのか？<br>テツさんの白滝<br>"
+        "いくらすると思ってんだよ？<br>白滝ィ！<br>（テツ）まあまあ まあ<br>"
+        "フッ　俺も鬼じゃねえからよ<br>ちょっとあっちで話し合おうよ　な？"
+    )
+    note = NoteRecord(
+        note_id=1785869567289,
+        notetype_id=1,
+        fields={
+            "Expression": "弁償",
+            "Definition": "人に与えた損害を、金銭または物品によって埋め合わせすること。",
+            "Source": "The.Flowers.of.Evil.2026.S01E08.1080p.DSNP.WEB-DL.AAC2.0.H.264-VARYG",
+            "Sentence": sentence,
+            "Sentence (furigana)": "",
+            "Sentence Audio": "[sound:scene.mp3]",
+            "Picture": "",
+            "Translation": "",
+            "context": "",
+            "Notes": "",
+            "Word Audio": "[sound:word.oga]",
+            "Pitch Accent": "",
+            "Frequency": "17854",
+            "furigana": "弁償[べんしょう]",
+            "reading": "べんしょう",
+            "cloze-prefix": "",
+            "cloze-body": "弁償",
+            "cloze-suffix": "",
+            "Extended definition": "",
+            "Kanji Notes": "",
+        },
+        tags=frozenset({"Yuuna"}),
+    )
+    plan = build_plan([note], CFG, scope_note_ids=[note.note_id], media_exists=lambda _f: True)
+    bold = [w for w in plan.writes if w.note_id == note.note_id and w.op == OP_BOLD_CLOZE_WORD]
+    assert len(bold) == 1
+    assert bold[0].field == "Sentence"
+    assert bold[0].old_value == sentence
+    # First occurrence in reading order (inside 弁償しますんで), not the later
+    # standalone 弁償？; rendered text unchanged; exactly one bold.
+    assert "べ… <b>弁償</b>しますんで…<br>（子分）弁償？" in bold[0].new_value
+    assert strip_renderable(bold[0].new_value) == strip_renderable(bold[0].old_value)
+    assert bold[0].new_value.count("<b>") == 1
