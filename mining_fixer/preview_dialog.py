@@ -97,13 +97,17 @@ class _ChangesModel(QAbstractTableModel):
         self._writes: tuple[PlannedWrite, ...] = ()
         self._checks: dict[tuple[int, str], bool] = {}
         self._overrides: dict[tuple[int, str], bool] = {}
-        self._cards: list[str] = []
-        self._summaries: list[str] = []
-        self._safety: list[str] = []
-        self._check_tips: list[str] = []
-        self._row_tips: list[str] = []
-        self._value_tips: list[str] = []
-        self._safety_tips: list[str] = []
+        # Every column and tooltip is lazy: Qt asks only for the rows it
+        # paints (and the tooltip under the pointer), so a large selection
+        # must not pay for all of them up front.
+        self._records: Mapping[int, NoteRecord] = {}
+        self._cards: dict[int, str] = {}
+        self._summaries: dict[int, str] = {}
+        self._safety: dict[int, str] = {}
+        self._check_tips: dict[int, str] = {}
+        self._row_tips: dict[int, str] = {}
+        self._value_tips: dict[int, str] = {}
+        self._safety_tips: dict[int, str] = {}
 
     def set_plan(
         self,
@@ -116,29 +120,74 @@ class _ChangesModel(QAbstractTableModel):
             self._cfg = cfg
             self._writes = tuple(writes)
             self._checks = {}
-            self._cards = []
-            self._summaries = []
-            self._safety = []
-            self._check_tips = []
-            self._row_tips = []
-            self._value_tips = []
-            self._safety_tips = []
+            self._records = records
+            self._cards = {}
+            self._summaries = {}
+            self._safety = {}
+            self._check_tips = {}
+            self._row_tips = {}
+            self._value_tips = {}
+            self._safety_tips = {}
             for write in self._writes:
                 key = (write.note_id, write.field)
                 checked = self._overrides.get(key, bool(write.default_checked))
                 self._checks[key] = checked
-
-                record = records.get(write.note_id)
-                expression = record.get("Expression") if record is not None else ""
-                self._cards.append(expression or f"note {write.note_id}")
-                self._summaries.append(change_summary(write))
-                self._safety.append(safety_label(write))
-                self._check_tips.append(self._check_tip(write, checked))
-                self._row_tips.append(self._row_tip(write))
-                self._value_tips.append(self._value_tip(write))
-                self._safety_tips.append(guard_reason(write, cfg))
         finally:
             self.endResetModel()
+
+    def _card_at(self, row: int) -> str:
+        cached = self._cards.get(row)
+        if cached is None:
+            write = self._writes[row]
+            record = self._records.get(write.note_id)
+            expression = record.get("Expression") if record is not None else ""
+            cached = expression or f"note {write.note_id}"
+            self._cards[row] = cached
+        return cached
+
+    def _summary_at(self, row: int) -> str:
+        cached = self._summaries.get(row)
+        if cached is None:
+            cached = change_summary(self._writes[row])
+            self._summaries[row] = cached
+        return cached
+
+    def _safety_at(self, row: int) -> str:
+        cached = self._safety.get(row)
+        if cached is None:
+            cached = safety_label(self._writes[row])
+            self._safety[row] = cached
+        return cached
+
+    def _check_tip_at(self, row: int) -> str:
+        cached = self._check_tips.get(row)
+        if cached is None:
+            write = self._writes[row]
+            checked = self._checks.get((write.note_id, write.field), False)
+            cached = self._check_tip(write, checked)
+            self._check_tips[row] = cached
+        return cached
+
+    def _row_tip_at(self, row: int) -> str:
+        cached = self._row_tips.get(row)
+        if cached is None:
+            cached = self._row_tip(self._writes[row])
+            self._row_tips[row] = cached
+        return cached
+
+    def _value_tip_at(self, row: int) -> str:
+        cached = self._value_tips.get(row)
+        if cached is None:
+            cached = self._value_tip(self._writes[row])
+            self._value_tips[row] = cached
+        return cached
+
+    def _safety_tip_at(self, row: int) -> str:
+        cached = self._safety_tips.get(row)
+        if cached is None:
+            cached = guard_reason(self._writes[row], self._cfg)
+            self._safety_tips[row] = cached
+        return cached
 
     def _check_tip(self, write: PlannedWrite, checked: bool) -> str:
         default = bool(write.default_checked)
@@ -195,21 +244,21 @@ class _ChangesModel(QAbstractTableModel):
             return Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
         if role == Qt.ItemDataRole.DisplayRole:
             if column == 1:
-                return self._cards[row]
+                return self._card_at(row)
             if column == 2:
-                return self._summaries[row]
+                return self._summary_at(row)
             if column == 3:
-                return self._safety[row]
+                return self._safety_at(row)
             return None
         if role == Qt.ItemDataRole.ToolTipRole:
             if column == 0:
-                return self._check_tips[row]
+                return self._check_tip_at(row)
             if column == 1:
-                return self._row_tips[row]
+                return self._row_tip_at(row)
             if column == 2:
-                return self._value_tips[row]
+                return self._value_tip_at(row)
             if column == 3:
-                return self._safety_tips[row]
+                return self._safety_tip_at(row)
         return None
 
     def flags(self, index: QModelIndex) -> Qt.ItemFlag:

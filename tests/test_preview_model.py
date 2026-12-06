@@ -162,3 +162,29 @@ def test_filter_matches_note_field_change_and_badges():
     assert proxy.rowCount() == 0
     proxy.set_needle("")
     assert proxy.rowCount() == 2
+
+
+def test_tooltips_are_built_only_for_the_row_asked_for():
+    """A large selection must not build every hover string up front.
+
+    Qt asks for ``ToolTipRole`` only for the row under the pointer; building
+    seven strings per row for a 10k-row preview froze the dialog for ~84 ms.
+    """
+    model = _ChangesModel()
+    model.set_plan([_write(note_id=1), _write(note_id=2)], _records(), CFG)
+    assert model._cards == {}
+    assert model._summaries == {}
+    assert model._safety == {}
+    assert model._check_tips == {}
+    assert model._row_tips == {}
+    assert model._value_tips == {}
+    assert model._safety_tips == {}
+
+    assert model.data(model.index(0, 1), Qt.ItemDataRole.DisplayRole) == "単語"
+    model.data(model.index(0, 1), Qt.ItemDataRole.ToolTipRole)
+    assert set(model._cards) == {0}
+    assert set(model._row_tips) == {0}
+    assert model._value_tips == {}
+
+    first = model._row_tips[0]
+    assert model.data(model.index(0, 1), Qt.ItemDataRole.ToolTipRole) == first
