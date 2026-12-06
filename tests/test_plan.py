@@ -3554,3 +3554,53 @@ def test_neighbour_expansion_over_prepared_sources_is_identical():
     plain = expand_scope_with_neighbours(records, CFG, [CHILD_ID])
     reused = expand_scope_with_neighbours(records, CFG, [CHILD_ID], sources=sources)
     assert reused == plain
+
+
+def test_word_group_winners_are_computed_once_per_group(monkeypatch):
+    """Two cards of one word reuse one scan of their sibling group."""
+    module_globals = build_plan.__globals__  # the module that owns build_plan
+    real = module_globals["word_source_winners"]
+    group = [
+        rec(
+            1,
+            {
+                **BASE,
+                "Expression": "診察",
+                "reading": "しんさつ",
+                "Frequency": "",
+                "Pitch Accent": "",
+            },
+        ),
+        rec(
+            2,
+            {
+                **BASE,
+                "Expression": "診察",
+                "reading": "しんさつ",
+                "Frequency": "",
+                "Pitch Accent": "",
+            },
+        ),
+        rec(
+            3,
+            {
+                **BASE,
+                "Expression": "診察",
+                "reading": "しんさつ",
+                "Frequency": "9471",
+                "Pitch Accent": "しんさつ",
+            },
+        ),
+    ]
+    cfg = {**CFG, "word_fill_fields": ["Frequency", "Pitch Accent"]}
+    calls: list[int] = []
+
+    def counting(members, fields):
+        calls.append(len(members))
+        return real(members, fields)
+
+    monkeypatch.setitem(module_globals, "word_source_winners", counting)
+    result = build_plan(group, cfg, scope_note_ids=[1, 2])
+    assert calls == [3]  # one group, scanned once for both targets
+    freq_rows = [w for w in result.writes if w.field == "Frequency"]
+    assert {w.note_id for w in freq_rows} == {1, 2}

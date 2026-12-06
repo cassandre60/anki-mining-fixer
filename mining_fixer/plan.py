@@ -35,6 +35,7 @@ from .matching import (
     NoteRecord,
     SceneMatch,
     SceneParentIndex,
+    WordSource,
     agreement_groups,
     best_word_source,
     find_scene_parents,
@@ -42,6 +43,7 @@ from .matching import (
     kana_spelling_candidates,
     rank_scene_parents,
     word_groups,
+    word_source_winners,
 )
 from .normalize import (
     REPAIR_RULES,
@@ -2353,11 +2355,15 @@ def _word_writes_for(
     candidate: NoteRecord,
     group: list[NoteRecord],
     cfg: dict,
+    winners: dict[str, WordSource | None] | None = None,
 ) -> list[PlannedWrite]:
     """Fill empty word-level fields from best siblings.
 
     Definitions (``Definition``, ``Extended definition``) belong to
     :data:`FIELD_NEVER_COPY` and are never copied between cards.
+    ``winners`` is the group-wide per-field result computed once by
+    :func:`matching.word_source_winners`; without it the group is rescanned
+    for every target and field.
     """
     writes: list[PlannedWrite] = []
     never_copy = FIELD_NEVER_COPY | frozenset(cfg.get("never_copy_fields", ()))
@@ -2367,7 +2373,10 @@ def _word_writes_for(
         current = candidate.get(fname)
         if not is_empty(current):
             continue
-        src = best_word_source(fname, candidate, group)
+        if winners is not None:
+            src = winners.get(fname)
+        else:
+            src = best_word_source(fname, candidate, group)
         if src is None:
             continue
         badges: list[str] = [f"source-note:{src.record.note_id}"]
@@ -2921,6 +2930,9 @@ def build_plan(
     }
 
     parent_usage: dict[int, int] = {}
+    # Per-group word-field winners: computed the first time a target needs
+    # that group, reused by every card of the same word.
+    winners_by_key: dict[tuple[str, str], dict[str, WordSource | None]] = {}
     scene_dimension = bool(cfg.get("batch_scene_propagation", True))
     scene_fill_fields = tuple(cfg.get("scene_fill_fields", DEFAULT_SCENE_FILL_FIELDS))
     scene_replace_fields = tuple(cfg.get("scene_replace_fields", DEFAULT_SCENE_REPLACE_FIELDS))
@@ -3035,7 +3047,11 @@ def build_plan(
         if key is not None:
             group = groups.get(key, [])
             if len(group) > 1:
-                target_writes.extend(_word_writes_for(target, group, cfg))
+                winners = winners_by_key.get(key)
+                if winners is None:
+                    winners = word_source_winners(group, cfg.get("word_fill_fields", ()))
+                    winners_by_key[key] = winners
+                target_writes.extend(_word_writes_for(target, group, cfg, winners))
         if not any(w.field == "reading" for w in target_writes):
             self_reading = _self_reading_write(target, cfg)
             if self_reading is not None:
