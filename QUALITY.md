@@ -180,6 +180,12 @@ first, with the reason.
   is never overwritten as stale when it carries user-authored context —
   speaker tags on the back omitted from the front (`ruby_speaker and not sent_speaker`,
   e.g. `（炭治郎）`) or enclosing context (`norm_sentence_match(sentence) in norm_sentence_match(base)`).
+  Enclosing context also covers real inserted user content, not just
+  prefix/suffix: when `norm_sentence_match(base)` keeps every sentence
+  character in order *and* adds inserted kana/kanji (a hint/aside, e.g.
+  an extra `んなっ…` line in ruby; bug 無口), it is protected too;
+  punctuation-only mining junk (`‐`/`-`, `…`, `【…】`, `×`) still
+  regenerates (`_has_inserted_user_context`).
   The user intentionally omits speaker tags from the front so as not to
   reveal the answer, while keeping them on the back for character voice;
   blind regeneration must never clobber that hand-crafted context.
