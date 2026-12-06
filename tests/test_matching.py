@@ -11,6 +11,7 @@ from mining_fixer.matching import (
     rank_scene_parents,
     singleton_kanji_guard,
     word_groups,
+    word_source_winners,
 )
 
 
@@ -283,3 +284,25 @@ def test_scene_parent_index_matches_linear_scan_under_hypothesis():
         ] == [(m.parent.note_id, m.tier_gap_ms, m.exact_equal, m.boundary_ok) for m in expected]
 
     check()
+
+
+def test_word_source_winners_match_a_per_candidate_scan():
+    """The group-wide winner is the row best_word_source would pick per card.
+
+    A plan calls this once per word group instead of rescanning the group for
+    every target and every empty field. The target's own value is empty in
+    that case, so excluding it cannot change the winner.
+    """
+    a = rec(1, {**BASE, "Expression": "診察", "reading": "しんさつ", "Frequency": "1"})
+    b = rec(2, {**BASE, "Expression": "診察", "reading": "しんさつ", "Frequency": "2"})
+    c = rec(3, {**BASE, "Expression": "診察", "reading": "しんさつ", "Frequency": "2"})
+    empty = rec(4, {**BASE, "Expression": "診察", "reading": "しんさつ"})
+    group = [a, b, c, empty]
+    fields = ("Frequency",)
+    winners = word_source_winners(group, fields)
+    assert winners["Frequency"] is not None
+    assert winners["Frequency"].record.note_id == b.note_id  # consensus, then id
+    for member in (empty, a):
+        per_candidate = best_word_source("Frequency", member, group)
+        assert per_candidate is not None
+        assert per_candidate.record.note_id == winners["Frequency"].record.note_id
