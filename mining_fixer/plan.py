@@ -11,6 +11,7 @@ exactly what is written.
 from __future__ import annotations
 
 import bisect
+import difflib
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Sequence
@@ -273,6 +274,9 @@ def _retarget_bold(parent_value: str, parent_body: str, child_body: str) -> tupl
 
 
 _KANJI_HINT_RE = re.compile(r"[㐀-\u4dbf\u4e00-\u9fff]")
+# Kana (hiragana, katakana, long-vowel mark, middle dot) for spotting real
+# inserted user context in ruby vs punctuation-only mining junk.
+_KANA_HINT_RE = re.compile(r"[ぁ-ゖァ-ヶー・]")
 
 
 def _mixed_form_candidates(expression: str, reading: str) -> list[str]:
@@ -1133,6 +1137,34 @@ def _ruby_repair_write(
     )
 
 
+def _has_inserted_user_context(norm_sent: str, norm_base: str) -> bool:
+    """True when ruby base keeps every sentence char in order *plus* extra.
+
+    ``norm_sent in norm_base`` only protects prefix/suffix enclosure. A
+    user-authored hint/aside inserted *inside* the ruby (e.g. an extra
+    ``んなっ…`` line between two sentence lines) leaves a non-empty
+    ``Sentence (furigana)`` carrying real content the plan would silently
+    delete. We protect that too, while still regenerating punctuation-only
+    mining junk (``‐``/``-``, ``…``, ``【…】``, ``×`` …): the whole sentence
+    must remain covered in order and the inserted text must contain kana or
+    kanji, not only punctuation. Pure.
+    """
+    if not norm_sent or len(norm_base) <= len(norm_sent):
+        return False
+    matcher = difflib.SequenceMatcher(a=norm_sent, b=norm_base, autojunk=False)
+    covered = 0
+    inserted: list[str] = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            covered += i2 - i1
+        elif tag in ("insert", "replace"):
+            inserted.append(norm_base[j1:j2])
+    if covered != len(norm_sent):
+        return False
+    extra = "".join(inserted)
+    return bool(extra) and bool(_KANJI_HINT_RE.search(extra) or _KANA_HINT_RE.search(extra))
+
+
 def _furigana_write_for(
     target: NoteRecord,
     generator,
@@ -1199,8 +1231,10 @@ def _furigana_write_for(
         sent_speaker = bool(re.search(r"[（(][^()（）\n]{1,16}[)）]", sentence))
         norm_sent = norm_sentence_match(sentence)
         norm_base = norm_sentence_match(base)
-        if (ruby_speaker and not sent_speaker) or (
-            len(norm_base) > len(norm_sent) and norm_sent in norm_base
+        if (
+            (ruby_speaker and not sent_speaker)
+            or (len(norm_base) > len(norm_sent) and norm_sent in norm_base)
+            or (not allow_override and _has_inserted_user_context(norm_sent, norm_base))
         ):
             return None, None, None
 
