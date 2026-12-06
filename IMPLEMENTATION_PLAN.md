@@ -626,7 +626,9 @@ below, never as silent scope creep inside a coding session.
   the green `Fixed ✓` stays on the side that was clicked. The listening
   predicate became public (`plan.is_listening_front`) for the pure status
   module. QUALITY Q-A12; pinned in `tests/test_reviewer_status.py` and
-  `tests/test_addon_load.py`; the live-GUI pass is Ring 3.
+  `tests/test_addon_load.py`. Ring 3 live pass on the author's machine
+  (2026-12-06): the control appears on the question for the reported
+  front-broken card and fixes it in place before the answer is revealed.
 - **T43 — Bounded reviewer scene window (issue #32).** Supersedes T41 for the
   Reviewer probe: the per-epoch whole-deck snapshot still left a
   whole-deck `build_plan` inside `QueryOp` per card (~1 s on the owner's
