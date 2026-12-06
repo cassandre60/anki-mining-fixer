@@ -8,6 +8,7 @@ from mining_fixer.normalize import (
     furigana_base,
     furigana_base_matches,
     is_empty_glossary_shell,
+    is_ordered_subsequence,
     kana_fold,
     norm_reading,
     norm_sentence,
@@ -15,6 +16,7 @@ from mining_fixer.normalize import (
     override_furigana_reading,
     reading_from_furigana,
     repair_sentence,
+    sentence_layout_key,
     strip_furigana_annotation_space,
     trim_definition_line_breaks,
     word_key,
@@ -685,3 +687,25 @@ def test_strip_furigana_annotation_space_bug1():
     # idempotent
     once = strip_furigana_annotation_space("[ TV] 漢[ かん]")
     assert strip_furigana_annotation_space(once) == once == "[TV] 漢[かん]"
+
+
+def test_sentence_layout_key_preserves_breaks_and_ignores_bold():
+    a = "（鈴井）借金があったんだ<br>また借金が増えて<br>沼を<b>泳いでる</b>ような気分だった"
+    b = "（鈴井）借金があったんだ<br>また借金が<b>増えて</b><br>沼を泳いでるような気分だった"
+    c = "（鈴井）借金があったんだ<br>また借金が増えて沼を<b>泳いでる</b>ような気分だった"
+    assert sentence_layout_key(a) == sentence_layout_key(b)
+    assert sentence_layout_key(a) != sentence_layout_key(c)
+    assert sentence_layout_key("甲\n<br/>乙") == sentence_layout_key("甲<br>乙")
+
+
+def test_is_ordered_subsequence_detects_middle_insertions_and_rejects_conflicts():
+    full = "(鈴井)学園を辞めるよ(夢子)え?(鈴井)借金があったんだ早乙女芽亜里に500万円"
+    missing_speaker = "(鈴井)学園を辞めるよ(夢子)え?借金があったんだ早乙女芽亜里に500万円"
+    missing_line = "(鈴井)学園を辞めるよ借金があったんだ早乙女芽亜里に500万円"
+    conflict = "(鈴井)学園を辞めるよ(夢子)え?貯金があったんだ早乙女芽亜里に500万円"
+    assert is_ordered_subsequence(missing_speaker, full)
+    assert is_ordered_subsequence(missing_line, full)
+    assert not is_ordered_subsequence(full, full)
+    assert not is_ordered_subsequence(conflict, full)
+    # Scattered single characters across unrelated text are rejected.
+    assert not is_ordered_subsequence("あいうえ", "あxxxいyyyうzzzえ")

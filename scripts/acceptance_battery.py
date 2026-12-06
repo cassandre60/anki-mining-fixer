@@ -50,6 +50,7 @@ from build_audit_package import (  # noqa: E402
     records_from_collection,
 )
 
+from mining_fixer.fieldconfig import MediaExistenceChecker  # noqa: E402
 from mining_fixer.plan import (  # noqa: E402
     OP_BOLD_CLOZE_WORD,
     OP_EXPAND_SENTENCE,
@@ -133,11 +134,12 @@ def main() -> int:
     col = Collection(str(args.work_dir / "collection.anki2"))
     try:
         records = records_from_collection(col, cfg["deck_name"], cfg["note_type_name"])
+        media_checker = MediaExistenceChecker(args.work_dir / "collection.media")
         plan = build_plan(
             records,
             cfg,
             scope_note_ids=ids,
-            media_exists=lambda name: (args.work_dir / "collection.media" / name).exists(),
+            media_exists=media_checker.exists,
         )
     finally:
         col.close()

@@ -11,7 +11,9 @@ overwritten. Junk detection is separate: a junk value may not be used as a
 
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 
 from .normalize import strip_renderable
 
@@ -24,6 +26,7 @@ __all__ = [
     "image_files",
     "has_media_ref",
     "eligible_source",
+    "MediaExistenceChecker",
     "FIELD_CLOZE",
     "FIELD_DEFINITIONS",
     "FIELD_NEVER_COPY",
@@ -195,3 +198,29 @@ def image_files(value: str) -> list[str]:
 
 def has_media_ref(value: str) -> bool:
     return bool(sound_files(value) or image_files(value))
+
+
+class MediaExistenceChecker:
+    """Cached media-existence probe, so a run stats each file at most once.
+
+    Pure (``os.path`` only) and importable without Anki, so the headless
+    scripts share it with the add-on. ``exists`` returns ``True`` when no
+    media directory is known: a missing answer must never drop a fill.
+    """
+
+    def __init__(self, media_dir: str | Path | None) -> None:
+        self.media_dir = str(media_dir) if media_dir else None
+        self._cache: dict[str, bool] = {}
+
+    def exists(self, filename: str) -> bool:
+        if not self.media_dir or not filename:
+            return True
+        cached = self._cache.get(filename)
+        if cached is not None:
+            return cached
+        try:
+            res = os.path.exists(os.path.join(self.media_dir, filename))
+        except Exception:
+            res = True
+        self._cache[filename] = res
+        return res

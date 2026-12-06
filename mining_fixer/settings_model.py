@@ -1,14 +1,26 @@
-"""Pure model for the settings window.
+"""Pure model for the settings window — the add-on's settings registry.
 
-The dialog is a thin Qt view over the add-on's existing ``config.json`` keys:
-this module owns the groups, labels, default values, validation and the merge
-back into the config. It stays pure (QUALITY Q-S1), so the rules are testable
-without Anki or Qt.
+The dialog is a thin Qt view over this registry and the add-on's existing
+``config.json`` keys. This module owns the groups, labels, packaged defaults,
+coercion, validation and the merge; it stays pure (QUALITY Q-S1).
 
-The friendly form covers every behaviour switch and the scope values. The six
-field-name lists stay in an **Advanced** JSON box: they are structural and only
-an advanced user should edit them, but they must remain reachable without
-opening Anki's raw config editor.
+**Adding a user-facing setting** (the contract future features follow):
+
+1. Add the key and its default to ``config.json``.
+2. Add a ``Setting(...)`` to a :data:`FRIENDLY_GROUPS` group — or, for a
+   structural field-name list, add the key to :data:`ADVANCED_KEYS` — with the
+   matching ``kind`` (``bool``/``int``/``str``/``choice``/``multi``),
+   ``required``/``minimum``/``maximum``/``choices`` as needed.
+3. ``tests/test_settings_model.py`` fails until the key is registered
+   (``test_every_packaged_key_is_reachable_from_the_window``), so no config key
+   can silently miss its control.
+4. The dialog renders every kind generically. A genuinely new widget kind needs
+   a ``settings_dialog.py`` branch *and* an entry in :data:`SUPPORTED_KINDS`;
+   the supported-kind test fails until both exist.
+
+Not every key deserves a control: register one only when changing it is a
+meaningful user choice. Internal constants stay out; structural lists stay in
+the Advanced JSON box.
 """
 
 from __future__ import annotations
@@ -17,9 +29,11 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from .normalize import REPAIR_RULES
-
 CONFIG_FILE = Path(__file__).with_name("config.json")
+
+#: Every kind the dialog can render. Adding to this set without a dialog branch
+#: (or the reverse) is a defect the settings-model test catches.
+SUPPORTED_KINDS = frozenset({"bool", "int", "str", "choice", "multi"})
 
 
 @dataclass(frozen=True)
@@ -29,9 +43,11 @@ class Setting:
     key: str
     label: str
     help: str
-    kind: str = "bool"  # "bool" | "int" | "str"
+    kind: str = "bool"
     minimum: int = 0
     maximum: int = 0
+    choices: tuple[tuple[str, str], ...] = ()
+    required: bool = False
 
 
 @dataclass(frozen=True)
@@ -41,6 +57,16 @@ class Group:
     title: str
     settings: tuple[Setting, ...]
 
+
+RULE_LABELS: tuple[tuple[str, str], ...] = (
+    ("flatten-div-blocks", "Flatten <div> block wrappers to line breaks"),
+    ("strip-arrows", "Remove continuation arrows (➡ / →) at line tails"),
+    ("join-speaker-lines", "Join a short speaker tag to its line"),
+    ("strip-dash", "Remove the stray horizontal bar (―)"),
+    ("strip-nbsp", "Remove &nbsp; / non-breaking spaces"),
+    ("normalize-parens", "Rewrite speaker parentheses to Japanese style"),
+    ("strip-inline-readings", "Move inline readings into the ruby"),
+)
 
 FRIENDLY_GROUPS: tuple[Group, ...] = (
     Group(
@@ -122,6 +148,19 @@ FRIENDLY_GROUPS: tuple[Group, ...] = (
         ),
     ),
     Group(
+        "Sentence repair",
+        (
+            Setting(
+                "sentence_repair_rules",
+                "Rules to apply",
+                "Only the selected noise classes are rewritten; every other "
+                "character, line break and spacing stays as mined.",
+                kind="multi",
+                choices=RULE_LABELS,
+            ),
+        ),
+    ),
+    Group(
         "Preview",
         (
             Setting(
@@ -158,12 +197,14 @@ FRIENDLY_GROUPS: tuple[Group, ...] = (
                 "Deck to fix",
                 "The deck whose notes are targets and scene/word sources.",
                 kind="str",
+                required=True,
             ),
             Setting(
                 "note_type_name",
                 "Note type to fix",
                 "Only notes of this note type are targeted.",
                 kind="str",
+                required=True,
             ),
             Setting(
                 "window_days",
@@ -201,6 +242,7 @@ FRIENDLY_GROUPS: tuple[Group, ...] = (
                 "A card carrying this tag is never fixed automatically. The add-on "
                 "never removes it.",
                 kind="str",
+                required=True,
             ),
             Setting(
                 "applied_tag",
@@ -208,19 +250,10 @@ FRIENDLY_GROUPS: tuple[Group, ...] = (
                 "Written only when an Apply ends with nothing left to do for the "
                 "card. It is a hint, not a reason to skip planning.",
                 kind="str",
+                required=True,
             ),
         ),
     ),
-)
-
-RULE_LABELS: tuple[tuple[str, str], ...] = (
-    ("flatten-div-blocks", "Flatten <div> block wrappers to line breaks"),
-    ("strip-arrows", "Remove continuation arrows (➡ / →) at line tails"),
-    ("join-speaker-lines", "Join a short speaker tag to its line"),
-    ("strip-dash", "Remove the stray horizontal bar (―)"),
-    ("strip-nbsp", "Remove &nbsp; / non-breaking spaces"),
-    ("normalize-parens", "Rewrite speaker parentheses to Japanese style"),
-    ("strip-inline-readings", "Move inline readings into the ruby"),
 )
 
 ADVANCED_KEYS: tuple[str, ...] = (
@@ -232,20 +265,18 @@ ADVANCED_KEYS: tuple[str, ...] = (
     "definition_fields",
 )
 
-_INT_RANGES = {
-    setting.key: (setting.minimum, setting.maximum)
-    for group in FRIENDLY_GROUPS
-    for setting in group.settings
-    if setting.kind == "int"
-}
 
-_STR_KEYS = {
-    setting.key for group in FRIENDLY_GROUPS for setting in group.settings if setting.kind == "str"
-}
+def iter_settings():
+    for group in FRIENDLY_GROUPS:
+        yield from group.settings
 
-_BOOL_KEYS = {
-    setting.key for group in FRIENDLY_GROUPS for setting in group.settings if setting.kind == "bool"
-}
+
+def setting_for(key: str) -> Setting | None:
+    return next((setting for setting in iter_settings() if setting.key == key), None)
+
+
+def friendly_keys() -> set[str]:
+    return {setting.key for setting in iter_settings()}
 
 
 def packaged_defaults() -> dict:
@@ -256,31 +287,48 @@ def packaged_defaults() -> dict:
         return {}
 
 
+def coerce_value(setting: Setting, value, default=None):
+    """Coerce one raw config value to the widget's type and safe range."""
+    if setting.kind == "bool":
+        return bool(value)
+    if setting.kind == "int":
+        try:
+            number = int(str(value))
+        except (TypeError, ValueError):
+            try:
+                number = int(str(default))
+            except (TypeError, ValueError):
+                number = setting.minimum
+        return min(max(number, setting.minimum), setting.maximum)
+    if setting.kind == "str":
+        return str(value or "")
+    if setting.kind == "choice":
+        allowed = {choice for choice, _label in setting.choices}
+        text = str(value if value is not None else (default if default is not None else ""))
+        if text in allowed:
+            return text
+        fallback = str(default) if default is not None else ""
+        if fallback in allowed:
+            return fallback
+        return setting.choices[0][0] if setting.choices else ""
+    if setting.kind == "multi":
+        raw = value if isinstance(value, (list, tuple, set)) else []
+        selected = {str(item) for item in raw}
+        return [choice for choice, _label in setting.choices if choice in selected]
+    raise ValueError(f"unsupported setting kind: {setting.kind!r}")
+
+
 def friendly_values(cfg: dict) -> dict:
     """Only the form's keys, coerced to their widget types."""
     defaults = packaged_defaults()
-    values: dict = {}
-    for key in _BOOL_KEYS:
-        values[key] = bool(cfg.get(key, defaults.get(key, False)))
-    for key in _INT_RANGES:
-        minimum, maximum = _INT_RANGES[key]
-        try:
-            value = int(cfg.get(key, defaults.get(key, minimum)))
-        except (TypeError, ValueError):
-            value = int(defaults.get(key, minimum) or minimum)
-        values[key] = min(max(value, minimum), maximum)
-    for key in _STR_KEYS:
-        values[key] = str(cfg.get(key, defaults.get(key, "")) or "")
-    return values
-
-
-def selected_rules(cfg: dict) -> list[str]:
-    """The configured sentence-repair rules, restricted to known rules."""
-    raw = cfg.get("sentence_repair_rules", packaged_defaults().get("sentence_repair_rules", []))
-    if not isinstance(raw, (list, tuple)):
-        return []
-    known = set(REPAIR_RULES)
-    return list(dict.fromkeys(str(rule) for rule in raw if str(rule) in known))
+    return {
+        setting.key: coerce_value(
+            setting,
+            cfg.get(setting.key, defaults.get(setting.key)),
+            defaults.get(setting.key),
+        )
+        for setting in iter_settings()
+    }
 
 
 def advanced_values(cfg: dict) -> dict:
@@ -320,28 +368,35 @@ def parse_advanced(text: str) -> tuple[dict | None, list[str]]:
     return values, []
 
 
-def validate(friendly: dict, rules: list[str], advanced: dict) -> list[str]:
+def validate(friendly: dict, advanced: dict) -> list[str]:
     """Human-readable errors; an empty list means the form can be saved."""
     errors: list[str] = []
-    for key in ("deck_name", "note_type_name"):
-        if not str(friendly.get(key, "") or "").strip():
-            errors.append(f"{key.replace('_', ' ').capitalize()} must not be empty.")
-    for key in ("optout_tag", "applied_tag"):
-        if not str(friendly.get(key, "") or "").strip():
-            errors.append(f"{key.replace('_', ' ').capitalize()} must not be empty.")
-    for key, (minimum, maximum) in _INT_RANGES.items():
-        try:
-            value = int(friendly.get(key, minimum))
-        except (TypeError, ValueError):
-            errors.append(f"{key.replace('_', ' ').capitalize()} must be a number.")
-            continue
-        if not minimum <= value <= maximum:
-            errors.append(
-                f"{key.replace('_', ' ').capitalize()} must be between {minimum} and {maximum}."
-            )
-    unknown_rules = sorted(set(rules) - set(REPAIR_RULES))
-    if unknown_rules:
-        errors.append(f"Unknown sentence-repair rule(s): {', '.join(unknown_rules)}.")
+    for setting in iter_settings():
+        value = friendly.get(setting.key)
+        if setting.required and setting.kind in {"str", "choice"} and not str(value or "").strip():
+            errors.append(f"{setting.label} must not be empty.")
+        if setting.kind == "int":
+            try:
+                number = int(str(value))
+            except (TypeError, ValueError):
+                errors.append(f"{setting.label} must be a number.")
+                continue
+            if not setting.minimum <= number <= setting.maximum:
+                errors.append(
+                    f"{setting.label} must be between {setting.minimum} and {setting.maximum}."
+                )
+        elif setting.kind == "choice":
+            allowed = {choice for choice, _label in setting.choices}
+            if str(value or "") not in allowed:
+                errors.append(f"{setting.label}: choose one of the listed values.")
+        elif setting.kind == "multi":
+            if not isinstance(value, (list, tuple)):
+                errors.append(f"{setting.label} must be a list.")
+                continue
+            allowed = {choice for choice, _label in setting.choices}
+            unknown = sorted({str(item) for item in value} - allowed)
+            if unknown:
+                errors.append(f"{setting.label}: unknown choice(s): {', '.join(unknown)}.")
     for key in ADVANCED_KEYS:
         value = advanced.get(key)
         if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
@@ -349,16 +404,16 @@ def validate(friendly: dict, rules: list[str], advanced: dict) -> list[str]:
     return errors
 
 
-def build_config(current: dict, friendly: dict, rules: list[str], advanced: dict) -> dict:
+def build_config(current: dict, friendly: dict, advanced: dict) -> dict:
     """Merge the form over the live config, preserving unknown keys."""
     config = dict(current)
-    for key in _BOOL_KEYS:
-        config[key] = bool(friendly.get(key, False))
-    for key in _INT_RANGES:
-        config[key] = int(friendly.get(key, _INT_RANGES[key][0]))
-    for key in _STR_KEYS:
-        config[key] = str(friendly.get(key, "") or "")
-    config["sentence_repair_rules"] = [rule for rule in REPAIR_RULES if rule in set(rules)]
+    defaults = packaged_defaults()
+    for setting in iter_settings():
+        config[setting.key] = coerce_value(
+            setting,
+            friendly.get(setting.key),
+            defaults.get(setting.key),
+        )
     for key in ADVANCED_KEYS:
         config[key] = list(advanced.get(key, []))
     return config

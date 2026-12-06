@@ -24,6 +24,7 @@ import bisect
 import re
 from collections import Counter
 from collections.abc import Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
 from .fieldconfig import (
@@ -73,6 +74,7 @@ class NoteRecord:
     notetype_id: int
     fields: dict[str, str]
     tags: frozenset[str] = frozenset()
+    mod: int = 0
 
     def get(self, name: str) -> str:
         return self.fields.get(name, "") or ""
@@ -88,6 +90,7 @@ class SceneMatch:
     boundary_ok: bool  # span starts/ends at punctuation boundary
     fillable: int  # number of candidate gaps this parent can fill
     fill_payload: tuple  # values it would write (for agreement checks)
+    layout_differs: bool = False  # same normalized text, differing formatting/breaks
 
 
 @dataclass
@@ -341,6 +344,8 @@ def _fillable_and_payload(
     replace_fields: tuple[str, ...] = DEFAULT_SCENE_REPLACE_FIELDS,
     never_copy: frozenset[str] = FIELD_NEVER_COPY,
     cache: dict[int, str] | None = None,
+    *,
+    layout_differs: bool = False,
 ) -> tuple[int, tuple]:
     """Count gaps this parent can fill and the exact payload it would write."""
     payload: list[tuple[str, str]] = []
@@ -377,7 +382,7 @@ def _fillable_and_payload(
             if cache is not None
             else norm_sentence_match(candidate.get("Sentence"))
         )
-        if pnorm != cnorm:
+        if pnorm != cnorm or layout_differs:
             count += 1
     return count, tuple(payload)
 
@@ -390,12 +395,14 @@ def rank_scene_parents(
     replace_fields: tuple[str, ...] = DEFAULT_SCENE_REPLACE_FIELDS,
     never_copy: frozenset[str] = FIELD_NEVER_COPY,
     cache: dict[int, str] | None = None,
+    preferred_source_ids: AbstractSet[int] = frozenset(),
 ) -> list[SceneMatch]:
-    """Order matches by: exact-equality, fillability, tightness, recency.
+    """Order matches by: preferred source, exact-equality, fillability, tightness, recency.
 
     1. Parents that fill nothing are dropped.
-    2. Exact sentence-equality first (Tier E).
-    3. Among containment matches: shorter parent (tightest clip), then
+    2. Explicit selected sources (when fixing neighbours) rank first.
+    3. Exact sentence-equality next (Tier E).
+    4. Among containment matches: shorter parent (tightest clip), then
        smaller |id gap| (same session), then more fillable, then lowest id.
     """
     scored: list[SceneMatch] = []
@@ -408,6 +415,7 @@ def rank_scene_parents(
             replace_fields=replace_fields,
             never_copy=never_copy,
             cache=cache,
+            layout_differs=m.layout_differs,
         )
         if fillable == 0:
             continue
@@ -416,6 +424,7 @@ def rank_scene_parents(
         scored.append(m)
     scored.sort(
         key=lambda m: (
+            0 if m.parent.note_id in preferred_source_ids else 1,
             0 if m.exact_equal else 1,
             len(
                 _normalized(m.parent, cache)

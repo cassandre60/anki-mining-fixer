@@ -127,6 +127,23 @@ defaults, validation and merge. Save writes the full config through
 `mw.addonManager.writeConfig` and `collection_io.load_config()` reads it on the
 next card or run. There is no second settings store.
 
+**Adding a setting.** The registry is `settings_model.py`; the dialog is
+generic over `Setting.kind` (`bool`, `int`, `str`, `choice`, `multi`). A new
+user-facing config key is added by:
+
+1. adding the key and its default to `config.json`;
+2. adding a `Setting(...)` to a `FRIENDLY_GROUPS` group — or the key to
+   `ADVANCED_KEYS` for a structural field-name list — with `required`,
+   `minimum`/`maximum` or `choices` as needed;
+3. running the suite: `test_every_packaged_key_is_reachable_from_the_window`
+   fails until the key is registered, and `test_every_setting_kind_is_supported`
+   fails if a new kind lacks a dialog branch.
+
+A genuinely new widget kind is the only case that also touches
+`settings_dialog.py`, and `SUPPORTED_KINDS` is the single list both sides must
+agree on. Register only settings that are meaningful user choices; internal
+constants stay out, and structural lists stay in Advanced JSON.
+
 **Batch path.** For a large selection the plan is reduced by `batch.select`
 before anything is decided: a policy of allowed ops (lossless by default;
 Sentence expansion and Source replacement are opt-in), *note* atomicity (any
@@ -149,7 +166,7 @@ the first write, chunked apply, post-write verification.
 - `NoteState`, `ApplyDecision` (`applier.py`) — the live values read back at
   apply time and the resulting writes/skips.
 
-`PLAN_VERSION` (currently **11**) is bumped whenever the plan's meaning changes;
+`PLAN_VERSION` (currently **12**) is bumped whenever the plan's meaning changes;
 it is recorded in every audit log so old and new plans are distinguishable.
 
 ## The ten ops

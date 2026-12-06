@@ -19,6 +19,7 @@ Field formats observed in the real collection:
 
 from __future__ import annotations
 
+import difflib
 import html
 import re
 import unicodedata
@@ -30,12 +31,14 @@ __all__ = [
     "MorphToken",
     "furigana_base",
     "is_empty_glossary_shell",
+    "is_ordered_subsequence",
     "norm_sentence",
     "norm_sentence_match",
     "norm_word_text",
     "norm_reading",
     "reading_from_furigana",
     "repair_sentence",
+    "sentence_layout_key",
     "trim_definition_line_breaks",
     "furigana_base_matches",
     "furigana_format_matches",
@@ -163,6 +166,52 @@ def norm_sentence_match(text: str) -> str:
     touched.
     """
     return _TRAILING_MARKS_RE.sub("", norm_sentence(text)).replace(">", "").replace("<", "")
+
+
+_LAYOUT_BOLD_RE = re.compile(r"</?(?:b(?=[ >])|strong(?=[ >]))[^>]*>", re.IGNORECASE)
+_LAYOUT_BREAK_RE = re.compile(
+    r"(?:[ \t]*\r?\n[ \t]*)?<br\s*/?>(?:[ \t]*\r?\n[ \t]*)?", re.IGNORECASE
+)
+
+
+def sentence_layout_key(text: str) -> str:
+    """Layout-preserving key for comparing line breaks and speaker formatting.
+
+    Strips per-card bold tags (``<b>``/``<strong>`` — never ``<br>``) and
+    normalizes ``<br>`` / newline variants to ``\\n`` while keeping exact line
+    break positions, speaker tags and punctuation intact. Two siblings whose
+    only difference is which word is bolded share the same key. Pure.
+    """
+    s = _LAYOUT_BOLD_RE.sub("", text or "")
+    s = _LAYOUT_BREAK_RE.sub("\n", s)
+    s = re.sub(r"\r\n|\r", "\n", s)
+    return s.strip()
+
+
+def is_ordered_subsequence(short: str, long: str) -> bool:
+    """True when every char of ``short`` appears in ``long`` in order.
+
+    Used only on siblings that already share a non-word ``Sentence Audio``
+    file, so inserting speaker tags or missing lines in the middle of a
+    block (e.g. ``（鈴井）``) still counts as preserving all of ``short``
+    while conflicting edits are refused. Requires at least one contiguous
+    3-char match when ``len(short) >= 4`` (and exact containment for
+    shorter strings) so scattered single-character coincidences are rejected.
+    Pure.
+    """
+    if not short or len(short) >= len(long):
+        return False
+    if len(short) < 4:
+        return short in long
+    it = iter(long)
+    if not all(ch in it for ch in short):
+        return False
+    return (
+        difflib.SequenceMatcher(None, short, long, autojunk=False)
+        .find_longest_match(0, len(short), 0, len(long))
+        .size
+        >= 3
+    )
 
 
 def norm_word_text(text: str) -> str:

@@ -39,6 +39,7 @@ from .applier import (
     verify_writes,
 )
 from .batch import default_ops, select
+from .fieldconfig import MediaExistenceChecker
 from .matching import NoteRecord
 from .normalize import MorphToken
 from .plan import (
@@ -128,14 +129,14 @@ def deck_records(col, deck_name: str, note_type_name: str) -> list[NoteRecord] |
     if deck_id is None or note_type_id is None:
         return None
     rows = col.db.execute(
-        "select distinct n.id, n.mid, n.flds, n.tags from cards c "
+        "select distinct n.id, n.mid, n.flds, n.tags, n.mod from cards c "
         "join notes n on n.id=c.nid where c.did=? and n.mid=?",
         deck_id,
         note_type_id,
     )
     field_order = [f["name"] for f in col.models.get(note_type_id)["flds"]]
     out: list[NoteRecord] = []
-    for note_id, notetype_id, fields, tags in rows:
+    for note_id, notetype_id, fields, tags, mod in rows:
         values = fields.split("\x1f")
         out.append(
             NoteRecord(
@@ -143,38 +144,23 @@ def deck_records(col, deck_name: str, note_type_name: str) -> list[NoteRecord] |
                 notetype_id=notetype_id,
                 fields=dict(zip(field_order, values, strict=False)),
                 tags=frozenset(tags.split()),
+                mod=int(mod or 0),
             )
         )
     return out
 
 
-class MediaExistenceChecker:
-    """Fast, cached media existence checker avoiding redundant FFI and Path allocations."""
-
-    def __init__(self, media_dir: str | Path | None) -> None:
-        self.media_dir = str(media_dir) if media_dir else None
-        self._cache: dict[str, bool] = {}
-
-    def exists(self, filename: str) -> bool:
-        if not self.media_dir or not filename:
-            return True
-        cached = self._cache.get(filename)
-        if cached is not None:
-            return cached
-        try:
-            res = os.path.exists(os.path.join(self.media_dir, filename))
-        except Exception:
-            res = True
-        self._cache[filename] = res
-        return res
+def _media_dir_of(col) -> str | None:
+    """The collection's media folder, or ``None`` when there is no collection."""
+    try:
+        return col.media.dir() if col is not None and hasattr(col, "media") else None
+    except Exception:
+        return None
 
 
 def media_exists(col, filename: str) -> bool:
-    try:
-        media_dir = col.media.dir() if col is not None and hasattr(col, "media") else None
-        return MediaExistenceChecker(media_dir).exists(filename)
-    except Exception:
-        return True  # never drop a fill because the check itself failed
+    # A missing answer must never drop a fill (MediaExistenceChecker(None) is all-True).
+    return MediaExistenceChecker(_media_dir_of(col)).exists(filename)
 
 
 _media_exists = media_exists
@@ -187,6 +173,7 @@ def _record_for_note(note) -> NoteRecord:
         notetype_id=note.mid,
         fields=dict(note.items()),
         tags=frozenset(note.tags),
+        mod=int(getattr(note, "mod", 0) or 0),
     )
 
 
@@ -385,6 +372,7 @@ def plan_preview(
     records: list[NoteRecord] | None = None,
     *,
     expand_neighbours: bool = True,
+    media_checker: MediaExistenceChecker | None = None,
 ) -> Preview:
     """Build the plan for a Browser selection, or for the newest notes.
 
@@ -404,6 +392,9 @@ def plan_preview(
     the preview still shows every write before it happens (QUALITY Q-C4).
     Later passes of one Apply re-plan the *same* scope with this switched off,
     so the target set never drifts while the user is applying.
+
+    ``media_checker`` lets one Apply share a single media-existence cache
+    across its re-plans; a standalone preview builds its own.
     """
     deck_name = str(cfg.get("deck_name") or "")
     note_type_name = str(cfg.get("note_type_name") or "")
@@ -470,17 +461,13 @@ def plan_preview(
             scope = expanded
             scope_label += f" · {len(neighbours)} neighbour(s) added from the same subtitle line"
 
-    try:
-        media_dir = col.media.dir() if col is not None and hasattr(col, "media") else None
-    except Exception:
-        media_dir = None
-    media_checker = MediaExistenceChecker(media_dir)
+    checker = media_checker or MediaExistenceChecker(_media_dir_of(col))
 
     plan = build_plan(
         records,
         cfg,
         scope_note_ids=scope,
-        media_exists=media_checker.exists,
+        media_exists=checker.exists,
         furigana_generator=japanese_support_furigana_generator(col),
         morph_tokenizer=japanese_support_morph_tokenizer(col),
         neighbour_note_ids=neighbours,
@@ -790,7 +777,12 @@ def preflight_fields(col, decision: ApplyDecision) -> list[str]:
 
 
 def apply_batch(
-    col, decision: ApplyDecision, meta: dict, *, take_backup: bool = True
+    col,
+    decision: ApplyDecision,
+    meta: dict,
+    *,
+    take_backup: bool = True,
+    media_exists: Callable[[str], bool] | None = None,
 ) -> BatchResult:
     """Write a bulk decision: preflight, backup, log first, chunk, verify.
 
@@ -802,6 +794,10 @@ def apply_batch(
     ``take_backup=False`` skips the backup for a *later* pass of one Apply:
     the fixpoint backs up once, before its first pass, not once per pass (a
     full copy per pass would be four collection copies of one Apply).
+
+    ``media_exists`` is the verification probe. The fixpoint passes its own
+    cached checker so one Apply stats each media file at most once, instead
+    of rebuilding a checker (and re-calling ``col.media.dir()``) per file.
     """
     result = BatchResult(writes=decision.row_count())
     if not decision.row_count():
@@ -826,7 +822,7 @@ def apply_batch(
         verify_writes(
             decision,
             lambda nid: read_state(col, nid),
-            media_exists=lambda name: _media_exists(col, name),
+            media_exists=media_exists or (lambda name: _media_exists(col, name)),
         )
     )
     return result
@@ -837,26 +833,38 @@ def apply_batch(
 MAX_APPLY_PASSES = 4
 
 
-def _replan(col, cfg: dict, scope, records_by_id: Mapping[int, NoteRecord] | None):
+def _replan(
+    col,
+    cfg: dict,
+    scope,
+    records_by_id: Mapping[int, NoteRecord] | None,
+    media_checker: MediaExistenceChecker | None = None,
+):
     """Re-plan one pass against the live state, preferring the in-memory records.
 
     Neighbour expansion is switched off: the target set was fixed when the user
     opened the preview (QUALITY Q-C4), so a later pass must not grow it. The
     layered calls keep the controller usable with the plain
     ``plan_preview(col, cfg, scope_note_ids=...)`` signature.
+
+    ``media_checker`` carries one Apply's shared media cache into every pass,
+    so re-planning does not re-stat the same files four times.
     """
+    shared = {"media_checker": media_checker} if media_checker is not None else {}
     attempts: list[dict] = []
     if records_by_id is not None:
         values = list(records_by_id.values())
-        attempts.append({"records": values, "expand_neighbours": False})
-        attempts.append({"records": values})
-    attempts.append({"expand_neighbours": False})
-    attempts.append({})
+        attempts.append({**shared, "records": values, "expand_neighbours": False})
+        attempts.append({**shared, "records": values})
+    attempts.append({**shared, "expand_neighbours": False})
+    attempts.append(dict(shared))
     for extra in attempts:
         try:
             return plan_preview(col, cfg, scope_note_ids=list(scope), **extra)
         except TypeError:
             continue
+    if media_checker is not None:
+        return plan_preview(col, cfg, scope_note_ids=list(scope), media_checker=media_checker)
     return plan_preview(col, cfg, scope_note_ids=list(scope))
 
 
@@ -898,9 +906,13 @@ def apply_plan_to_fixpoint(
     # reported must not survive once a later pass has fixed it (Q-A2).
     expected_fields: dict[tuple[int, str], FieldWrite] = {}
     expected_tags: dict[int, TagsWrite] = {}
+    # One media cache for the whole Apply: every pass and the settled
+    # verification share it, so each referenced file is stat-ed at most once
+    # (a media file cannot appear or vanish mid-Apply).
+    media_checker = MediaExistenceChecker(_media_dir_of(col))
     for _pass in range(MAX_APPLY_PASSES):
         if decision is None:
-            preview = _replan(col, cfg, scope, records_by_id)
+            preview = _replan(col, cfg, scope, records_by_id, media_checker)
             if preview.plan is None or preview.error:
                 combined.problems.append(preview.error or "could not rebuild the plan")
                 break
@@ -919,7 +931,13 @@ def apply_plan_to_fixpoint(
             cleared = True
             break
         touched.update(getattr(decision, "touched_notes", ()) or ())
-        result = apply_batch(col, decision, meta, take_backup=not backed_up)
+        result = apply_batch(
+            col,
+            decision,
+            meta,
+            take_backup=not backed_up,
+            media_exists=media_checker.exists,
+        )
         backed_up = True  # at most one backup per Apply, before its first real pass
         combined.writes += result.writes
         combined.modified += result.modified
@@ -954,7 +972,7 @@ def apply_plan_to_fixpoint(
     if not cleared and not combined.problems:
         # The pass bound was hit while the last pass still wrote. Re-plan once
         # and say so; a silent residual would break Q-A2 without a trace.
-        preview = _replan(col, cfg, scope, records_by_id)
+        preview = _replan(col, cfg, scope, records_by_id, media_checker)
         if preview.plan is not None:
             final_plan = preview.plan
             remaining = select(preview.plan, default_ops(cfg))
@@ -980,7 +998,7 @@ def apply_plan_to_fixpoint(
             verify_writes(
                 settled,
                 lambda nid: read_state(col, nid),
-                media_exists=lambda name: _media_exists(col, name),
+                media_exists=media_checker.exists,
             )
         )
     # The `applied_tag` means "the add-on is finished with this card", so it is

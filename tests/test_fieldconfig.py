@@ -78,3 +78,24 @@ def test_image_file_name_with_an_apostrophe_is_read_whole():
     # The author's card 1729121583244: a Yomitan picture named after the show.
     v = '<img src="The_Ancient_Magus\'_Bride_647203_6waLQOa0.webp">'
     assert image_files(v) == ["The_Ancient_Magus'_Bride_647203_6waLQOa0.webp"]
+
+
+def test_media_existence_checker_is_pure_and_caches(tmp_path):
+    """The probe lives in the pure core and stats each file at most once.
+
+    ``collection_io`` used to own it; the headless audit scripts import it
+    from here now, so it must not drag Anki in. Caching is what stops a run
+    from restating the same clip on every re-plan.
+    """
+    from mining_fixer.fieldconfig import MediaExistenceChecker
+
+    present = tmp_path / "clip.webm"
+    present.write_bytes(b"")
+    checker = MediaExistenceChecker(tmp_path)
+    assert checker.exists("clip.webm") is True
+    # A cached hit survives the file disappearing: no second stat happened.
+    present.unlink()
+    assert checker.exists("clip.webm") is True
+    assert checker.exists("missing.webm") is False
+    # No media directory known: never drop a fill over an unknown answer.
+    assert MediaExistenceChecker(None).exists("anything.webm") is True

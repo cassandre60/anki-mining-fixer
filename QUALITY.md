@@ -48,6 +48,10 @@ first, with the reason.
   unambiguous inflected / alternate-kanji form identified via morphological
   analysis (淀む → <b>よどん</b>, 日差し → <b>日射し</b>, 読む → <b>読め</b>;
   badge `bold-added-to-inflected-form`, config key `batch_bold_inflected`).
+  A single already-bold inflected tested word (e.g. contracted progressive
+  <b>演じてる</b> for 演じる, alongside an unbolded 演じる elsewhere) is already
+  correct and not rewritten; the auxiliary `てる`, which the bundled MeCab
+  tags `動詞`/lemma `てる`, counts as an auxiliary tail in `_is_morph_match`.
   Expression-derived tiers require the Expression to be
   *word-like* — no whitespace, no sentence punctuation, clause patterns
   rejected, and character count capped (`MAX_EXPRESSION_CHARS`, 25) while
@@ -318,7 +322,22 @@ first, with the reason.
   the old fragment nor contained in the corrected sentence, or that was
   itself hand-edited in a conflicting way, is skipped with a reason; one
   Apply is the whole fix and a second Apply writes nothing (Q-A2).
-  Verified by `test_expansion_inherits_hand_corrected_sentence_when_cloze_body_empty`.
+  **Shared-audio speaker & layout porting:** when siblings share a non-word
+  `Sentence Audio` file, a source that preserves every character of the
+  target in order — including mid-sentence speaker tags or missed lines
+  (`normalize.is_ordered_subsequence`, with repairable subtitle noise like
+  tail arrows stripped before comparing so uncleaned siblings never look
+  richer) — extends that target with bold retargeted (preserving a valid
+  single existing bolded conjugation in `Sentence`, e.g. `増えて`); when
+  normalized text already matches and only line breaks/formatting differ
+  (`normalize.sentence_layout_key`), the explicitly selected source ports its
+  layout onto its added `scene-neighbour`s (`ports-scene-formatting`),
+  guarded by `NoteRecord.mod` so an older unedited card never overwrites a
+  more recently edited sibling. Paired `Sentence (furigana)` must match both
+  base text and line-break layout (`furigana_format_matches`) before being
+  copied, else it is regenerated in the same pass.
+  Verified by `test_expansion_inherits_hand_corrected_sentence_when_cloze_body_empty`
+  and `test_selected_card_ports_formatting_and_speakers_to_same_audio_neighbours`.
   Two pairing rules keep the card whole:
   - a completion that would strand a fragment ruby ships checked only when
     the parent carries a matching ruby **or** the furigana tier will rebuild

@@ -49,7 +49,7 @@ def controller(monkeypatch):
 def _wire(ci, decisions, applied):
     """Point the controller at fakes; ``decisions`` is consumed per re-plan."""
 
-    def plan_preview(col, cfg, scope_note_ids=None):
+    def plan_preview(col, cfg, scope_note_ids=None, **kwargs):
         return types.SimpleNamespace(plan=object(), error=None)
 
     def select(plan, ops):
@@ -58,7 +58,7 @@ def _wire(ci, decisions, applied):
     def build_batch_decision(col, plan, rows, cfg):
         return _Decision(decisions.pop(0) if decisions else 0)
 
-    def apply_batch(col, decision, meta, *, take_backup=True):
+    def apply_batch(col, decision, meta, *, take_backup=True, **kwargs):
         applied.append(take_backup)
         return ci.BatchResult(writes=decision.row_count(), modified=1)
 
@@ -108,7 +108,7 @@ def test_fixpoint_populates_merged_log_path_and_respects_excluded_keys(controlle
 
     row_a = types.SimpleNamespace(note_id=1, field="Sentence")
     row_b = types.SimpleNamespace(note_id=1, field="Translation")
-    ci.plan_preview = lambda col, cfg, scope_note_ids=None: types.SimpleNamespace(
+    ci.plan_preview = lambda col, cfg, scope_note_ids=None, **kw: types.SimpleNamespace(
         plan=object(), error=None
     )
     ci.select = lambda plan, ops: types.SimpleNamespace(rows=[row_a, row_b])
@@ -117,7 +117,7 @@ def test_fixpoint_populates_merged_log_path_and_respects_excluded_keys(controlle
         seen_rows.append(list(rows))
         return _Decision(len(rows) if len(seen_rows) == 1 else 0)
 
-    def apply_batch(col, decision, meta, *, take_backup=True):
+    def apply_batch(col, decision, meta, *, take_backup=True, **kwargs):
         return ci.BatchResult(
             writes=decision.row_count(),
             modified=1,
@@ -156,7 +156,7 @@ def test_fixpoint_reuses_in_memory_records_on_subsequent_passes(controller):
     ci = controller
     calls = []
 
-    def plan_preview(col, cfg, scope_note_ids=None, records=None):
+    def plan_preview(col, cfg, scope_note_ids=None, records=None, **kwargs):
         calls.append(records)
         return types.SimpleNamespace(plan=object(), error=None, records_by_id={1: object()})
 
@@ -164,7 +164,7 @@ def test_fixpoint_reuses_in_memory_records_on_subsequent_passes(controller):
     ci.select = lambda plan, ops: types.SimpleNamespace(rows=[1])
     decisions = [_Decision(0)]
     ci.build_batch_decision = lambda col, plan, rows, cfg: decisions.pop(0)
-    ci.apply_batch = lambda col, decision, meta, *, take_backup=False: ci.BatchResult(
+    ci.apply_batch = lambda col, decision, meta, *, take_backup=False, **kwargs: ci.BatchResult(
         writes=decision.row_count(), modified=1
     )
 
@@ -286,7 +286,15 @@ def test_replan_keeps_the_scope_fixed_and_prefers_the_in_memory_records(controll
     ci = controller
     calls: list[dict] = []
 
-    def plan_preview(col, cfg, scope_note_ids=None, records=None, *, expand_neighbours=True):
+    def plan_preview(
+        col,
+        cfg,
+        scope_note_ids=None,
+        records=None,
+        *,
+        expand_neighbours=True,
+        media_checker=None,
+    ):
         calls.append(
             {
                 "scope": list(scope_note_ids or []),
@@ -325,7 +333,7 @@ def test_fixpoint_replans_after_a_problem_to_reach_a_clean_pass(controller):
         seen_rows.append(len(rows))
         return decisions.pop(0) if decisions else _Decision(0)
 
-    def apply_batch(col, decision, meta, *, take_backup=True):
+    def apply_batch(col, decision, meta, *, take_backup=True, **kwargs):
         applied.append(take_backup)
         # the pass writes, but something did not verify
         return ci.BatchResult(writes=decision.row_count(), modified=1, problems=["did not verify"])
@@ -350,7 +358,7 @@ def _wired_for_settled_verification(ci, log, apply_problems):
     def build_batch_decision(col, plan, rows, cfg):
         return remaining.pop(0) if remaining else _Decision(0)
 
-    def apply_batch(col, decision, meta, *, take_backup=True):
+    def apply_batch(col, decision, meta, *, take_backup=True, **kwargs):
         return ci.BatchResult(
             writes=decision.row_count(),
             modified=1,
@@ -408,3 +416,51 @@ def test_fixpoint_reports_a_problem_the_settled_state_still_has(controller, tmp_
     col = types.SimpleNamespace(get_note=lambda nid: None)
     result = ci.apply_plan_to_fixpoint(col, {}, [1], {}, first_decision=first, take_backup=False)
     assert result.problems == [problem]
+
+
+def test_fixpoint_shares_one_media_checker_across_plan_and_verify(controller):
+    """One Apply stats each media file through one checker, not per pass.
+
+    The re-plan and the settled verification used to rebuild a checker (and
+    call ``col.media.dir()``) per file, and each pass stat-ed the whole media
+    folder again. The fixpoint now hands the same instance to both.
+    """
+    ci = controller
+    planned: list = []
+    verified: list = []
+
+    def plan_preview(col, cfg, scope_note_ids=None, media_checker=None, **kwargs):
+        planned.append(media_checker)
+        return types.SimpleNamespace(plan=object(), error=None, records_by_id={})
+
+    ci.plan_preview = plan_preview
+    ci.select = lambda plan, ops: types.SimpleNamespace(rows=[])
+    decisions = [_Decision(0)]
+    ci.build_batch_decision = lambda col, plan, rows, cfg: decisions.pop(0)
+
+    def apply_batch(col, decision, meta, *, take_backup=True, media_exists=None):
+        verified.append(media_exists)
+        return ci.BatchResult(writes=decision.row_count(), modified=1, log_path=None)
+
+    ci.apply_batch = apply_batch
+    result = ci.apply_plan_to_fixpoint(
+        None, {}, [1], {}, first_decision=_Decision(1), take_backup=False
+    )
+    assert result.writes == 1
+    assert len(planned) == 1  # only the second pass re-planned
+    checker = planned[0]
+    assert checker is not None
+    assert verified[0].__self__ is checker  # the same cache, not a fresh one
+
+
+def test_plan_preview_does_not_rebuild_an_injected_media_checker(controller, monkeypatch):
+    ci = controller
+    built: list = []
+    monkeypatch.setattr(
+        ci, "MediaExistenceChecker", lambda media_dir: built.append(media_dir) or object()
+    )
+    checker = types.SimpleNamespace(exists=lambda name: True)
+    col = types.SimpleNamespace(models=types.SimpleNamespace(id_for_name=lambda name: 1))
+    preview = ci.plan_preview(col, {}, scope_note_ids=None, records=[], media_checker=checker)
+    assert built == []  # the caller's cache was reused
+    assert preview.plan is not None or preview.error
