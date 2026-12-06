@@ -29,6 +29,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
+from mining_fixer.fieldconfig import MediaExistenceChecker  # noqa: E402
 from mining_fixer.matching import NoteRecord  # noqa: E402
 from mining_fixer.plan import OP_ADD_TAGS, PLAN_VERSION, build_plan  # noqa: E402
 from mining_fixer.report import render_markdown  # noqa: E402
@@ -158,9 +159,7 @@ def main() -> int:
                 scope.append(extra_id)
 
         media_dir = args.work_dir / "collection.media"
-
-        def media_exists(filename: str) -> bool:
-            return (media_dir / filename).exists()
+        media_exists = MediaExistenceChecker(media_dir).exists
 
         plan = build_plan(records, cfg, scope_note_ids=scope, media_exists=media_exists)
 
