@@ -21,6 +21,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from aqt import mw
 
@@ -540,47 +541,86 @@ def plan_preview_in_background(
         return False
 
 
-def read_state(col, note_id: int) -> NoteState:
-    note = col.get_note(note_id)
+def _note_state(note) -> NoteState:
     return NoteState(
         fields=dict(note.items()),
         tags=frozenset(note.tags),
     )
 
 
+def read_state(col, note_id: int) -> NoteState:
+    return _note_state(col.get_note(note_id))
+
+
 def build_decision(
-    col, plan: Plan, checked, cfg: dict, *, applied_tag: str | None = None
+    col,
+    plan: Plan,
+    checked,
+    cfg: dict,
+    *,
+    applied_tag: str | None = None,
+    note_cache: dict[int, object] | None = None,
 ) -> ApplyDecision:
     """Re-assert the checked rows against the live collection.
 
     ``applied_tag`` is left unset by default: the tag means "the add-on is
     finished with this card", so it is applied by
     :func:`apply_plan_to_fixpoint` once the card has no work left (B12).
+
+    ``note_cache`` receives every note this decision read, so the write pass
+    can reuse those objects instead of asking the collection again. Nothing
+    writes between the two calls, so the cached note is current.
     """
+
+    def read(note_id: int) -> NoteState:
+        note = col.get_note(note_id)
+        if note_cache is not None:
+            note_cache[note_id] = note
+        return _note_state(note)
+
     return decide(
         plan,
         checked,
-        read_state=lambda note_id: read_state(col, note_id),
+        read_state=read,
         applied_tag=applied_tag,
     )
 
 
 def build_batch_decision(
-    col, plan: Plan, rows, cfg: dict, *, applied_tag: str | None = None
+    col,
+    plan: Plan,
+    rows,
+    cfg: dict,
+    *,
+    applied_tag: str | None = None,
+    note_cache: dict[int, object] | None = None,
 ) -> ApplyDecision:
     """Re-assert a batch selection: one ``(note_id, field)`` key per row."""
     return build_decision(
-        col, plan, [(w.note_id, w.field) for w in rows], cfg, applied_tag=applied_tag
+        col,
+        plan,
+        [(w.note_id, w.field) for w in rows],
+        cfg,
+        applied_tag=applied_tag,
+        note_cache=note_cache,
     )
 
 
-def apply_decision(col, decision: ApplyDecision) -> int:
+def apply_decision(
+    col,
+    decision: ApplyDecision,
+    notes: Mapping[int, Any] | None = None,
+) -> int:
     """Perform the writes. Returns the number of notes modified.
 
     One ``update_note`` per note, so Anki's own undo entry stays meaningful.
     A note that vanished or refused the write is skipped with a printed
     warning instead of aborting the rest of the run — verification then
     reports whatever did not land, and the log still allows an exact undo.
+
+    ``notes`` holds the objects :func:`build_decision` already read for this
+    pass; reusing them saves one collection read per note. It is not trusted
+    for verification: that pass re-reads the collection on purpose.
     """
     fields_by_note: dict[int, list] = {}
     for write in decision.field_writes:
@@ -590,7 +630,9 @@ def apply_decision(col, decision: ApplyDecision) -> int:
     modified = 0
     for note_id in all_note_ids:
         try:
-            note = col.get_note(note_id)
+            note = notes.get(note_id) if notes is not None else None
+            if note is None:
+                note = col.get_note(note_id)
             for write in fields_by_note.get(note_id, []):
                 note[write.field] = write.new_value
             tw = tags_by_note.get(note_id)
@@ -780,18 +822,25 @@ def preflight_fields(col, decision: ApplyDecision) -> list[str]:
     type, edited config). Writing an unknown field would raise halfway
     through a bulk run, so this is checked up front, before anything is
     touched.
+
+    One note's schema is enough: every target is of the configured note type
+    (``plan_preview`` excludes other types), so the field names are shared.
+    Reading every note here was a third full pass over the selection.
     """
     problems: list[str] = []
-    expected: dict[int, set[str]] = {}
+    if not decision.field_writes:
+        return problems
+    names: set[str] | None = None
     for note_id in decision.touched_notes:
         try:
-            note = col.get_note(note_id)
+            names = set(col.get_note(note_id).keys())
+            break
         except Exception:
             continue  # vanished notes are reported by verification instead
-        expected[note_id] = set(note.keys())
+    if names is None:
+        return problems
     for write in decision.field_writes:
-        names = expected.get(write.note_id)
-        if names is not None and write.field not in names:
+        if write.field not in names:
             problems.append(f"note {write.note_id}: field “{write.field}” is not on its note type")
     return problems
 
@@ -803,6 +852,7 @@ def apply_batch(
     *,
     take_backup: bool = True,
     media_exists: Callable[[str], bool] | None = None,
+    notes: Mapping[int, object] | None = None,
 ) -> BatchResult:
     """Write a bulk decision: preflight, backup, log first, chunk, verify.
 
@@ -834,10 +884,10 @@ def apply_batch(
             result.problems.append(f"backup failed, nothing was written: {error}")
             return result
     result.log_path = write_run_log(decision, meta)
-    notes = decision.touched_notes
-    for start in range(0, len(notes), BATCH_CHUNK_NOTES):
-        chunk = notes[start : start + BATCH_CHUNK_NOTES]
-        result.modified += apply_decision(col, decision_subset(decision, chunk))
+    note_ids = decision.touched_notes
+    for start in range(0, len(note_ids), BATCH_CHUNK_NOTES):
+        chunk = note_ids[start : start + BATCH_CHUNK_NOTES]
+        result.modified += apply_decision(col, decision_subset(decision, chunk), notes=notes)
     result.problems.extend(
         verify_writes(
             decision,
@@ -931,6 +981,9 @@ def apply_plan_to_fixpoint(
     # (a media file cannot appear or vanish mid-Apply).
     media_checker = MediaExistenceChecker(_media_dir_of(col))
     for _pass in range(MAX_APPLY_PASSES):
+        # Notes read while deciding this pass are current when it writes: no
+        # write happens in between. Verification still re-reads on purpose.
+        note_cache: dict[int, object] = {}
         if decision is None:
             preview = _replan(col, cfg, scope, records_by_id, media_checker)
             if preview.plan is None or preview.error:
@@ -945,7 +998,7 @@ def apply_plan_to_fixpoint(
                 if excluded_keys
                 else selection.rows
             )
-            decision = build_batch_decision(col, preview.plan, rows, cfg)
+            decision = build_batch_decision(col, preview.plan, rows, cfg, note_cache=note_cache)
             final_plan = preview.plan
         if not decision.row_count():
             cleared = True
@@ -957,6 +1010,7 @@ def apply_plan_to_fixpoint(
             meta,
             take_backup=not backed_up,
             media_exists=media_checker.exists,
+            notes=note_cache,
         )
         backed_up = True  # at most one backup per Apply, before its first real pass
         combined.writes += result.writes
