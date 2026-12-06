@@ -46,6 +46,7 @@ from .plan import (
     OP_ADD_TAGS,
     Plan,
     PlannedWrite,
+    PreparedSources,
     build_plan,
     expand_scope_with_neighbours,
     scope_from_selection,
@@ -115,6 +116,10 @@ class Preview:
     #: The raw records this plan was built from (deck load or caller snapshot),
     #: before scope expansion and target additions; empty on error.
     source_records: tuple[NoteRecord, ...] = ()
+    #: Deck-wide structures derived from ``source_records``. A caller planning
+    #: the same snapshot again (the Reviewer, one card at a time) passes this
+    #: back in instead of paying the full derivation per card.
+    sources: PreparedSources | None = None
     error: str | None = None
 
 
@@ -367,10 +372,11 @@ def plan_preview(
     col,
     cfg: dict,
     scope_note_ids=None,
-    records: list[NoteRecord] | None = None,
+    records: Sequence[NoteRecord] | None = None,
     *,
     expand_neighbours: bool = True,
     media_checker: MediaExistenceChecker | None = None,
+    sources: PreparedSources | None = None,
 ) -> Preview:
     """Build the plan for a Browser selection, or for the newest notes.
 
@@ -450,16 +456,22 @@ def plan_preview(
         if missing:
             scope_label += f" · {len(missing)} selected note(s) no longer exist"
 
+    checker = media_checker or MediaExistenceChecker(_media_dir_of(col))
+    if sources is not None and not all(nid in sources.by_id for nid in scope):
+        # A caller-supplied cache must cover every target. A selection note
+        # from outside the deck is appended to `records` above, so rebuild.
+        sources = None
+    if sources is None:
+        sources = PreparedSources.build(records, cfg, checker.exists)
+
     neighbours: list[int] = []
     if expand_neighbours and bool(cfg.get("fix_neighbours", True)):
         base = set(scope)
-        expanded = expand_scope_with_neighbours(records, cfg, scope)
+        expanded = expand_scope_with_neighbours(records, cfg, scope, sources=sources)
         neighbours = [nid for nid in expanded if nid not in base]
         if neighbours:
             scope = expanded
             scope_label += f" · {len(neighbours)} neighbour(s) added from the same subtitle line"
-
-    checker = media_checker or MediaExistenceChecker(_media_dir_of(col))
 
     plan = build_plan(
         records,
@@ -469,6 +481,7 @@ def plan_preview(
         furigana_generator=japanese_support_furigana_generator(col),
         morph_tokenizer=japanese_support_morph_tokenizer(col),
         neighbour_note_ids=neighbours,
+        sources=sources,
     )
     return Preview(
         plan=plan,
@@ -479,6 +492,7 @@ def plan_preview(
         missing=tuple(missing),
         neighbours=tuple(neighbours),
         source_records=source_records,
+        sources=sources,
     )
 
 
@@ -489,6 +503,8 @@ def plan_preview_in_background(
     records: Sequence[NoteRecord] | None,
     on_success: Callable[[Preview], None],
     on_failure: Callable[[Exception], None],
+    *,
+    sources: PreparedSources | None = None,
 ) -> bool:
     """Run :func:`plan_preview` off the UI thread; ``False`` when unavailable.
 
@@ -506,10 +522,16 @@ def plan_preview_in_background(
 
         if mw is None or getattr(mw, "col", None) is None:
             return False
-        snapshot = list(records) if records is not None else None
+        snapshot = (
+            list(records)
+            if records is not None
+            else (list(sources.records) if sources is not None else None)
+        )
         QueryOp(
             parent=parent,
-            op=lambda col: plan_preview(col, cfg, scope_note_ids, records=snapshot),
+            op=lambda col: plan_preview(
+                col, cfg, scope_note_ids, records=snapshot, sources=sources
+            ),
             success=on_success,
         ).failure(on_failure).run_in_background()
         return True

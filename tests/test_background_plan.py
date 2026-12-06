@@ -59,8 +59,8 @@ def test_background_plan_wires_the_operation_and_copies_the_snapshot(controller,
     _install_operations(monkeypatch)
     seen: dict = {}
 
-    def plan_preview(col, cfg, scope_note_ids=None, records=None):
-        seen.update(col=col, cfg=cfg, scope=scope_note_ids, records=records)
+    def plan_preview(col, cfg, scope_note_ids=None, records=None, *, sources=None):
+        seen.update(col=col, cfg=cfg, scope=scope_note_ids, records=records, sources=sources)
         return "planned"
 
     ci.plan_preview = plan_preview
