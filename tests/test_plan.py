@@ -45,8 +45,8 @@ from mining_fixer.plan import (
 )
 
 
-def rec(nid, fields, tags=()):
-    return NoteRecord(note_id=nid, notetype_id=1, fields=fields, tags=frozenset(tags))
+def rec(nid, fields, tags=(), mod=0):
+    return NoteRecord(note_id=nid, notetype_id=1, fields=fields, tags=frozenset(tags), mod=mod)
 
 
 BASE = dict(CHILD.fields)
@@ -314,6 +314,395 @@ def test_expansion_anchors_on_inflected_verb_surface_issue_15():
         [parent, fixed_child], CFG, scope_note_ids=[child.note_id], morph_tokenizer=mock_tok
     )
     assert not plan2.writes
+
+
+def test_selected_card_ports_formatting_and_speakers_to_same_audio_neighbours():
+    # Real 泳ぐ scene (note 1736454176870) and its three same-audio neighbours
+    # 沼 (missing （鈴井） + split line), 増える (missing （夢子）え？ +
+    # （鈴井）), and 疲れる (same words/speakers, different <br> breaks).
+    # Applying on 泳ぐ ports 泳ぐ's layout & speakers to all three neighbours,
+    # keeping each neighbour's own bolded word, and converges in one pass.
+    audio = "[sound:kakegurui_01_21m11s.mp3]"
+    pic = '<img src="kakegurui_01_21m11s.webp">'
+    src = "[Erai-raws] Kakegurui - 01 [720p][JPN].ass (21m11s)"
+    oyogu_sent = (
+        "（鈴井）学園を辞めるよ<br>（夢子）え？<br>（鈴井）借金があったんだ<br>"
+        "早乙女芽亜里に500万円<br>ギャンブルで返そうとしてまた借金が増えて<br>"
+        "沼を<b>泳いでる</b>ような気分だった<br>もう疲れた"
+    )
+    oyogu_ruby = (
+        "（ 鈴井[すずい]） 学園[がくえん]を 辞[や]めるよ<br>（ 夢子[ゆめこ]）え？<br>"
+        "（ 鈴井[すずい]） 借金[しゃっきん]があったんだ<br>"
+        " 早乙女[さおとめ] 芽[め] 亜[あ] 里[さと]に 500 万[まん] 円[えん]<br>"
+        "ギャンブルで 返[かえ]そうとしてまた 借金[しゃっきん]が 増[ふ]えて<br>"
+        " 沼[ぬま]を 泳[およ]いでるような 気分[きぶん]だった<br>もう 疲[つか]れた"
+    )
+    oyogu = rec(
+        1736454176870,
+        {
+            "Expression": "泳ぐ",
+            "reading": "およぐ",
+            "Sentence": oyogu_sent,
+            "Sentence (furigana)": oyogu_ruby,
+            "Sentence Audio": audio,
+            "Picture": pic,
+            "Source": src,
+            "cloze-body": "",
+        },
+        mod=2000,
+    )
+    numa = rec(
+        1736454133184,
+        {
+            "Expression": "沼",
+            "reading": "ぬま",
+            "Sentence": (
+                "（鈴井）学園を辞めるよ<br>（夢子）え？<br>借金があったんだ<br>"
+                "早乙女芽亜里に500万円<br>ギャンブルで返そうとして<br>また借金が増えて<br>"
+                "<b>沼</b>を泳いでるような気分だった<br>もう疲れた"
+            ),
+            "Sentence (furigana)": (
+                "（ 鈴井[すずい]） 学園[がくえん]を 辞[や]めるよ<br>（ 夢子[ゆめこ]）え？<br>"
+                " 借金[しゃっきん]があったんだ<br>"
+                " 早乙女[さおとめ] 芽[め] 亜[あ] 里[さと]に 500 万[まん] 円[えん]<br>"
+                "ギャンブルで 返[かえ]そうとして<br>また 借金[しゃっきん]が 増[ふ]えて<br>"
+                " 沼[ぬま]を 泳[およ]いでるような 気分[きぶん]だった<br>もう 疲[つか]れた"
+            ),
+            "Sentence Audio": audio,
+            "Picture": pic,
+            "Source": src,
+            "cloze-body": "",
+        },
+        mod=1000,
+    )
+    fueru = rec(
+        1736454235088,
+        {
+            "Expression": "増える",
+            "reading": "ふえる",
+            "Sentence": (
+                "（鈴井）学園を辞めるよ<br>借金があったんだ<br>"
+                "早乙女芽亜里に500万円<br>ギャンブルで返そうとしてまた借金が<b>増えて</b><br>"
+                "沼を泳いでるような気分だった<br>もう疲れた"
+            ),
+            "Sentence (furigana)": (
+                "（ 鈴井[すずい]） 学園[がくえん]を 辞[や]めるよ<br>"
+                " 借金[しゃっきん]があったんだ<br>"
+                " 早乙女[さおとめ] 芽[め] 亜[あ] 里[さと]に 500 万[まん] 円[えん]<br>"
+                "ギャンブルで 返[かえ]そうとしてまた 借金[しゃっきん]が 増[ふ]えて<br>"
+                " 沼[ぬま]を 泳[およ]いでるような 気分[きぶん]だった<br>もう 疲[つか]れた"
+            ),
+            "Sentence Audio": audio,
+            "Picture": pic,
+            "Source": src,
+            "cloze-body": "",
+        },
+        mod=2100,
+    )
+    tsukareru = rec(
+        1736454278398,
+        {
+            "Expression": "疲れる",
+            "reading": "つかれる",
+            "Sentence": (
+                "（鈴井）学園を辞めるよ<br>（夢子）え？<br>（鈴井）借金があったんだ<br>"
+                "早乙女芽亜里に500万円<br>ギャンブルで返そうとして<br>また借金が増えて<br>"
+                "沼を泳いでるような気分だった<br>もう<b>疲れた</b>"
+            ),
+            "Sentence (furigana)": (
+                "（ 鈴井[すずい]） 学園[がくえん]を 辞[や]めるよ<br>（ 夢子[ゆめこ]）え？<br>"
+                "（ 鈴井[すずい]） 借金[しゃっきん]があったんだ<br>"
+                " 早乙女[さおとめ] 芽[め] 亜[あ] 里[さと]に 500 万[まん] 円[えん]<br>"
+                "ギャンブルで 返[かえ]そうとして<br>また 借金[しゃっきん]が 増[ふ]えて<br>"
+                " 沼[ぬま]を 泳[およ]いでるような 気分[きぶん]だった<br>もう 疲[つか]れた"
+            ),
+            "Sentence Audio": audio,
+            "Picture": pic,
+            "Source": src,
+            "cloze-body": "",
+        },
+        mod=1500,
+    )
+
+    def mock_tok(text: str):
+        if text == "増えて":
+            return [
+                MorphToken("増え", "動詞", "増える", "フエ"),
+                MorphToken("て", "助詞", "て", "テ"),
+            ]
+        if text == "疲れた":
+            return [
+                MorphToken("疲れ", "動詞", "疲れる", "ツカレ"),
+                MorphToken("た", "助動詞", "た", "タ"),
+            ]
+        return []
+
+    records = [oyogu, numa, fueru, tsukareru]
+    expanded = expand_scope_with_neighbours(records, CFG, [oyogu.note_id])
+    neighbours = [nid for nid in expanded if nid != oyogu.note_id]
+    plan = build_plan(
+        records,
+        CFG,
+        scope_note_ids=expanded,
+        neighbour_note_ids=neighbours,
+        morph_tokenizer=mock_tok,
+    )
+
+    # 泳ぐ itself needs nothing
+    assert not [w for w in plan.writes if w.note_id == oyogu.note_id]
+
+    for nid, expected_bold in (
+        (numa.note_id, "<b>沼</b>"),
+        (fueru.note_id, "<b>増えて</b>"),
+        (tsukareru.note_id, "<b>疲れた</b>"),
+    ):
+        sent_w = [w for w in plan.writes if w.note_id == nid and w.field == "Sentence"]
+        ruby_w = [w for w in plan.writes if w.note_id == nid and w.field == FURIGANA_FIELD]
+        assert len(sent_w) == 1, f"expected Sentence write for {nid}"
+        assert sent_w[0].default_checked
+        assert "scene-neighbour" in sent_w[0].badges
+        assert expected_bold in sent_w[0].new_value
+        assert "ギャンブルで返そうとしてまた借金が" in sent_w[0].new_value
+        assert "（鈴井）借金があったんだ" in sent_w[0].new_value
+        assert len(ruby_w) == 1, f"expected ruby write for {nid}"
+        assert ruby_w[0].default_checked
+        assert ruby_w[0].new_value == oyogu_ruby
+
+    # Second pass is a complete no-op (Q-A2 fixpoint)
+    updated_by_id = {r.note_id: dict(r.fields) for r in records}
+    for w in plan.writes:
+        if w.default_checked:
+            updated_by_id[w.note_id][w.field] = w.new_value
+    pass2_records = [rec(r.note_id, updated_by_id[r.note_id], mod=r.mod) for r in records]
+    pass2 = build_plan(
+        pass2_records,
+        CFG,
+        scope_note_ids=expanded,
+        neighbour_note_ids=(),
+        morph_tokenizer=mock_tok,
+    )
+    assert not pass2.writes
+
+
+def test_shared_audio_porting_refuses_conflicting_neighbour_edit():
+    audio = "[sound:same_clip.mp3]"
+    source = rec(
+        1,
+        {
+            "Expression": "今日",
+            "Sentence": "（鈴井）今日は暑いですね",
+            "Sentence Audio": audio,
+            "Picture": '<img src="a.jpg">',
+            "Source": "Ep1 (1m00s)",
+        },
+    )
+    conflicting = rec(
+        2,
+        {
+            "Expression": "寒い",
+            "Sentence": "今日は<b>寒い</b>ですね",
+            "Sentence Audio": audio,
+            "Picture": '<img src="a.jpg">',
+            "Source": "Ep1 (1m00s)",
+        },
+    )
+    plan = build_plan(
+        [source, conflicting],
+        CFG,
+        scope_note_ids=[1, 2],
+        neighbour_note_ids=[2],
+    )
+    assert not [w for w in plan.writes if w.note_id == 2 and w.op == OP_EXPAND_SENTENCE]
+
+
+def test_shared_audio_layout_porting_guards_newer_edited_neighbour():
+    # Equal normalized text, differing only in <br>: an older card must not
+    # auto-overwrite a sibling that was edited more recently.
+    audio = "[sound:same_clip.mp3]"
+    older = rec(
+        1,
+        {
+            "Expression": "泳ぐ",
+            "Sentence": "沼を<b>泳いでる</b><br>気分だった",
+            "Sentence (furigana)": "沼[ぬま]を 泳[およ]いでる<br> 気分[きぶん]だった",
+            "Sentence Audio": audio,
+            "Picture": '<img src="a.jpg">',
+            "Source": "Ep1 (1m00s)",
+        },
+        mod=1000,
+    )
+    newer = rec(
+        2,
+        {
+            "Expression": "気分",
+            "Sentence": "沼を泳いでる<b>気分</b>だった",
+            "Sentence (furigana)": "沼[ぬま]を 泳[およ]いでる 気分[きぶん]だった",
+            "Sentence Audio": audio,
+            "Picture": '<img src="a.jpg">',
+            "Source": "Ep1 (1m00s)",
+        },
+        mod=2000,
+    )
+    plan = build_plan(
+        [older, newer],
+        CFG,
+        scope_note_ids=[1, 2],
+        neighbour_note_ids=[2],
+    )
+    checked_expansions = [
+        w
+        for w in plan.writes
+        if w.note_id == 2 and w.op == OP_EXPAND_SENTENCE and w.default_checked
+    ]
+    assert not checked_expansions
+
+
+def test_shared_audio_uncleaned_arrows_do_not_make_sibling_look_richer():
+    audio = "[sound:same_clip.mp3]"
+    cleaned = rec(
+        1,
+        {
+            "Expression": "研究",
+            "Sentence": "わが校での<b>研究</b>に興味があれば<br>ぜひご紹介ください",
+            "Sentence (furigana)": (
+                "わが 校[こう]での 研究[けんきゅう]に 興味[きょうみ]があれば"
+                "<br>ぜひご 紹介[しょうかい]ください"
+            ),
+            "Sentence Audio": audio,
+            "Picture": '<img src="a.jpg">',
+            "Source": "Ep1 (1m00s)",
+        },
+    )
+    uncleaned_arrows = rec(
+        2,
+        {
+            "Expression": "紹介",
+            "Sentence": "わが校での研究に興味があれば➡<br>ぜひご<b>紹介</b>ください",
+            "Sentence (furigana)": (
+                "わが 校[こう]での 研究[けんきゅう]に 興味[きょうみ]があれば➡"
+                "<br>ぜひご 紹介[しょうかい]ください"
+            ),
+            "Sentence Audio": audio,
+            "Picture": '<img src="a.jpg">',
+            "Source": "Ep1 (1m00s)",
+        },
+    )
+    plan = build_plan(
+        [cleaned, uncleaned_arrows],
+        {**CFG, "sentence_repair_rules": ["strip-arrows", "join-speaker-lines"]},
+        scope_note_ids=[1],
+    )
+    assert not [w for w in plan.writes if w.note_id == 1 and w.op == OP_EXPAND_SENTENCE]
+
+
+def test_selected_source_beats_closer_unselected_sibling_with_different_breaks():
+    audio = "[sound:same_clip.mp3]"
+    target = rec(
+        100,
+        {
+            "Expression": "沼",
+            "Sentence": "（夢子）え？<br>借金があったんだ<br><b>沼</b>を泳ぐ",
+            "Sentence (furigana)": (
+                "（ 夢子[ゆめこ]）え？<br> 借金[しゃっきん]があったんだ<br> 沼[ぬま]を 泳[およ]ぐ"
+            ),
+            "Sentence Audio": audio,
+            "Picture": '<img src="a.jpg">',
+            "Source": "Ep1 (1m00s)",
+        },
+    )
+    closer_unselected = rec(
+        110,
+        {
+            "Expression": "借金",
+            "Sentence": "（夢子）え？<br>（鈴井）<b>借金</b>があったんだ<br>沼を<br>泳ぐ",
+            "Sentence (furigana)": (
+                "（ 夢子[ゆめこ]）え？<br>（ 鈴井[すずい]） 借金[しゃっきん]があったんだ"
+                "<br> 沼[ぬま]を<br> 泳[およ]ぐ"
+            ),
+            "Sentence Audio": audio,
+            "Picture": '<img src="a.jpg">',
+            "Source": "Ep1 (1m00s)",
+        },
+    )
+    selected_source = rec(
+        120,
+        {
+            "Expression": "泳ぐ",
+            "Sentence": "（夢子）え？<br>（鈴井）借金があったんだ<br>沼を<b>泳ぐ</b>",
+            "Sentence (furigana)": (
+                "（ 夢子[ゆめこ]）え？<br>（ 鈴井[すずい]） 借金[しゃっきん]があったんだ"
+                "<br> 沼[ぬま]を 泳[およ]ぐ"
+            ),
+            "Sentence Audio": audio,
+            "Picture": '<img src="a.jpg">',
+            "Source": "Ep1 (1m00s)",
+        },
+    )
+    plan = build_plan(
+        [target, closer_unselected, selected_source],
+        CFG,
+        scope_note_ids=[120, 100, 110],
+        neighbour_note_ids=[100, 110],
+    )
+    sent_w = [w for w in plan.writes if w.note_id == 100 and w.field == "Sentence"]
+    assert len(sent_w) == 1
+    assert sent_w[0].default_checked
+    assert sent_w[0].source_note_id == 120
+    assert sent_w[0].new_value == "（夢子）え？<br>（鈴井）借金があったんだ<br><b>沼</b>を泳ぐ"
+
+
+def test_unselected_divergent_layout_siblings_are_never_auto_checked():
+    audio = "[sound:same_clip.mp3]"
+    target = rec(
+        100,
+        {
+            "Expression": "沼",
+            "Sentence": "（夢子）え？<br>借金があったんだ<br><b>沼</b>を泳ぐ",
+            "Sentence (furigana)": (
+                "（ 夢子[ゆめこ]）え？<br> 借金[しゃっきん]があったんだ<br> 沼[ぬま]を 泳[およ]ぐ"
+            ),
+            "Sentence Audio": audio,
+            "Picture": '<img src="a.jpg">',
+            "Source": "Ep1 (1m00s)",
+        },
+    )
+    sibling_a = rec(
+        110,
+        {
+            "Expression": "借金",
+            "Sentence": "（夢子）え？<br>（鈴井）<b>借金</b>があったんだ<br>沼を<br>泳ぐ",
+            "Sentence (furigana)": (
+                "（ 夢子[ゆめこ]）え？<br>（ 鈴井[すずい]） 借金[しゃっきん]があったんだ"
+                "<br> 沼[ぬま]を<br> 泳[およ]ぐ"
+            ),
+            "Sentence Audio": audio,
+            "Picture": '<img src="a.jpg">',
+            "Source": "Ep1 (1m00s)",
+        },
+    )
+    sibling_b = rec(
+        120,
+        {
+            "Expression": "泳ぐ",
+            "Sentence": "（夢子）え？<br>（鈴井）借金があったんだ<br>沼を<b>泳ぐ</b>",
+            "Sentence (furigana)": (
+                "（ 夢子[ゆめこ]）え？<br>（ 鈴井[すずい]） 借金[しゃっきん]があったんだ"
+                "<br> 沼[ぬま]を 泳[およ]ぐ"
+            ),
+            "Sentence Audio": audio,
+            "Picture": '<img src="a.jpg">',
+            "Source": "Ep1 (1m00s)",
+        },
+    )
+    plan = build_plan(
+        [target, sibling_a, sibling_b],
+        CFG,
+        scope_note_ids=[100],
+    )
+    sent_w = [w for w in plan.writes if w.note_id == 100 and w.field == "Sentence"]
+    assert sent_w
+    assert not any(w.default_checked for w in sent_w)
+    assert any("divergent-parents" in w.badges for w in sent_w)
 
 
 def test_checked_only_apply_keeps_guarded_work_reachable():
@@ -1888,6 +2277,72 @@ def test_regeneration_protects_user_authored_ruby_context():
     assert not any(w.op == OP_REGENERATE_FURIGANA for w in plan.writes)
 
 
+def test_regeneration_protects_user_authored_context_inserted_mid_ruby():
+    # Bug 無口: user adds an extra hint/aside line *inside* Sentence (furigana)
+    # (not on the front, not a speaker tag, not prefix/suffix enclosure) while
+    # Sentence itself is unchanged. The ruby still contains every sentence
+    # character in order plus real inserted text, so `norm_sent in norm_base`
+    # is False — but Q-D11 user-authored context must NOT be clobbered.
+    sentence = "けど どんなヤツかは知らないよ<br>あいつ 無口だからさ"
+    clean_ruby = "けどどんなヤツかは 知[し]らないよ<br>あいつ 無口[むくち]だからさ"
+    current_ruby = "けどどんなヤツかは 知[し]らないよ<br>んなっ…<br>あいつ 無口[むくち]だからさ"
+    target = _regen_card(1, sentence, furigana=current_ruby)
+    plan = build_plan(
+        [target],
+        REGEN_CFG,
+        scope_note_ids=[1],
+        furigana_generator=_generator(clean_ruby),
+    )
+    assert not any(w.op == OP_REGENERATE_FURIGANA for w in plan.writes)
+    assert not any(w.field == FURIGANA_FIELD and w.default_checked for w in plan.writes)
+    assert not any(w.field == "Sentence" and w.default_checked for w in plan.writes)
+
+
+def test_regeneration_still_removes_punctuation_only_mining_junk_mid_ruby():
+    # Same shape, but the extra inserted text is punctuation-only mining junk
+    # (not user content): stale ruby is still regenerated. Guards the 無口 fix
+    # against over-protecting.
+    sentence = "このたび こども美術展において"
+    target = _regen_card(1, sentence, furigana="この‐たび こども美術展において")
+    plan = build_plan(
+        [target],
+        REGEN_CFG,
+        scope_note_ids=[1],
+        furigana_generator=_generator("この[この]たびこども 美術展[びじゅつてん]において"),
+    )
+    assert any(w.op == OP_REGENERATE_FURIGANA for w in plan.writes)
+
+
+def test_regeneration_protects_user_authored_ruby_when_a_local_sentence_write_is_queued():
+    # Owner report (見学): manually trimmed Sentence (hints removed from the
+    # front, kept in Sentence (furigana) on the back); a queued *own*
+    # markup-only bold on Sentence must NOT switch off the
+    # user-authored-ruby-context protection (Q-D11), so no furigana
+    # regeneration is emitted and the kept hints stay as they are.
+    target = rec(
+        1,
+        {
+            "Expression": "見学",
+            "reading": "けんがく",
+            "furigana": "見学[けんがく]",
+            "cloze-body": "見学",
+            "Sentence": "見学に行きました",  # hints trimmed; no bold yet
+            "Sentence (furigana)": "（ヒント）見学[けんがく]に行きました",  # kept on back
+        },
+    )
+    plan = build_plan(
+        [target],
+        REGEN_CFG,
+        scope_note_ids=[1],
+        furigana_generator=_generator("見学[けんがく]に行きました"),
+    )
+    # A checked markup-only Sentence write is queued (proving `pending` is set)...
+    assert any(w.op == OP_BOLD_CLOZE_WORD and w.field == "Sentence" for w in plan.writes)
+    # ...yet user-authored context in Sentence (furigana) is not clobbered.
+    assert not any(w.op == OP_REGENERATE_FURIGANA for w in plan.writes)
+    assert not any(w.field == FURIGANA_FIELD and w.default_checked for w in plan.writes)
+
+
 def test_regeneration_warns_once_when_no_generator_is_available():
     plan = build_plan(
         [_regen_card(1, "見出しはこうニャ！"), _regen_card(2, "見出しはこうニャ！")],
@@ -2231,6 +2686,42 @@ def test_expression_repair_can_be_switched_off():
     assert expression_rows(plan) == []
     # Not reported as a new anomaly either — the card simply stays untouched.
     assert plan.reasons.get(HITONIGIRI.note_id) == "no-parent-that-fills"
+
+
+def test_expression_repair_removes_html_markup_when_rendered_spelling_already_matches():
+    # Regression (card 1724505441635): a `<b><span …>…</span></b>` wrapper in
+    # Expression renders as the correct word, but matching normalizes it away
+    # and the field is never written back as plain text. The furigana base
+    # already matches; the only fix owed is markup removal.
+    raw_expression = '<b><span style="font-weight: 400;">思う</span></b>'
+    target = rec(
+        1724505441635,
+        {
+            **BASE,
+            "Expression": raw_expression,
+            "reading": "おもう",
+            "furigana": "思[おも]う",
+            "Sentence": "俺はあの人が綺麗だと<b>思う</b>。",
+            "Sentence (furigana)": "俺[おれ]はあの 人[ひと]が 綺麗[きれい]だと 思[おも]う。",
+            "Sentence Audio": "[sound:a.mp3]",
+            "Picture": '<img src="p.webp">',
+            "Translation": "I think that person looks pretty.",
+            "Source": "show (1m02s)",
+            "cloze-prefix": "俺はあの人が綺麗だと",
+            "cloze-body": "思う",
+            "cloze-suffix": "。",
+        },
+    )
+    plan = build_plan([target], EXPR_REPAIR_CFG, scope_note_ids=[1724505441635])
+    rows = expression_rows(plan)
+    assert len(rows) == 1
+    write = rows[0]
+    assert write.op == OP_REPAIR_EXPRESSION
+    assert write.field == "Expression"
+    assert write.old_value == raw_expression
+    assert write.new_value == "思う"
+    assert write.default_checked
+    assert strip_renderable(write.new_value) == strip_renderable(write.old_value)
 
 
 def test_expression_repair_is_inert_when_the_furigana_matches_the_expression():

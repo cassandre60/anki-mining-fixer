@@ -417,9 +417,16 @@ def _on_operation_did_execute(changes, _handler) -> None:
 
 
 def _on_card_will_show(text: str, card, kind: str) -> str:
-    """Place the Reviewer control above the rendered answer, when actionable."""
-    if kind != "reviewAnswer" or not _REVIEWER_BRIDGE_AVAILABLE:
+    """Place the Reviewer control above the side that has actionable work.
+
+    The answer side shows any selected row, as before. The question side shows
+    a control only when the card's *own* front is critically broken; a card
+    whose front is fine but whose back or neighbours need work stays untouched
+    until the answer is revealed (QUALITY Q-A12).
+    """
+    if kind not in ("reviewAnswer", "reviewQuestion") or not _REVIEWER_BRIDGE_AVAILABLE:
         return text
+    question_side = kind == "reviewQuestion"
     try:
         cfg = _reviewer_config()
         if not bool(cfg.get("reviewer_control", True)):
@@ -430,13 +437,19 @@ def _on_card_will_show(text: str, card, kind: str) -> str:
         if note_id is None:
             return text
         if _FIXED_SLOT is not None and _FIXED_SLOT[0] == note_id:
-            return reviewer_status.render_control(_FIXED_SLOT[1]) + text
+            fixed = _FIXED_SLOT[1]
+            if not question_side or fixed.front:
+                return reviewer_status.render_control(fixed) + text
         if _is_locked(card, cfg):
             return text
         cached = _cached_status(note_id)
-        if cached is not None and reviewer_status.should_show(cached):
-            return reviewer_status.render_control(cached) + text
         if cached is not None:
+            if question_side:
+                if reviewer_status.should_show_on_question(cached):
+                    return reviewer_status.render_control(cached) + text
+                return text
+            if reviewer_status.should_show(cached):
+                return reviewer_status.render_control(cached) + text
             return text
         return reviewer_status.render_placeholder(note_id) + text
     except Exception:
@@ -445,7 +458,11 @@ def _on_card_will_show(text: str, card, kind: str) -> str:
 
 
 def _on_reviewer_did_show_question(card) -> None:
-    """Warm the status while the question is on screen, before the flip."""
+    """Warm the status while the question is on screen, before the flip.
+
+    A result whose ``Status.front`` is set is injected on the question side;
+    every other result waits in the cache for the answer.
+    """
     global _FIXED_SLOT
     note_id = _card_note_id(card)
     if _FIXED_SLOT is not None and _FIXED_SLOT[0] != note_id:
@@ -493,18 +510,33 @@ def _on_reviewer_did_show_answer(card) -> None:
         print(f"Mining Fixer: reviewer answer status failed\n{traceback.format_exc()}")
 
 
-def _update_control(note_id: int, status: reviewer_status.Status) -> None:
-    """Send a status to the control, but only on the current answer side."""
+def _update_control(
+    note_id: int, status: reviewer_status.Status, *, question: bool | None = None
+) -> None:
+    """Send a status to the control on the side that should show it.
+
+    ``question`` is the override for a fix that started on the question side:
+    its lifecycle (fixing → fixed/clean) must be allowed to update the DOM on
+    the side where the click happened. Status prefetches leave it ``None`` and
+    are injected on the question side only when ``Status.front`` says the
+    card's own front is broken (QUALITY Q-A12); a back-only or neighbour-only
+    result stays cached for the answer and never touches the question.
+    """
     if mw is None:
         return
     reviewer = getattr(mw, "reviewer", None)
     card = getattr(reviewer, "card", None)
     if card is None or _card_note_id(card) != note_id:
         return
-    # The status prefetch starts while the question is on screen. Its result
-    # must be cached, never injected into the question side: the control is an
-    # answer-side invariant (QUALITY Q-A12).
-    if getattr(reviewer, "state", None) != "answer":
+    side = getattr(reviewer, "state", None)
+    if side == "answer":
+        pass
+    elif side == "question":
+        if question is None and not status.front:
+            return
+        if question is False:
+            return
+    else:
         return
     web = getattr(reviewer, "web", None)
     if web is None or not hasattr(web, "eval"):
@@ -570,7 +602,10 @@ def _status_from_preview(note_id: int, preview) -> reviewer_status.Status:
         return reviewer_status.error(note_id, "the plan could not be built")
     selection = select(plan, default_ops(_reviewer_config()))
     neighbours = tuple(getattr(preview, "neighbours", ()) or ())
-    return reviewer_status.status_from_plan(plan, selection, note_id, neighbours)
+    records = getattr(preview, "records_by_id", None) or {}
+    return reviewer_status.status_from_plan(
+        plan, selection, note_id, neighbours, target=records.get(note_id)
+    )
 
 
 def _status_done(note_id: int, preview, *, records_key: tuple[str, str] | None = None) -> None:
@@ -664,7 +699,9 @@ def _start_reviewer_fix(reviewer, note_id: int) -> None:
     if _FIX_IN_FLIGHT is not None or col is None:
         return
     _FIX_IN_FLIGHT = note_id
-    _update_control(note_id, reviewer_status.fixing(note_id))
+    # A click can happen on either side; let the fix lifecycle update the side
+    # the learner is looking at, not only the answer (Q-A12).
+    _update_control(note_id, reviewer_status.fixing(note_id), question=True)
     from .collection_io import plan_preview, plan_preview_in_background
 
     cached = _cached_preview(note_id)
@@ -714,17 +751,23 @@ def _fix_plan_ready(reviewer, note_id: int, preview) -> None:
         cfg = _reviewer_config()
         selection = select(plan, default_ops(cfg))
         neighbours = tuple(getattr(preview, "neighbours", ()) or ())
-        status = reviewer_status.status_from_plan(plan, selection, note_id, neighbours)
+        records = getattr(preview, "records_by_id", None) or {}
+        status = reviewer_status.status_from_plan(
+            plan, selection, note_id, neighbours, target=records.get(note_id)
+        )
         if not selection.rows:
             _FIX_IN_FLIGHT = None
             _store_status(note_id, status)
-            _update_control(note_id, status)
+            _update_control(note_id, status, question=True)
             _tooltip("Mining Fixer: nothing to fix on this card.")
             return
         decision = build_batch_decision(col, plan, selection.rows, cfg)
         if not decision.row_count():
             _FIX_IN_FLIGHT = None
             _bump_status_epoch()
+            # Clear the click's "Fixing…" chip before the fresh probe: a
+            # back-only result will not be injected on the question side.
+            _update_control(note_id, reviewer_status.clean(note_id), question=True)
             _tooltip("Mining Fixer: nothing to fix — the card changed since the check.")
             _request_status(note_id)
             return
@@ -754,8 +797,8 @@ def _start_apply(reviewer, note_id: int, cfg: dict, preview, decision, meta: dic
     class _Outcome:
         def __init__(self, result) -> None:
             self.result = result
-            # The answer is re-rendered by the add-on below; a full Anki reset
-            # would re-fetch the study queue and flip the answer to the question.
+            # The current side is re-rendered by the add-on below; a full Anki
+            # reset would re-fetch the study queue and flip the card's side.
             self.changes = OpChanges()
 
     def op(col):
@@ -779,33 +822,40 @@ def _fix_applied(reviewer, note_id: int, result) -> None:
     global _FIX_IN_FLIGHT, _FIXED_SLOT
     _FIX_IN_FLIGHT = None
     _bump_status_epoch()
+    # The learner may have clicked on either side. A front fix keeps its green
+    # confirmation on the front; an answer fix stays an answer-side chip.
+    front = getattr(reviewer, "state", None) == "question"
     writes = int(getattr(result, "writes", 0) or 0)
     modified = int(getattr(result, "modified", 0) or 0)
     problems = list(getattr(result, "problems", ()) or ())
+    wrote = writes if getattr(result, "log_path", None) is not None else 0
     if problems:
-        lines = [f"Mining Fixer: the fix was written, but {len(problems)} check(s) failed:"]
-        lines.extend(f"• {problem}" for problem in problems[:5])
-        if len(problems) > 5:
-            lines.append(f"… and {len(problems) - 5} more — see the run log.")
-        lines.append(
-            "Each line names a card the add-on re-read and could not confirm: "
-            "the change is applied, but the card is not fully consistent."
+        from .report import apply_result_lines
+
+        _show_info(
+            "\n".join(apply_result_lines(modified=modified, writes=wrote, problems=problems))
         )
-        lines.append("Undo: Tools → Mining Fixer: undo last run.")
-        _show_info("\n".join(lines))
-        _update_control(
-            note_id,
-            reviewer_status.error(note_id, "the change was written but did not pass the check"),
+        status = (
+            reviewer_status.fixed_with_warning(
+                note_id, "the fix was written, but one thing still needs a look", front=front
+            )
+            if wrote
+            else reviewer_status.failed(note_id, "nothing was changed; see the message")
         )
-    elif writes:
-        _tooltip(f"Mining Fixer: fixed {modified} card(s) · {writes} change(s) · undo in Tools.")
-        applied = reviewer_status.applied(note_id, modified, writes)
+        if wrote and _reviewer_shows(note_id):
+            _FIXED_SLOT = (note_id, status)
+        _update_control(note_id, status, question=True)
+    elif wrote:
+        from .report import apply_result_tooltip
+
+        _tooltip(apply_result_tooltip(modified, wrote))
+        applied = reviewer_status.applied(note_id, modified, wrote, front=front)
         if _reviewer_shows(note_id):
             _FIXED_SLOT = (note_id, applied)
-        _update_control(note_id, applied)
+        _update_control(note_id, applied, question=True)
     else:
         _tooltip("Mining Fixer: nothing to fix.")
-        _update_control(note_id, reviewer_status.clean(note_id))
+        _update_control(note_id, reviewer_status.clean(note_id), question=True)
     try:
         _refresh_after_fix(reviewer)
     except Exception:
@@ -817,28 +867,30 @@ def _fix_failed(reviewer, note_id: int, exc: Exception) -> None:
     _FIX_IN_FLIGHT = None
     print(f"Mining Fixer: could not fix the reviewer card: {exc}")
     _bump_status_epoch()
-    _update_control(note_id, reviewer_status.error(note_id, "the fix failed"))
+    _update_control(note_id, reviewer_status.failed(note_id, "the fix failed"), question=True)
     with contextlib.suppress(Exception):
         _refresh_after_fix(reviewer)
     _show_info("Mining Fixer: could not fix this card — see the debug console.")
 
 
 def _refresh_after_fix(reviewer) -> None:
-    """Keep the answer side visible and the host's caches in sync (Q-A9)."""
+    """Keep the current side visible and the host's caches in sync (Q-A9)."""
     from .collection_io import notify_collection_changed
 
     notify_collection_changed(reset=False, reload_reviewer=False)
-    if not _redraw_reviewer_answer(reviewer):
+    if not _redraw_reviewer_side(reviewer):
         notify_collection_changed()
 
 
-def _redraw_reviewer_answer(reviewer) -> bool:
-    """Re-render the current answer from the live note, without replaying audio.
+def _redraw_reviewer_side(reviewer) -> bool:
+    """Re-render the current side from the live note, without replaying audio.
 
     Anki's ``mw.reset()`` marks every change flag, so the reviewer's
-    ``op_executed`` schedules a study-queue re-fetch and the fixed answer
+    ``op_executed`` schedules a study-queue re-fetch and a fixed answer
     disappears behind the question. This is the same render path Anki uses
-    (``_mungeQA`` + ``card_will_show`` + ``_showAnswer``) minus the audio call.
+    (``_mungeQA`` + ``card_will_show`` + ``_showAnswer``/``_showQuestion``)
+    minus the audio call. The question path passes the fresh answer as well,
+    because ``_showQuestion`` caches it for the later flip.
     """
     card = getattr(reviewer, "card", None)
     if card is None:
@@ -846,21 +898,38 @@ def _redraw_reviewer_answer(reviewer) -> bool:
     try:
         if hasattr(card, "load"):
             card.load()
-        if getattr(reviewer, "state", None) != "answer":
-            return True
-        answer = card.answer()
-        munge = getattr(reviewer, "_mungeQA", None)
-        if callable(munge):
-            answer = munge(answer)
-        if gui_hooks is not None:
-            answer = gui_hooks.card_will_show(str(answer), card, "reviewAnswer")
+        side = getattr(reviewer, "state", None)
         web = getattr(reviewer, "web", None)
         if web is None or not hasattr(web, "eval"):
             return False
-        web.eval(f"_showAnswer({json.dumps(answer)});")
+        munge = getattr(reviewer, "_mungeQA", None)
+        if side == "answer":
+            answer = card.answer()
+            if callable(munge):
+                answer = munge(answer)
+            if gui_hooks is not None:
+                answer = gui_hooks.card_will_show(str(answer), card, "reviewAnswer")
+            web.eval(f"_showAnswer({json.dumps(answer)});")
+            return True
+        if side == "question":
+            question = card.question()
+            if callable(munge):
+                question = munge(question)
+            if gui_hooks is not None:
+                question = gui_hooks.card_will_show(str(question), card, "reviewQuestion")
+            answer = card.answer()
+            col = getattr(mw, "col", None) if mw is not None else None
+            escape = getattr(getattr(col, "media", None), "escape_media_filenames", None)
+            if callable(escape):
+                answer = escape(answer)
+            web.eval(
+                f"_showQuestion({json.dumps(question)}, {json.dumps(answer)}, "
+                "document.body.className);"
+            )
+            return True
         return True
     except Exception:
-        print(f"Mining Fixer: in-place answer refresh failed\n{traceback.format_exc()}")
+        print(f"Mining Fixer: in-place reviewer refresh failed\n{traceback.format_exc()}")
         return False
 
 
@@ -893,22 +962,32 @@ def _on_undo() -> None:
             return
         if notes:
             notify_collection_changed()
-        lines = [f"Restored {decision.row_count()} change(s) across {notes} card(s)."]
+        changes = decision.row_count()
+        lines = [
+            f"Restored {changes} change{'s' if changes != 1 else ''} "
+            f"on {notes} card{'s' if notes != 1 else ''}."
+        ]
         if decision.skipped:
+            skipped_count = len(decision.skipped)
+            was = "was" if skipped_count == 1 else "were"
             lines.append(
-                f"{len(decision.skipped)} card(s) were edited since the run and left alone:"
+                f"{skipped_count} card{'s' if skipped_count != 1 else ''} {was} "
+                "edited since the run and left alone:"
             )
             lines.extend(
-                f"• note {skipped.note_id} — {skipped.reason}" for skipped in decision.skipped[:5]
+                f"• card {skipped.note_id} — {skipped.reason}" for skipped in decision.skipped[:5]
             )
             if len(decision.skipped) > 5:
-                lines.append(f"… and {len(decision.skipped) - 5} more.")
+                lines.append(f"... and {len(decision.skipped) - 5} more.")
         # Archive the log so the same run cannot be undone twice by accident.
         path.rename(path.with_name(f"undone-{path.name.removeprefix('run-')}"))
         if decision.skipped:
             showInfo("\n".join(lines))
         else:
-            _tooltip(f"Mining Fixer: restored {decision.row_count()} change(s) to {notes} card(s).")
+            _tooltip(
+                f"Mining Fixer: restored {changes} change{'s' if changes != 1 else ''} "
+                f"on {notes} card{'s' if notes != 1 else ''}."
+            )
     except Exception:
         print(f"Mining Fixer: undo failed\n{traceback.format_exc()}")
         showWarning("Mining Fixer: undo failed — see the debug console.")

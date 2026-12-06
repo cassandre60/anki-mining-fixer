@@ -20,11 +20,14 @@ from mining_fixer.plan import (
 )
 from mining_fixer.report import (
     GLANCE_LIMIT,
+    apply_result_lines,
+    apply_result_tooltip,
     badge_explanation,
     change_lines,
     change_summary,
     guard_reason,
     op_breakdown,
+    plain_problem,
     render_batch_summary,
     safety_label,
 )
@@ -99,13 +102,13 @@ def test_the_preview_reads_like_a_sentence_not_a_dump():
 def test_left_alone_is_listed_with_its_reason_and_no_question():
     selection = BatchSelection(
         rows=(),
-        left_alone=(LeftAlone(5, "sentence left alone — fragment not recoverable"),),
+        left_alone=(LeftAlone(5, "sentence left alone — the card's original text would be lost"),),
         untouched=1,
     )
     text = render_batch_summary(
         Plan(writes=()), {5: note(5, "尾ける", "つける")}, selection, {"scope": 2}
     )
-    assert "| 尾ける | 5 | sentence left alone — fragment not recoverable |" in text
+    assert "| 尾ける | 5 | sentence left alone — the card's original text would be lost |" in text
     assert "Nothing here needs a decision" in text
 
 
@@ -270,7 +273,7 @@ def test_the_change_glimpse_names_the_note_without_an_expression():
 
 def test_badge_explanation_returns_text_for_known_static_badges():
     assert badge_explanation("divergent-parents") == (
-        "Scene siblings disagree on audio/sentence — requires manual review"
+        "Other cards from this scene disagree about the audio or sentence — check by hand"
     )
     assert badge_explanation("bold-added-to-cloze-word") == (
         "Bold wrapped around the mined cloze body"
@@ -393,22 +396,25 @@ def test_guard_reason_checked_by_default():
 
 def test_guard_reason_for_guard_badges():
     cases = [
-        ("divergent-parents", "Scene siblings disagree on audio/sentence — requires manual review"),
-        ("far-from-source", "Scene parent is far away in time — may be a different scene"),
+        (
+            "divergent-parents",
+            "Other cards from this scene disagree about the audio or sentence — check by hand",
+        ),
+        ("far-from-source", "The source card is far away in time — it may be a different scene"),
         (
             "fragment-not-recoverable",
-            "The card's original fragment cannot be recovered from the expansion",
+            "Applying this would lose the card's current text",
         ),
         (
             "cloze-anchor-not-unique",
-            "The tested word appears more than once in the expanded sentence",
+            "The tested word appears more than once in the completed sentence",
         ),
-        ("stale-fragment-furigana-risk", "Expansion would leave an outdated ruby annotation"),
+        ("stale-fragment-furigana-risk", "The furigana would no longer match the sentence"),
         (
             "paired-with-expansion",
-            "This fill is linked to a guarded expansion — both deferred together",
+            "This change depends on a sentence change that needs a check — both wait together",
         ),
-        ("expansion-guard", "Expansion is guarded — review before applying"),
+        ("expansion-guard", "This sentence change needs a check before applying"),
     ]
     for badge, expected_text in cases:
         w = PlannedWrite(
@@ -489,7 +495,7 @@ def test_guard_reason_prefers_specific_guard_over_expansion_guard():
         badges=("expansion-guard", "fragment-not-recoverable"),
     )
     assert guard_reason(w) == (
-        "Unchecked by default: The card's original fragment cannot be recovered from the expansion"
+        "Unchecked by default: Applying this would lose the card's current text"
     )
 
 
@@ -502,7 +508,7 @@ def test_guard_reason_fallback():
         new_value="val",
         default_checked=False,
     )
-    assert guard_reason(w) == "Unchecked by default: guarded change — review before applying"
+    assert guard_reason(w) == "Unchecked by default: needs a check before applying"
 
 
 # --- the shared UI vocabulary (preview table + batch dialog) --------------
@@ -633,7 +639,7 @@ def test_safety_label_is_one_glance():
         default_checked=False,
         badges=("cloze-anchor-not-unique",),
     )
-    assert safety_label(guarded) == "review: word appears more than once"
+    assert safety_label(guarded) == "review: the word appears more than once"
 
     off = PlannedWrite(
         note_id=1,
@@ -651,3 +657,54 @@ def test_op_breakdown_counts_in_human_words():
         "1 sentence completed · 1 fill · 1 tag update"
     )
     assert op_breakdown(BatchSelection()) == ""
+
+
+def test_plain_problem_speaks_to_the_learner():
+    # The exact string the author was shown for card 1729121583244.
+    assert plain_problem("note 1729121583244: media file(s) missing ['The_Ancient_Magus']") == (
+        "A media file this card uses is missing from your collection: "
+        "'The_Ancient_Magus' (card 1729121583244)."
+    )
+    assert (
+        plain_problem("note 1 Sentence (furigana): ruby does not match the sentence")
+        == "The furigana no longer matches the sentence (card 1)."
+    )
+    assert (
+        plain_problem("note 1 Sentence: 2 bold items ['<b>a</b>', '<b>b</b>']")
+        == "The sentence now has 2 bold parts; it should have one (card 1)."
+    )
+    # An unrecognised problem is never swallowed.
+    assert plain_problem("something new") == "something new"
+
+
+def test_apply_result_answers_whether_the_card_was_fixed_first():
+    lines = apply_result_lines(
+        modified=1,
+        writes=3,
+        problems=["note 1 Sentence (furigana): ruby does not match the sentence"],
+    )
+    assert lines[0] == "Fixed 1 card · 3 changes."
+    assert lines[1] == "But 1 thing still needs a look:"
+    assert lines[2].startswith("• The furigana no longer matches the sentence")
+    assert lines[-1] == "Undo: Tools → “Mining Fixer: undo last run”."
+
+
+def test_apply_result_says_nothing_changed_without_an_undo_hint():
+    lines = apply_result_lines(
+        modified=0,
+        writes=0,
+        problems=["backup failed, nothing was written: disk"],
+    )
+    assert lines[0] == "Nothing was changed."
+    assert "safety backup failed" in lines[1]
+    assert not any(line.startswith("Undo:") for line in lines)
+
+
+def test_apply_result_reports_skipped_cards_in_plain_words():
+    lines = apply_result_lines(modified=2, writes=4, skipped=1)
+    assert lines[0] == "Fixed 2 cards · 4 changes."
+    assert "1 card was edited since the preview, so it was left alone." in lines
+
+
+def test_apply_result_tooltip_is_the_quiet_success():
+    assert apply_result_tooltip(1, 3) == ("Mining Fixer: fixed 1 card · 3 changes · undo in Tools.")

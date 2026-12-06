@@ -74,6 +74,12 @@ def test_media_ref_extraction():
     assert not has_media_ref("plain")
 
 
+def test_image_file_name_with_an_apostrophe_is_read_whole():
+    # The author's card 1729121583244: a Yomitan picture named after the show.
+    v = '<img src="The_Ancient_Magus\'_Bride_647203_6waLQOa0.webp">'
+    assert image_files(v) == ["The_Ancient_Magus'_Bride_647203_6waLQOa0.webp"]
+
+
 def test_media_existence_checker_is_pure_and_caches(tmp_path):
     """The probe lives in the pure core and stats each file at most once.
 

@@ -104,7 +104,7 @@ def test_a_note_whose_only_rows_are_guarded_is_left_alone():
     selection = select(plan, allowed_ops(expand_sentence=True))
     assert selection.rows == ()
     assert [(item.note_id, item.reason) for item in selection.left_alone] == [
-        (1, "sentence left alone — fragment not recoverable")
+        (1, "sentence left alone — the card's original text would be lost")
     ]
     assert selection.left_alone[0].rows == (
         "Sentence:expand_sentence",

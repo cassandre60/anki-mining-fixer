@@ -26,15 +26,31 @@ enriched siblings. Two halves:
 
 ## 2. Hard rules
 
-1. **Work through the extension; never edit the collection directly.** The
-   live profile is not a workspace: no SQL writes, raw database edits, or
-   ad-hoc scripts against it. The normal path is the extension itself
-   (preview → Apply, with its undo log). A direct edit requires explicit
-   permission for that specific write; without it, stop and ask. For code
-   work, copy the collection first (the builder does this via `--profile-dir`
-   → `--work-dir`) or point Anki at a scratch base (`ANKI_BASE`). Only the
-   add-on may modify a real collection, after Apply, and it must leave an undo
-   log.
+1. **Work through the extension; NEVER change the collection directly.**
+   The live profile is not a workspace: no SQL writes, no raw database edits,
+   no writes to the live `collection.anki2`, and nothing outside the add-on
+   modifies a real collection. The normal path is the extension itself
+   (preview → Apply, with its undo log); only the add-on may modify a real
+   collection, after Apply, and it must leave an undo log. A direct edit
+   requires explicit permission for that specific write; without it, stop and
+   ask.
+   **Read-only and copy access for testing IS allowed (owner decision):**
+   - **Read-only inspection of the live collection via script**, without
+     opening the Anki app: open `collection.anki2` read-only
+     (`sqlite3 … mode=ro&immutable=1`, never `mode=rwc`); issue a scoped
+     read-only query; never `INSERT`/`UPDATE`/`DELETE`/`PRAGMA`; never write;
+     `anki`-core `Collection` (not `aqt`, rule 2) may read, never write.
+   - **Copy a few cards / a small snapshot to test code**: copy the
+     collection or extract a minimal fixture into a scratch `--work-dir` /
+     `ANKI_BASE`; work on the COPY (it may be mutated; the live profile
+     never is); prefer the shipped headless tools (`scripts/unfixed_report.py`,
+     `scripts/scene_audit.py`, `scripts/acceptance_battery.py`,
+     `scripts/build_audit_package.py`, `--profile-dir` → `--work-dir`);
+     delete scratch. For code work the builder's `--profile-dir` →
+     `--work-dir` copy or a scratch `ANKI_BASE` already covers this.
+   - Neither relaxes **no full-collection copy** / **no whole-deck scan**
+     (rule 3), **never start Anki, Qt or a web engine** (rule 2), nor the
+     never-change-directly line above.
 2. **Never start Anki, Qt or a web engine on the author's machine.** Booting
    Anki — including `QT_QPA_PLATFORM=offscreen` or importing `aqt`/Qt in a
    long-running probe — has crashed the author's session (2026-11-14, after
@@ -115,7 +131,7 @@ enriched siblings. Two halves:
 
 ```bash
 ruff check . && ruff format --check . && pyright   # must be clean
-python3 -m pytest                                  # 438 tests with Anki installed
+python3 -m pytest                                  # 480 tests with Anki installed
 ```
 
 Then push and watch CI — it is the gate, and it runs without Anki (the

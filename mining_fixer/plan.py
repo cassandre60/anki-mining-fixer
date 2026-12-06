@@ -15,6 +15,7 @@ import difflib
 import re
 import unicodedata
 from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
 
 from .fieldconfig import (
@@ -36,7 +37,6 @@ from .matching import (
     SceneMatch,
     SceneParentIndex,
     WordSource,
-    agreement_groups,
     best_word_source,
     find_scene_parents,
     is_word_media,
@@ -54,12 +54,14 @@ from .normalize import (
     furigana_base_matches,
     furigana_format_matches,
     is_empty_glossary_shell,
+    is_ordered_subsequence,
     kana_fold,
     norm_reading,
     norm_sentence_match,
     override_furigana_reading,
     reading_from_furigana,
     repair_sentence,
+    sentence_layout_key,
     strip_furigana_annotation_space,
     strip_renderable,
     trim_definition_line_breaks,
@@ -74,10 +76,11 @@ __all__ = [
     "PreparedSources",
     "build_plan",
     "expand_scope_with_neighbours",
+    "is_listening_front",
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 11
+PLAN_VERSION = 12
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -187,6 +190,126 @@ def _fragment_recoverable(candidate: NoteRecord, cand_norm: str) -> bool:
         return False
     joined = norm_sentence_match("".join(parts))
     return bool(joined) and joined == cand_norm
+
+
+def _effective_scene_key(
+    record: NoteRecord,
+    repair_rules: tuple[str, ...],
+    strip_inline_enabled: bool,
+    key_cache: dict[int, str],
+) -> str:
+    """Normalized scene matching key after cleaning repairable subtitle noise.
+
+    Uncleaned noise like line-tail arrows (``➡``) must not make an older card
+    look longer than an already-cleaned sibling. Pure.
+    """
+    cached = key_cache.get(record.note_id)
+    if cached is not None:
+        return cached
+    sentence = record.get("Sentence") or ""
+    if strip_inline_enabled and ("(" in sentence or "\uff08" in sentence):
+        sentence, _ = detect_inline_readings(sentence)
+    if repair_rules:
+        sentence, _ = repair_sentence(sentence, repair_rules)
+    key = norm_sentence_match(sentence)
+    key_cache[record.note_id] = key
+    return key
+
+
+def _effective_layout_key(
+    record: NoteRecord,
+    repair_rules: tuple[str, ...],
+    layout_cache: dict[int, str],
+) -> str:
+    """Layout key (breaks & speaker formatting, bold tags stripped) post-repair."""
+    cached = layout_cache.get(record.note_id)
+    if cached is not None:
+        return cached
+    sentence = record.get("Sentence") or ""
+    if repair_rules:
+        sentence, _ = repair_sentence(sentence, repair_rules)
+    key = sentence_layout_key(sentence)
+    layout_cache[record.note_id] = key
+    return key
+
+
+def _shared_audio_matches(
+    candidate: NoteRecord,
+    audio_parents: dict[str, list[NoteRecord]],
+    *,
+    window_ms: int,
+    min_len: int,
+    repair_rules: tuple[str, ...],
+    strip_inline_enabled: bool,
+    preferred_source_ids: AbstractSet[int],
+    neighbour_set: AbstractSet[int],
+    key_cache: dict[int, str],
+    layout_cache: dict[int, str],
+) -> list[SceneMatch]:
+    """Scene matches among siblings sharing a non-word ``Sentence Audio`` file.
+
+    Covers three shapes (QUALITY Q-D16 / Q-A2):
+    1. Contiguous containment (``cand in parent`` — e.g. 飲食 / Issue #10).
+    2. Ordered-subsequence extension (speaker tags or missed lines inserted
+       in the middle of the sentence — e.g. 泳ぐ -> 沼, 泳ぐ -> 増える).
+    3. Identical normalized text with differing line breaks/layout when a
+       selected source card is being ported to an added ``scene-neighbour``
+       (e.g. 泳ぐ -> 疲れる).
+    """
+    own_audio = sound_files(candidate.get("Sentence Audio"))
+    if not own_audio:
+        return []
+    c_key = _effective_scene_key(candidate, repair_rules, strip_inline_enabled, key_cache)
+    if len(c_key) < MIN_FRAGMENT_CHARS:
+        return []
+    c_layout: str | None = None
+    seen: set[int] = set()
+    matches: list[SceneMatch] = []
+    for filename in own_audio:
+        for parent in audio_parents.get(filename, ()):
+            if parent.note_id == candidate.note_id or parent.note_id in seen:
+                continue
+            seen.add(parent.note_id)
+            gap_ms = abs(parent.note_id - candidate.note_id)
+            if gap_ms > window_ms:
+                continue
+            p_key = _effective_scene_key(parent, repair_rules, strip_inline_enabled, key_cache)
+            if len(p_key) < min_len:
+                continue
+            if c_key != p_key:
+                if c_key in p_key or is_ordered_subsequence(c_key, p_key):
+                    matches.append(
+                        SceneMatch(
+                            parent=parent,
+                            tier_gap_ms=gap_ms,
+                            exact_equal=False,
+                            boundary_ok=True,
+                            fillable=0,
+                            fill_payload=(),
+                            layout_differs=False,
+                        )
+                    )
+            elif (
+                parent.note_id in preferred_source_ids
+                and candidate.note_id in neighbour_set
+                and not (parent.mod > 0 and candidate.mod > 0 and parent.mod < candidate.mod)
+            ):
+                if c_layout is None:
+                    c_layout = _effective_layout_key(candidate, repair_rules, layout_cache)
+                p_layout = _effective_layout_key(parent, repair_rules, layout_cache)
+                if c_layout != p_layout:
+                    matches.append(
+                        SceneMatch(
+                            parent=parent,
+                            tier_gap_ms=gap_ms,
+                            exact_equal=True,
+                            boundary_ok=True,
+                            fillable=0,
+                            fill_payload=(),
+                            layout_differs=True,
+                        )
+                    )
+    return matches
 
 
 def _shared_audio_parent(
@@ -390,7 +513,7 @@ def _expression_is_word_like(
     return len(text) <= MAX_EXPRESSION_CHARS
 
 
-def _is_listening(target: NoteRecord) -> bool:
+def is_listening_front(target: NoteRecord) -> bool:
     """The template's audio-only front — both paths (BULK_FIX.md).
 
     Verified against the card template 2026-11-16: the front removes the
@@ -688,7 +811,7 @@ def _bold_repair_for(
         # Bold present: normally left alone — unless it is foreign or
         # duplicated, in which case normalise the markup only (rendered text
         # unchanged) so exactly the tested word carries the bold.
-        if _is_listening(target) or _has_complex_bold_markup(sentence):
+        if is_listening_front(target) or _has_complex_bold_markup(sentence):
             return None, None, None
         expr_raw = strip_renderable(target.get("Expression")).strip()
         word_like_expr = _expression_is_word_like(expr_raw)
@@ -794,7 +917,7 @@ def _bold_repair_for(
             badges=tuple(badges),
         )
         return write, None, None
-    if _is_listening(target):
+    if is_listening_front(target):
         return None, None, None
     noise_rules: tuple[str, ...] = ()
     if rules:
@@ -1228,7 +1351,20 @@ def _furigana_write_for(
     # place rather than leaving the mismatch (author report on 此の度).
     # Guard (owner report 2026-11-21): never overwrite user-authored ruby context
     # (speaker tags like （炭治郎）, hints, or asides) on existing unedited sentences.
-    if bool(current.strip()) and pending is None:
+    # A queued *own* small change to Sentence does not count as "edited" for
+    # this guard: markup-only bold (``bold_cloze_word``) leaves the rendered
+    # text unchanged, and subtitle-noise removal (``repair_sentence``) only
+    # shrinks it; user context kept in ``Sentence (furigana)`` must survive
+    # either way (owner report: trimmed Sentence + kept hints on the back).
+    # A scene *expansion* (``expand_sentence``) genuinely rewrites Sentence,
+    # so it keeps the old behaviour; and an inline-reading override
+    # (Q-C10, ``allow_override``) must rebuild the ruby. ``sentence`` here is
+    # already the post-write value when a checked Sentence write is queued.
+    if (
+        bool(current.strip())
+        and not allow_override
+        and (pending is None or pending.op != OP_EXPAND_SENTENCE)
+    ):
         base = furigana_base(current)
         ruby_speaker = bool(re.search(r"[（(][^()（）\n]{1,16}[)）]", base))
         sent_speaker = bool(re.search(r"[（(][^()（）\n]{1,16}[)）]", sentence))
@@ -1349,12 +1485,36 @@ def _expression_repair_for(
     Returns ``(write, reason, detail)``; a missing or empty furigana is the
     silent no-op, not an anomaly.
     """
-    expression = strip_renderable(target.get("Expression")).strip()
+    raw_expression = target.get("Expression") or ""
+    expression = strip_renderable(raw_expression).strip()
     furigana = target.get("furigana")
     base = furigana_base(furigana)
     if not expression or not base:
         return None, None, None
     if base == expression:
+        # The furigana already describes the mined spelling. If the raw field
+        # nevertheless carries HTML/markup noise (e.g. `<b><span …>思う</span></b>`),
+        # a markup-only rewrite back to the rendered plain form is owed; it
+        # cannot smuggle a kanji completion or lemma change past the guards
+        # below. `strip_renderable(new) == strip_renderable(old)`.
+        if (
+            raw_expression != expression
+            and _expression_is_word_like(expression)
+            and strip_renderable(raw_expression) == strip_renderable(expression)
+        ):
+            return (
+                PlannedWrite(
+                    note_id=target.note_id,
+                    field="Expression",
+                    op=OP_REPAIR_EXPRESSION,
+                    old_value=raw_expression,
+                    new_value=expression,
+                    default_checked=True,
+                    badges=("expression-repaired-from-furigana", "expression-markup-removed"),
+                ),
+                None,
+                None,
+            )
         return None, None, None  # the furigana already describes the mined spelling
     derived = reading_from_furigana(furigana)
     reading = norm_reading(target.get("reading"))
@@ -1778,6 +1938,66 @@ def _placeable_bold_candidates(target: NoteRecord) -> list[str]:
     return sorted(out, key=len, reverse=True)
 
 
+def _existing_bold_anchor(
+    candidate: NoteRecord,
+    parent_sentence: str,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+) -> str:
+    """Return ``candidate``'s single existing ``<b>`` span when it validly
+    matches the card's own word and occurs uniquely in ``parent_sentence``.
+
+    Keeps already-bolded conjugations like ``<b>増えて</b>`` intact when
+    porting formatting/speakers from a sibling, rather than truncating ``て``
+    to ``<b>増え</b>て``. Foreign bold spans are rejected. Pure.
+    """
+    sentence = candidate.get("Sentence") or ""
+    if _has_complex_bold_markup(sentence):
+        return ""
+    spans = _BOLD_RE.findall(sentence)
+    if len(spans) != 1:
+        return ""
+    span = strip_renderable(spans[0]).strip()
+    if not span or not _unique_anchor(parent_sentence, span):
+        return ""
+    known = {_fold(c) for c in _placeable_bold_candidates(candidate)}
+    if _fold(span) in known:
+        return span
+    if morph_tokenizer is not None:
+        expr = strip_renderable(candidate.get("Expression")).strip()
+        reading = candidate.get("reading") or ""
+        furigana = candidate.get("furigana") or ""
+        if expr:
+            try:
+                tokens = morph_tokenizer(span)
+            except Exception:
+                tokens = ()
+            if tokens and tokens[0].pos in ("動詞", "形容詞", "名詞", "副詞", "連体詞"):
+                tok = tokens[0]
+                rest_ok = all(
+                    t.pos == "助動詞"
+                    or (t.pos == "助詞" and t.surface in ("て", "で"))
+                    or (
+                        t.pos == "動詞"
+                        and t.lemma in ("れる", "られる", "せる", "させる", "得る", "でる", "てる")
+                    )
+                    or (t.pos == "名詞" and t.surface in ("さ", "み", "げ"))
+                    for t in tokens[1:]
+                )
+                if rest_ok:
+                    target_reading = kana_fold(norm_reading(reading))
+                    if len(target_reading) < 2 and furigana:
+                        target_reading = kana_fold(reading_from_furigana(furigana) or "")
+                    tok_lemma_norm = kana_fold(norm_reading(tok.lemma))
+                    expr_norm = kana_fold(norm_reading(expr))
+                    if (
+                        tok.lemma == expr
+                        or tok_lemma_norm == expr_norm
+                        or (len(target_reading) >= 2 and tok_lemma_norm == target_reading)
+                    ):
+                        return span
+    return ""
+
+
 def _expansion_anchor(
     candidate: NoteRecord,
     parent_sentence: str,
@@ -1788,11 +2008,11 @@ def _expansion_anchor(
     The scene matcher already proved the card's whole sentence is contained in
     the parent's; the anchor exists so the completion can retarget the card's
     own word into the parent's bold and ship the row checked. Preference
-    order: the card's ``cloze-body``, its ``Expression``, then any placeable
-    bold candidate (:func:`_placeable_bold_candidates` — the deck's
-    word-mined cards store no ``cloze-*`` and bold the word inside
-    ``Sentence`` instead). A word occurring more than once in the parent
-    sentence is not an anchor. Pure.
+    order: the card's ``cloze-body``, a valid single bold span already in
+    ``Sentence``, its ``Expression``, then any placeable bold candidate
+    (:func:`_placeable_bold_candidates` — the deck's word-mined cards store
+    no ``cloze-*`` and bold the word inside ``Sentence`` instead). A word
+    occurring more than once in the parent sentence is not an anchor. Pure.
 
     When no exact surface occurs (an inflected or nominalized form — 愚かしい
     vs the parent's 愚かしさ), a morphological fallback reuses the bold tier's
@@ -1800,8 +2020,13 @@ def _expansion_anchor(
     it (issue #17). The suffix consumption mirrors Tier 5 so the full
     nominalized span anchors, not its bare stem.
     """
+    body = candidate.get("cloze-body")
+    if body and _unique_anchor(parent_sentence, body):
+        return body
+    existing = _existing_bold_anchor(candidate, parent_sentence, morph_tokenizer)
+    if existing:
+        return existing
     for name in (
-        candidate.get("cloze-body"),
         candidate.get("Expression"),
         *_placeable_bold_candidates(candidate),
     ):
@@ -1972,16 +2197,25 @@ def _fragment_anchored_sentence(
 
 
 def _best_agreement_group(
-    ranked: list[SceneMatch], groups: dict[tuple, list[SceneMatch]]
+    ranked: list[SceneMatch],
+    groups: dict[tuple, list[SceneMatch]],
+    preferred_source_ids: AbstractSet[int] = frozenset(),
 ) -> tuple[tuple, list[SceneMatch]]:
-    """The largest agreement group; ties break on the first-ranked member.
+    """The best agreement group; preferred sources win, then size, then rank.
 
     ``list.index`` inside the comparison key made this O(groups x ranked):
     every group rescanned the whole ranking. ``ranked`` is a plain list of
     unique objects, so one identity map gives the same ordering in O(ranked).
     """
     position = {id(match): index for index, match in enumerate(ranked)}
-    return max(groups.items(), key=lambda kv: (len(kv[1]), -position[id(kv[1][0])]))
+    return max(
+        groups.items(),
+        key=lambda kv: (
+            1 if any(m.parent.note_id in preferred_source_ids for m in kv[1]) else 0,
+            len(kv[1]),
+            -position[id(kv[1][0])],
+        ),
+    )
 
 
 def _scene_writes_for(
@@ -1991,6 +2225,9 @@ def _scene_writes_for(
     ruby_regeneration_available: bool = False,
     cache: dict[int, str] | None = None,
     morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+    preferred_source_ids: AbstractSet[int] = frozenset(),
+    neighbour_set: AbstractSet[int] = frozenset(),
+    layout_cache: dict[int, str] | None = None,
 ) -> tuple[list[PlannedWrite], str | None]:
     """Emit scene-op writes for one candidate, or a reason string.
 
@@ -2017,12 +2254,28 @@ def _scene_writes_for(
         replace_fields=replace_fields,
         never_copy=never_copy,
         cache=cache,
+        preferred_source_ids=preferred_source_ids,
     )
     if not ranked:
         return [], "no-parent-that-fills"
-    groups = agreement_groups(ranked)
-    # Largest agreement group wins; ties break on the first-ranked member.
-    best_payload, best_members = _best_agreement_group(ranked, groups)
+    lcache = layout_cache if layout_cache is not None else {}
+    sentence_will_change = "Sentence" in replace_fields and "Sentence" not in never_copy
+    groups: dict[tuple, list[SceneMatch]] = {}
+    for m in ranked:
+        layout_sig = (
+            _effective_layout_key(m.parent, repair_rules, lcache) if sentence_will_change else ""
+        )
+        groups.setdefault((m.fill_payload, layout_sig), []).append(m)
+    # Preferred selected source wins; otherwise largest agreement group, then rank.
+    best_payload, best_members = _best_agreement_group(ranked, groups, preferred_source_ids)
+    # Keep fill_payload as the pure tuple of fillable fields (strip layout_sig).
+    fill_payload = best_payload[0]
+    if preferred_source_ids:
+        preferred = [m for m in best_members if m.parent.note_id in preferred_source_ids]
+        if preferred:
+            best_members = preferred + [
+                m for m in best_members if m.parent.note_id not in preferred_source_ids
+            ]
     parent = best_members[0].parent
     agree = len(best_members)
     gap_ms = best_members[0].tier_gap_ms
@@ -2039,20 +2292,40 @@ def _scene_writes_for(
     # unfinished while the parent (自負) was plain to see. A divergent parent
     # therefore only demotes a *unique* source.
     corroborated = agree >= 2
+    if (
+        not corroborated
+        and len(groups) > 1
+        and parent.note_id in preferred_source_ids
+        and candidate.note_id in neighbour_set
+        and not any(
+            m.parent.note_id in preferred_source_ids
+            for payload_key, members in groups.items()
+            if payload_key != best_payload
+            for m in members
+        )
+    ):
+        corroborated = True
     if not corroborated and len(groups) > 1:
         # Same scene, different clip: the author's 自閉症 card has parents
         # 自負 and 類い希 whose sentences are the *same subtitle block*, one a
         # prefix of the other — a divergence of clipping, not of source. When
         # every competing group is nested with the chosen one, the tighter
         # (highest-ranked) pick is trusted; genuinely different scenes still
-        # demote to unchecked.
+        # demote to unchecked. Two siblings with identical text but differing
+        # line breaks are a layout disagreement, not nested clips.
         best_text = _cached_norm_sentence_match(parent, cache)
+        best_layout = _effective_layout_key(parent, repair_rules, lcache)
         nested = True
-        for _payload, members in groups.items():
-            if members is best_members:
+        for payload_key, members in groups.items():
+            if payload_key == best_payload:
                 continue
             other_text = _cached_norm_sentence_match(members[0].parent, cache)
-            if not (best_text in other_text or other_text in best_text):
+            other_layout = _effective_layout_key(members[0].parent, repair_rules, lcache)
+            if best_text == other_text:
+                if best_layout != other_layout:
+                    nested = False
+                    break
+            elif not (best_text in other_text or other_text in best_text):
                 nested = False
                 break
         if nested:
@@ -2081,7 +2354,7 @@ def _scene_writes_for(
         context_badges.append("scene-block-parent")
 
     # Fill ops: only truly empty fields, only values the parent actually has.
-    for fname, value in best_payload:
+    for fname, value in fill_payload:
         if fname == "Source":
             is_empty_src = is_empty(candidate.get("Source"))
             op = OP_FILL if is_empty_src else OP_REPLACE_SOURCE
@@ -2171,7 +2444,8 @@ def _scene_writes_for(
     # here). Cards that store no ``cloze-*`` (word-mined style: the tested
     # word is bolded inside ``Sentence``) anchor on their own ``Expression``
     # when that word is unique in the parent.
-    if cand_norm and cand_norm != norm_sentence_match(parent_sentence):
+    layout_differs = best_members[0].layout_differs
+    if (cand_norm and cand_norm != norm_sentence_match(parent_sentence)) or layout_differs:
         anchor = _expansion_anchor(candidate, parent_sentence, morph_tokenizer)
         unique_anchor = bool(anchor)
         fragment_bold = (
@@ -2187,6 +2461,11 @@ def _scene_writes_for(
                 else "fragment-kept-in-scene"
             )
             badges = ["expands-sentence", kept_badge, *context_badges]
+            if layout_differs:
+                badges.append("ports-scene-formatting")
+                if parent.mod > 0 and candidate.mod > 0 and parent.mod < candidate.mod:
+                    checked = False
+                    badges.append("neighbour-modified-more-recently")
             if unique_anchor:
                 child_body = anchor
                 new_sentence, bold_badge = _retarget_bold(
@@ -2226,32 +2505,35 @@ def _scene_writes_for(
                     badges += tuple(f"expanded-{rule}" for rule in applied_rules)
             child_furigana = candidate.get("Sentence (furigana)")
             if not is_empty(child_furigana):
-                if not is_empty(parent_furigana):
+                if not is_empty(parent_furigana) and furigana_format_matches(
+                    parent_furigana, new_sentence
+                ):
                     badges += ("replaces-fragment-furigana",)
                 elif ruby_regeneration_available:
-                    # The parent carries no ruby, but the furigana tier will
-                    # rebuild one from the completed sentence in this plan: the
-                    # fragment ruby is replaced, so the completion is safe.
+                    # The parent carries no matching ruby, but the furigana tier
+                    # will rebuild one from the completed sentence in this plan:
+                    # the fragment ruby is replaced, so the completion is safe.
                     badges += ("ruby-will-be-regenerated",)
                 else:
                     # Would leave fragment ruby under the full scene text and
                     # nothing in this plan can rebuild it.
                     checked = False
                     badges += ("stale-fragment-furigana-risk",)
-            writes.append(
-                PlannedWrite(
-                    note_id=candidate.note_id,
-                    field="Sentence",
-                    op=OP_EXPAND_SENTENCE,
-                    old_value=candidate.get("Sentence"),
-                    new_value=new_sentence,
-                    source_note_id=parent.note_id,
-                    default_checked=checked,
-                    badges=tuple(badges),
-                    window_ms=gap_ms,
-                    group_id=group_id,
+            if new_sentence != (candidate.get("Sentence") or ""):
+                writes.append(
+                    PlannedWrite(
+                        note_id=candidate.note_id,
+                        field="Sentence",
+                        op=OP_EXPAND_SENTENCE,
+                        old_value=candidate.get("Sentence"),
+                        new_value=new_sentence,
+                        source_note_id=parent.note_id,
+                        default_checked=checked,
+                        badges=tuple(badges),
+                        window_ms=gap_ms,
+                        group_id=group_id,
+                    )
                 )
-            )
             # The copied ruby gets the same cleanup as the copied sentence: a
             # parent's dump carries arrows in both fields, and leaving them
             # means the next run has work to do (owner rule: one run fixes a
@@ -2263,16 +2545,19 @@ def _scene_writes_for(
                 )
             # The ruby must describe the sentence this card ends up with — the
             # parent's ruby belongs to the parent's line and is only usable
-            # when its base text matches (author's どなた: a parent's ruby was
-            # copied under a different sentence).
+            # when its base text AND line-break layout match (author's どなた:
+            # a parent's ruby was copied under a different sentence).
             effective_sentence = next(
                 (w.new_value for w in writes if w.field == "Sentence"),
                 candidate.get("Sentence") or "",
             )
-            if parent_ruby.strip() and not furigana_base_matches(parent_ruby, effective_sentence):
+            if parent_ruby.strip() and (
+                not furigana_base_matches(parent_ruby, effective_sentence)
+                or not furigana_format_matches(parent_ruby, effective_sentence)
+            ):
                 parent_ruby = ""
             already_queued = any(w.field == "Sentence (furigana)" for w in writes)
-            if not already_queued and not is_empty(parent_ruby):
+            if not already_queued and not is_empty(parent_ruby) and child_furigana != parent_ruby:
                 if is_empty(child_furigana):
                     writes.append(
                         PlannedWrite(
@@ -2916,6 +3201,13 @@ def build_plan(
     expression_tier = bool(cfg.get("batch_repair_expression", True))
     bold_inflected = bool(cfg.get("batch_bold_inflected", True))
     neighbour_set = frozenset(neighbour_note_ids) if neighbour_note_ids else frozenset()
+    preferred_source_ids = (
+        frozenset(r.note_id for r in scope if r.note_id not in neighbour_set)
+        if scope_note_ids is not None and neighbour_set
+        else frozenset()
+    )
+    key_cache: dict[int, str] = {}
+    layout_cache: dict[int, str] = {}
     # Fields whose queued values come from the old spelling's word group;
     # the Expression rewrite must not land in the same run as them.
     word_fields = frozenset({*cfg.get("word_fill_fields", ()), "Expression"})
@@ -2972,11 +3264,28 @@ def build_plan(
         else:
             inline_cleaned, inline_anns = target.get("Sentence") or "", []
         scene_writes, reason = [], None
-        # A shared-audio sibling whose full block still contains this card's
-        # fragment is the "audio filled, sentence skipped" shape: the card
-        # owns scene audio but not its scene text, so it still owes an
-        # expansion (QUALITY Q-A2).
-        skipped_expansion = _shared_audio_parent(target, audio_parents) is not None
+        # A shared-audio sibling whose full block still contains/extends this
+        # card's sentence (or is the selected source with an updated layout)
+        # still owes an expansion (QUALITY Q-A2 / Q-D16).
+        shared_matches = (
+            _shared_audio_matches(
+                target,
+                audio_parents,
+                window_ms=window_ms,
+                min_len=min_len,
+                repair_rules=repair_rules,
+                strip_inline_enabled=strip_inline_enabled,
+                preferred_source_ids=preferred_source_ids,
+                neighbour_set=neighbour_set,
+                key_cache=key_cache,
+                layout_cache=layout_cache,
+            )
+            if scene_dimension
+            else []
+        )
+        skipped_expansion = bool(shared_matches) or (
+            _shared_audio_parent(target, audio_parents) is not None
+        )
         has_scene_gap = scene_dimension and (
             any(is_empty(target.get(f)) for f in scene_fill_fields)
             or (
@@ -2999,6 +3308,13 @@ def build_plan(
                 cache,
                 index=parent_index,
             )
+            if shared_matches:
+                by_parent = {m.parent.note_id: m for m in matches}
+                for sm in shared_matches:
+                    existing_m = by_parent.get(sm.parent.note_id)
+                    if existing_m is None or sm.layout_differs:
+                        by_parent[sm.parent.note_id] = sm
+                matches = list(by_parent.values())
             scene_writes, reason = _scene_writes_for(
                 target,
                 matches,
@@ -3006,6 +3322,9 @@ def build_plan(
                 ruby_regeneration_available=furigana_tier and furigana_generator is not None,
                 cache=cache,
                 morph_tokenizer=morph_tokenizer,
+                preferred_source_ids=preferred_source_ids,
+                neighbour_set=neighbour_set,
+                layout_cache=layout_cache,
             )
             if not scene_writes and reason == "no-parent-that-fills":
                 recovered, _recovered_reason = _word_recovered_scene_writes(

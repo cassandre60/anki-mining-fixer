@@ -1,26 +1,46 @@
 """Pure state and HTML for the Reviewer card control.
 
 The add-on injects a small control into the rendered back of a configured
-mining card (``gui_hooks.card_will_show`` with ``kind == "reviewAnswer"``).
-This module owns only the pure part: what the control says for one card and
-the HTML/JS used to render or update it. No ``anki``/``aqt``/PyQt imports
-(QUALITY Q-S1), so the status rules are testable without a running Anki.
+mining card (``card_will_show`` with ``kind == "reviewAnswer"``). When the
+card's *own* front is critically broken — the bold on the mined word is
+missing, wrong or duplicated, the sentence is a fragment, or the front shows
+a headword that needs repair — the same control is also rendered on the
+question side (``kind == "reviewQuestion"``), so the learner can fix the card
+before revealing the answer. This module owns only the pure part: what the
+control says for one card and the HTML/JS used to render or update it. No
+``anki``/``aqt``/PyQt imports (QUALITY Q-S1), so the status rules are testable
+without a running Anki.
 
 The status is the *real* plan, not a guess: the entry point feeds in the same
 ``Plan`` and ``batch.select`` result the dialogs use, plus the notes the scope
 propagation added. Green means the planner has no row left to write for the
-card (or its same-line neighbours).
+card (or its same-line neighbours). ``Status.front`` says whether the card's
+own selected rows repair the question side; a neighbour-only or back-only row
+never sets it.
 """
 
 from __future__ import annotations
 
 import html
 import json
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
 
 from .batch import BatchSelection, reason_text
-from .plan import Plan
+from .fieldconfig import is_empty
+from .matching import NoteRecord
+from .normalize import strip_renderable
+from .plan import (
+    OP_BOLD_CLOZE_WORD,
+    OP_EXPAND_SENTENCE,
+    OP_FILL,
+    OP_REPAIR_EXPRESSION,
+    Plan,
+    PlannedWrite,
+    is_listening_front,
+)
 
 #: Unique bridge-message prefixes. The reviewer's own link handler must never
 #: see these; the entry point swallows them after acting.
@@ -61,6 +81,10 @@ class Status:
     detail: str = ""
     writes: int = 0
     neighbour_notes: int = 0
+    #: The card's own selected rows repair the question side. This is the only
+    #: key that lets a control appear before the answer is revealed; a
+    #: neighbour-only or back-only defect never sets it.
+    front: bool = False
 
     @property
     def clickable(self) -> bool:
@@ -93,6 +117,20 @@ def error(note_id: int, detail: str) -> Status:
     return Status(State.ERROR, note_id, "Could not check", detail)
 
 
+def failed(note_id: int, detail: str) -> Status:
+    """The fix could not be written at all."""
+    return Status(State.ERROR, note_id, "Could not fix", detail)
+
+
+def fixed_with_warning(note_id: int, detail: str, *, front: bool = False) -> Status:
+    """The fix was written, but something on the card still needs a look.
+
+    Green like a normal fix — the change did land — while the tooltip carries
+    the caveat, so the learner is never told "could not check" after a write.
+    """
+    return Status(State.FIXED, note_id, "Fixed ✓", detail, front=front)
+
+
 def clean(note_id: int, detail: str = "already complete") -> Status:
     return Status(State.CLEAN, note_id, "Nothing to fix ✓", detail)
 
@@ -102,9 +140,9 @@ def _count(n: int, noun: str) -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
-def applied(note_id: int, notes: int, writes: int) -> Status:
+def applied(note_id: int, notes: int, writes: int, *, front: bool = False) -> Status:
     detail = f"{_count(notes, 'card')} · {_count(writes, 'change')} · {_UNDO_HINT}"
-    return Status(State.FIXED, note_id, "Fixed ✓", detail, writes=writes)
+    return Status(State.FIXED, note_id, "Fixed ✓", detail, writes=writes, front=front)
 
 
 def should_show(status: Status) -> bool:
@@ -112,17 +150,85 @@ def should_show(status: Status) -> bool:
     return status.state in _VISIBLE
 
 
+def should_show_on_question(status: Status) -> bool:
+    """True only when the control belongs on the question side.
+
+    The question side is reserved for a card whose own front is critically
+    broken. A back-only repair (the common case) waits for the answer, and a
+    neighbour's repair is never a reason to interrupt the front.
+    """
+    return status.front and should_show(status)
+
+
+#: The front template's bold selector is `document.querySelector('b, strong')`.
+_FRONT_BOLD_RE = re.compile(r"<(?:b(?:\s|>)|strong\b)", re.IGNORECASE)
+
+
+def _complete_cloze_trio(target: NoteRecord) -> bool:
+    """The front template can rebuild a bold target from these three fields."""
+    return all(
+        strip_renderable(target.get(field)).strip()
+        for field in ("cloze-prefix", "cloze-body", "cloze-suffix")
+    )
+
+
+def _bold_repair_touches_the_front(target: NoteRecord) -> bool:
+    """True when the bold repair changes what the question side renders.
+
+    A stored bold renders even when it marks the wrong word, so relocating it
+    is a visible front change. With no stored bold, the template's cloze
+    fallback supplies a target only when the trio is complete; otherwise the
+    repair adds a bold that was not there, also visible.
+    """
+    if _FRONT_BOLD_RE.search(target.get("Sentence")):
+        return True
+    return not _complete_cloze_trio(target)
+
+
+def front_is_broken(target: NoteRecord | None, rows: Iterable[PlannedWrite]) -> bool:
+    """True when these selected rows repair what this card's front renders.
+
+    The question-side control exists for a front that cannot be reviewed as
+    mined: the bold on the mined word is missing, wrong or duplicated; the
+    sentence is a fragment; or the front shows a headword instead of a
+    sentence. A listening front renders audio only, so none of its sentence
+    repairs are front defects. Back-only writes, neighbour writes and
+    cosmetic cleanups are not front defects either.
+    """
+    if target is None or is_listening_front(target):
+        return False
+    sentence = target.get("Sentence")
+    expression = target.get("Expression")
+    for row in rows:
+        if row.field == "Sentence":
+            if row.op == OP_EXPAND_SENTENCE:
+                return True
+            if row.op == OP_BOLD_CLOZE_WORD and _bold_repair_touches_the_front(target):
+                return True
+            # A blank front (no Sentence, no Expression) becomes readable.
+            if row.op == OP_FILL and is_empty(expression):
+                return True
+        elif row.field == "Expression" and row.op == OP_REPAIR_EXPRESSION and is_empty(sentence):
+            # Expression is the front only when there is no Sentence.
+            return True
+    return False
+
+
 def status_from_plan(
     plan: Plan,
     selection: BatchSelection,
     note_id: int,
     neighbours: tuple[int, ...] | list[int] = (),
+    *,
+    target: NoteRecord | None = None,
 ) -> Status:
     """Map the batch selection to this card's control state.
 
     ``neighbours`` is the same-line scope added by
-    ``plan.expand_scope_with_neighbours``. A click fixes exactly the rows
-    ``selection`` selected — no second policy is invented here.
+    ``plan.expand_scope_with_neighbours``. ``target`` is the card's own
+    ``NoteRecord`` when the caller has it; it decides whether the selected
+    rows repair the question side (``Status.front``). A click fixes exactly
+    the rows ``selection`` selected — no second policy is invented here.
     """
     reason = plan.reasons.get(note_id)
     if reason == "opted-out":
@@ -135,6 +241,7 @@ def status_from_plan(
     writes = len(target_rows) + len(neighbour_rows)
 
     if target_rows or neighbour_rows:
+        front = front_is_broken(target, target_rows)
         noun = "neighbour" if neighbour_notes == 1 else "neighbours"
         if target_rows and neighbour_notes:
             label = f"Fix this card + {neighbour_notes} {noun}"
@@ -159,6 +266,7 @@ def status_from_plan(
             detail,
             writes=writes,
             neighbour_notes=neighbour_notes,
+            front=front,
         )
 
     target_left = next(
@@ -180,7 +288,7 @@ def status_from_plan(
         return Status(State.CLEAN, note_id, "Nothing to fix ✓", detail)
 
     if reason == "no-parent-that-fills":
-        return Status(State.LEFT, note_id, "No source sibling", reason_text(reason))
+        return Status(State.LEFT, note_id, "No card to copy from", reason_text(reason))
 
     if reason is not None:
         return Status(State.LEFT, note_id, "Left alone", reason_text(reason))
@@ -212,9 +320,10 @@ def parse_message(message: str) -> tuple[str, int] | None:
 def render_placeholder(note_id: int) -> str:
     """An invisible hook for the status update while the card is being checked.
 
-    The placeholder is part of the answer HTML, so Anki's own render cannot
-    race with the later JavaScript update; it is replaced by the control (or
-    removed) as soon as the plan arrives. It never draws anything.
+    The placeholder is part of the rendered side (front or back), so Anki's
+    own render cannot race with the later JavaScript update; it is replaced by
+    the control (or removed) as soon as the plan arrives. It never draws
+    anything.
     """
     return (
         f'<div id="{ELEMENT_ID}" data-nid="{note_id}" data-state="checking"'
@@ -249,12 +358,12 @@ def render_control(status: Status) -> str:
 
 
 def render_update_js(note_id: int, status: Status) -> str:
-    """Show, replace, or remove the control on the current answer.
+    """Show, replace, or remove the control on the current side.
 
     Hidden states remove the control (there is nothing to show). Visible ones
     replace it in place, or insert it as the first child of ``#qa`` when the
-    answer was rendered without one. The insert is deferred one tick so Anki's
-    queued answer render has populated ``#qa`` first.
+    side was rendered without one. The insert is deferred one tick so Anki's
+    queued render has populated ``#qa`` first.
     """
     nid = json.dumps(str(note_id))
     if not should_show(status):

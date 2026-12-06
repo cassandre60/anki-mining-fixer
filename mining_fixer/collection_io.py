@@ -135,14 +135,14 @@ def deck_records(col, deck_name: str, note_type_name: str) -> list[NoteRecord] |
     if deck_id is None or note_type_id is None:
         return None
     rows = col.db.execute(
-        "select distinct n.id, n.mid, n.flds, n.tags from cards c "
+        "select distinct n.id, n.mid, n.flds, n.tags, n.mod from cards c "
         "join notes n on n.id=c.nid where c.did=? and n.mid=?",
         deck_id,
         note_type_id,
     )
     field_order = [f["name"] for f in col.models.get(note_type_id)["flds"]]
     out: list[NoteRecord] = []
-    for note_id, notetype_id, fields, tags in rows:
+    for note_id, notetype_id, fields, tags, mod in rows:
         values = fields.split("\x1f")
         out.append(
             NoteRecord(
@@ -150,6 +150,7 @@ def deck_records(col, deck_name: str, note_type_name: str) -> list[NoteRecord] |
                 notetype_id=notetype_id,
                 fields=dict(zip(field_order, values, strict=False)),
                 tags=frozenset(tags.split()),
+                mod=int(mod or 0),
             )
         )
     return out
@@ -178,6 +179,7 @@ def _record_for_note(note) -> NoteRecord:
         notetype_id=note.mid,
         fields=dict(note.items()),
         tags=frozenset(note.tags),
+        mod=int(getattr(note, "mod", 0) or 0),
     )
 
 
@@ -426,7 +428,8 @@ def plan_preview(
         records.sort(key=lambda r: r.note_id, reverse=True)
         last_n = int(cfg.get("preview_last_n") or DEFAULT_PREVIEW_LAST_N)
         scope = [r.note_id for r in records[:last_n]]
-        scope_label = f"newest {len(scope)} note(s) in “{deck_name}”"
+        noun = "note" if len(scope) == 1 else "notes"
+        scope_label = f"newest {len(scope)} {noun} in “{deck_name}”"
     else:
         wanted = list(dict.fromkeys(int(nid) for nid in scope_note_ids))
         for note_id in wanted:
@@ -446,16 +449,15 @@ def plan_preview(
         scope, _unknown = scope_from_selection(wanted, by_id)
         if not scope:
             return Preview(
-                error=(
-                    f"None of the {len(wanted)} selected note(s) use note type “{note_type_name}”."
-                ),
+                error=(f"The selection uses a different note type (“{note_type_name}”)."),
                 excluded=tuple(excluded),
                 missing=tuple(missing),
                 scope_label=f"selection ({len(wanted)} selected)",
             )
-        scope_label = f"selection ({len(scope)} note(s))"
+        noun = "note" if len(scope) == 1 else "notes"
+        scope_label = f"selection ({len(scope)} {noun})"
         if missing:
-            scope_label += f" · {len(missing)} selected note(s) no longer exist"
+            scope_label += f" · {len(missing)} selected notes no longer exist"
 
     checker = media_checker or MediaExistenceChecker(_media_dir_of(col))
     if sources is not None and not all(nid in sources.by_id for nid in scope):

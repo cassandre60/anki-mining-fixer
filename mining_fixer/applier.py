@@ -27,6 +27,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .fieldconfig import image_files, sound_files
 from .plan import OP_ADD_TAGS, Plan, PlannedWrite
 
 __all__ = [
@@ -280,11 +281,17 @@ def verify_writes(decision: ApplyDecision, read_state: StateReader, media_exists
 
     A bulk run needs proof, not faith: the caller applies, then asks the
     collection what it actually holds. Beyond the verbatim check — did the
-    value land? — the written notes are checked for the semantic defects the
-    author found by hand: more than one bold item, a ruby that no longer
-    describes its sentence, and media references whose files do not exist
-    (``media_exists`` is optional; pass a checker to enable that one). Empty
-    list means every write landed and every card is coherent.
+    value land? — the fields this run wrote are checked for the semantic
+    defects the author found by hand: more than one bold item, a ruby that no
+    longer describes its sentence, and media references whose files do not
+    exist (``media_exists`` is optional; pass a checker to enable that one).
+
+    Only fields this Apply wrote are inspected. A pre-existing quirk elsewhere
+    on the note (say, a picture that was already missing from the media folder)
+    is not this run's work and is not reported as a failed check: the user
+    asked "was my card fixed?", and an unrelated defect would only make that
+    answer look like a failure. Empty list means every write landed and every
+    field this run touched is coherent.
     """
     problems: list[str] = []
     by_note: dict[int, list[FieldWrite]] = {}
@@ -293,7 +300,8 @@ def verify_writes(decision: ApplyDecision, read_state: StateReader, media_exists
     tags_by_note = {write.note_id: write for write in decision.tags_writes}
     for note_id in sorted(set(by_note) | set(tags_by_note)):
         state = read_state(note_id)
-        for write in by_note.get(note_id, []):
+        note_writes = by_note.get(note_id, [])
+        for write in note_writes:
             actual = state.fields.get(write.field, "")
             if actual != write.new_value:
                 problems.append(f"note {note_id} field {write.field}: value did not land")
@@ -302,32 +310,43 @@ def verify_writes(decision: ApplyDecision, read_state: StateReader, media_exists
             problems.append(
                 f"note {note_id} tags: {sorted(state.tags)} != {sorted(tags_write.new_tags)}"
             )
-        problems.extend(_semantic_problems(note_id, state.fields, media_exists))
+        written_fields = frozenset(write.field for write in note_writes)
+        problems.extend(_semantic_problems(note_id, state.fields, media_exists, written_fields))
     return problems
 
 
 _BOLD_RE = re.compile(r"<b>(.*?)</b>", re.DOTALL)
-_SOUND_REF_RE = re.compile(r"\[sound:([^\]]+)\]")
-_IMG_REF_RE = re.compile(r"<img[^>]+src=[\"']?([^\"'>]+)", re.IGNORECASE)
 
 
-def _semantic_problems(note_id: int, fields: Mapping[str, str], media_exists) -> list[str]:
-    """Defects that a verbatim write can still leave behind."""
+def _semantic_problems(
+    note_id: int, fields: Mapping[str, str], media_exists, written_fields: frozenset[str]
+) -> list[str]:
+    """Defects a verbatim write can still leave behind, in the fields it wrote.
+
+    ``written_fields`` is what this Apply actually changed on the note. The
+    checks below are scoped to them so a card's pre-existing problems are never
+    reported as this run's failures.
+    """
     from .normalize import furigana_base_matches
 
     problems: list[str] = []
     sentence = fields.get("Sentence") or ""
-    spans = _BOLD_RE.findall(sentence)
-    if len(spans) > 1:
-        problems.append(f"note {note_id} Sentence: {len(spans)} bold items {spans[:2]}")
-    ruby = fields.get("Sentence (furigana)") or ""
-    if ruby.strip() and sentence.strip() and not furigana_base_matches(ruby, sentence):
-        problems.append(f"note {note_id} Sentence (furigana): ruby does not match the sentence")
+    if "Sentence" in written_fields:
+        spans = _BOLD_RE.findall(sentence)
+        if len(spans) > 1:
+            problems.append(f"note {note_id} Sentence: {len(spans)} bold items {spans[:2]}")
+    # A Sentence write can make an existing ruby stale, so either field having
+    # been written brings the sentence/ruby pair into scope.
+    if written_fields & {"Sentence", "Sentence (furigana)"}:
+        ruby = fields.get("Sentence (furigana)") or ""
+        if ruby.strip() and sentence.strip() and not furigana_base_matches(ruby, sentence):
+            problems.append(f"note {note_id} Sentence (furigana): ruby does not match the sentence")
     if media_exists is not None:
-        refs = _SOUND_REF_RE.findall(sentence)
-        for value in fields.values():
-            refs += _SOUND_REF_RE.findall(value or "")
-            refs += _IMG_REF_RE.findall(value or "")
+        refs: list[str] = []
+        for field in sorted(written_fields):
+            value = fields.get(field) or ""
+            refs += sound_files(value)
+            refs += image_files(value)
         missing = sorted({ref for ref in refs if not media_exists(ref)})
         if missing:
             problems.append(f"note {note_id}: media file(s) missing {missing[:3]}")

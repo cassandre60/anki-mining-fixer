@@ -55,7 +55,9 @@ _PLACEHOLDERS = {
 }
 
 _SOUND_FILE_RE = re.compile(r"\[sound:([^\]]+)\]", re.IGNORECASE)
-_IMG_FILE_RE = re.compile(r"<img[^>]*\bsrc=[\"']([^\"']+)[\"']", re.IGNORECASE)
+_IMG_FILE_RE = re.compile(
+    r"""<img[^>]*?\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))""", re.IGNORECASE
+)
 _MEDIA_ONLY_RE = re.compile(r"^(?:\s|\[sound:[^\]]*\]|<img\b[^>]*>)+$", re.IGNORECASE)
 _SEPARATOR_ONLY_RE = re.compile(
     r"^(?:\s|<br\s*/?>|<hr\s*/?>|</?(?:div|p|span)[^>]*>)*$", re.IGNORECASE
@@ -186,7 +188,12 @@ def sound_files(value: str) -> list[str]:
 
 
 def image_files(value: str) -> list[str]:
-    return [m.group(1).strip() for m in _IMG_FILE_RE.finditer(value or "")]
+    refs: list[str] = []
+    for match in _IMG_FILE_RE.finditer(value or ""):
+        ref = match.group(1) or match.group(2) or match.group(3) or ""
+        if ref.strip():
+            refs.append(ref.strip())
+    return refs
 
 
 def has_media_ref(value: str) -> bool:

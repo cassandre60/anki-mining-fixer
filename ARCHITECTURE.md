@@ -22,7 +22,7 @@ mining_fixer/                 the add-on (Anki imports this folder as a package)
 ├── batch_dialog.py    Qt   counts-only dialog: tiers, review shortlist, dry run
 ├── settings_dialog.py Qt   settings form over the existing config keys
 ├── __init__.py        Qt   entry point: Tools actions, Browser/Reviewer wiring,
-│                           reviewer answer-side control (status + one-click fix)
+│                           reviewer side-aware control (status + one-click fix)
 ├── config.json            defaults (Anki merges user edits from meta.json)
 └── manifest.json          packaging metadata (package id, version)
 
@@ -90,8 +90,15 @@ the target set never drifts after the preview (Q-C4).
 control injected at render time (`gui_hooks.card_will_show`, kind
 `reviewAnswer`, plus `reviewer_did_show_answer` for the status probe),
 floating in the reviewer's bottom-right corner so it takes no layout space
-and depends on no template-specific element. Its status is the same plan, not
-a tag read: `__init__._request_status` runs
+and depends on no template-specific element. A card whose **own front** is
+critically broken — the bold on the mined word is missing, wrong or
+duplicated, the sentence is a fragment or blank, or the front shows a headword
+instead of a sentence — also gets the control on the question side
+(`reviewQuestion`), so it can be fixed before the answer is revealed; a
+back-only, cosmetic, neighbour-only or listening front stays answer-side.
+`reviewer_status.Status.front` is that gate, and `status_from_plan` sets it
+from the card's own selected rows and record. Its status is the same plan,
+not a tag read: `__init__._request_status` runs
 `collection_io.plan_preview_in_background` for the current note on Anki's
 background task manager and maps `batch.select`
 through `reviewer_status.status_from_plan`. One full-deck `NoteRecord`
@@ -103,14 +110,16 @@ rating, so a card outside the configured deck is still added per card and
 neighbour/source semantics are unchanged (Q-P1). The control is **hidden
 unless actionable** — it is shown only when the plan selects rows for the
 card or its same-line neighbours, while fixing, and as the post-click
-`Fixed ✓`;
+`Fixed ✓` on the side where the click happened;
 clean, no-source, guarded, locked, checking and error states draw nothing
 visible (a hidden placeholder exists only while the plan is checked, then is
-replaced or removed). A click reuses the cached `Preview`,
+replaced or removed; a prefetched status is injected on the question side
+only when it is a front defect). A click reuses the cached `Preview`,
 re-asserts it with `build_batch_decision`, writes through
-`apply_plan_to_fixpoint`, and re-renders the answer in place. The status/HTML
-rules live in the pure `reviewer_status.py`; the Anki hooks, background work
-and host refresh stay in `__init__.py`.
+`apply_plan_to_fixpoint`, and re-renders the current side in place
+(`_showAnswer` or `_showQuestion`). The status/HTML rules live in the pure
+`reviewer_status.py`; the Anki hooks, background work and host refresh stay
+in `__init__.py`.
 
 **Settings path.** `settings_dialog.py` is a thin Qt form over the same config
 keys the add-on already reads; `settings_model.py` owns the groups, packaged
@@ -157,7 +166,7 @@ the first write, chunked apply, post-write verification.
 - `NoteState`, `ApplyDecision` (`applier.py`) — the live values read back at
   apply time and the resulting writes/skips.
 
-`PLAN_VERSION` (currently **11**) is bumped whenever the plan's meaning changes;
+`PLAN_VERSION` (currently **12**) is bumped whenever the plan's meaning changes;
 it is recorded in every audit log so old and new plans are distinguishable.
 
 ## The ten ops

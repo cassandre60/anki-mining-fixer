@@ -429,18 +429,19 @@ def test_reviewer_control_hooks_are_registered(loaded_addon):
     assert loaded_addon._on_operation_did_execute in hooks.operation_did_execute
 
 
-def test_card_will_show_leaves_the_question_and_previews_alone(loaded_addon):
-    for kind in ("reviewQuestion", "previewAnswer", "clayoutAnswer"):
+def test_card_will_show_leaves_other_render_paths_alone(loaded_addon):
+    for kind in ("previewAnswer", "previewQuestion", "clayoutAnswer"):
         assert loaded_addon._on_card_will_show("<div>card</div>", None, kind) == ("<div>card</div>")
 
 
 def test_card_will_show_renders_a_hidden_placeholder_while_unknown(loaded_addon):
     _configure_reviewer_mw(loaded_addon)
-    out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
-    assert "<div>answer</div>" in out
-    assert loaded_addon.reviewer_status.ELEMENT_ID in out
-    assert "display:none" in out
-    assert "<button" not in out
+    for kind in ("reviewAnswer", "reviewQuestion"):
+        out = loaded_addon._on_card_will_show("<div>card</div>", _reviewer_card(), kind)
+        assert "<div>card</div>" in out
+        assert loaded_addon.reviewer_status.ELEMENT_ID in out
+        assert "display:none" in out
+        assert "<button" not in out
 
 
 def test_card_will_show_hides_an_opted_out_card(loaded_addon):
@@ -473,6 +474,53 @@ def test_card_will_show_renders_a_cached_needs_status_above_the_template(loaded_
     assert out.index("Fix this card") < out.index("<div>answer</div>")
 
 
+def test_card_will_show_keeps_a_back_only_status_off_the_question(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    rs = loaded_addon.reviewer_status
+    status = rs.Status(rs.State.NEEDS, 123, "Fix this card", "2 writes")
+    loaded_addon._STATUS_CACHE[123] = (loaded_addon._STATUS_EPOCH, status)
+    out = loaded_addon._on_card_will_show("<div>question</div>", _reviewer_card(), "reviewQuestion")
+    assert out == "<div>question</div>"
+
+
+def test_card_will_show_renders_a_front_status_on_the_question(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    rs = loaded_addon.reviewer_status
+    status = rs.Status(rs.State.NEEDS, 123, "Fix this card", "2 writes", front=True)
+    loaded_addon._STATUS_CACHE[123] = (loaded_addon._STATUS_EPOCH, status)
+    out = loaded_addon._on_card_will_show("<div>question</div>", _reviewer_card(), "reviewQuestion")
+    assert "Fix this card" in out
+    assert "display:none" not in out
+    assert out.index("Fix this card") < out.index("<div>question</div>")
+
+
+def test_status_from_preview_passes_the_card_record_for_front_detection(loaded_addon):
+    from mining_fixer.matching import NoteRecord
+    from mining_fixer.plan import OP_BOLD_CLOZE_WORD, Plan, PlannedWrite
+
+    _configure_reviewer_mw(loaded_addon)
+    record = NoteRecord(
+        note_id=123,
+        notetype_id=42,
+        fields={"Expression": "何じゃ", "Sentence": "（ｷﾘｱ）今の振動は なんじゃ？"},
+        tags=frozenset(),
+    )
+    row = PlannedWrite(
+        note_id=123,
+        field="Sentence",
+        op=OP_BOLD_CLOZE_WORD,
+        old_value=record.get("Sentence"),
+        new_value="（ｷﾘｱ）今の振動は <b>なんじゃ</b>？",
+        default_checked=True,
+    )
+    preview = types.SimpleNamespace(
+        plan=Plan(writes=(row,)), records_by_id={123: record}, neighbours=()
+    )
+    status = loaded_addon._status_from_preview(123, preview)
+    assert status.state is loaded_addon.reviewer_status.State.NEEDS
+    assert status.front is True
+
+
 def test_card_will_show_keeps_a_fixed_status_visible(loaded_addon):
     _configure_reviewer_mw(loaded_addon)
     rs = loaded_addon.reviewer_status
@@ -480,6 +528,22 @@ def test_card_will_show_keeps_a_fixed_status_visible(loaded_addon):
     out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
     assert "Fixed ✓" in out
     assert "display:none" not in out
+
+
+def test_a_front_fix_confirmation_survives_on_the_question(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    rs = loaded_addon.reviewer_status
+    loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2, front=True))
+    out = loaded_addon._on_card_will_show("<div>question</div>", _reviewer_card(), "reviewQuestion")
+    assert "Fixed ✓" in out
+
+
+def test_an_answer_fix_confirmation_does_not_leak_onto_the_question(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    rs = loaded_addon.reviewer_status
+    loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2))
+    out = loaded_addon._on_card_will_show("<div>question</div>", _reviewer_card(), "reviewQuestion")
+    assert "Fixed ✓" not in out
 
 
 def test_a_fixed_confirmation_survives_a_collection_bump(loaded_addon):
@@ -645,24 +709,146 @@ def test_reviewer_snapshot_is_dropped_on_every_watched_epoch_change(loaded_addon
     assert snap == loaded_addon._RECORDS_SNAPSHOT
 
 
-def test_update_control_never_injects_on_the_question_side(loaded_addon):
-    aqt_mod = sys.modules["aqt"]
+def _reviewer_stub(state="question"):
     evals: list[str] = []
     reviewer = types.SimpleNamespace(
         card=types.SimpleNamespace(nid=123),
-        state="question",
+        state=state,
         web=types.SimpleNamespace(eval=lambda js: evals.append(js)),
     )
-    aqt_mod.mw.reviewer = reviewer
-    status = loaded_addon.reviewer_status.Status(
-        loaded_addon.reviewer_status.State.NEEDS, 123, "Fix this card"
-    )
-    loaded_addon._update_control(123, status)
+    sys.modules["aqt"].mw.reviewer = reviewer
+    return reviewer, evals
+
+
+def test_update_control_keeps_a_back_only_status_off_the_question_side(loaded_addon):
+    _, evals = _reviewer_stub()
+    rs = loaded_addon.reviewer_status
+    loaded_addon._update_control(123, rs.Status(rs.State.NEEDS, 123, "Fix this card"))
     assert evals == []
-    reviewer.state = "answer"
-    loaded_addon._update_control(123, status)
+
+
+def test_update_control_injects_a_front_status_on_the_question_side(loaded_addon):
+    _, evals = _reviewer_stub()
+    rs = loaded_addon.reviewer_status
+    loaded_addon._update_control(123, rs.Status(rs.State.NEEDS, 123, "Fix this card", front=True))
     assert len(evals) == 1
     assert "insertAdjacentHTML" in evals[0]
+
+
+def test_update_control_lets_a_question_fix_update_its_own_side(loaded_addon):
+    _, evals = _reviewer_stub()
+    rs = loaded_addon.reviewer_status
+    # The clicked fix's lifecycle (Fixing… → Fixed ✓) is not a status probe:
+    # the explicit override updates the side where the click happened.
+    loaded_addon._update_control(123, rs.fixing(123), question=True)
+    loaded_addon._update_control(123, rs.applied(123, 1, 2), question=True)
+    assert len(evals) == 2
+
+
+def test_update_control_still_injects_any_status_on_the_answer_side(loaded_addon):
+    _, evals = _reviewer_stub("answer")
+    rs = loaded_addon.reviewer_status
+    loaded_addon._update_control(123, rs.Status(rs.State.NEEDS, 123, "Fix this card"))
+    assert len(evals) == 1
+    assert "insertAdjacentHTML" in evals[0]
+
+
+def test_redraw_reviewer_side_re_questions_with_fresh_html_and_the_answer(
+    loaded_addon, monkeypatch
+):
+    _configure_reviewer_mw(loaded_addon)
+    evals: list[str] = []
+    shown: list[tuple[str, str]] = []
+
+    def card_will_show(text, card, kind):
+        shown.append((kind, text))
+        return text + "<!--hooked-->"
+
+    monkeypatch.setattr(
+        loaded_addon,
+        "gui_hooks",
+        types.SimpleNamespace(card_will_show=card_will_show),
+    )
+    reviewer = types.SimpleNamespace(
+        state="question",
+        card=types.SimpleNamespace(
+            nid=123,
+            question=lambda: "<div>question</div>",
+            answer=lambda: "<div>answer</div>",
+            load=lambda: None,
+        ),
+        _mungeQA=lambda value: value.replace("<div>", '<div class="card">'),
+        web=types.SimpleNamespace(eval=lambda js: evals.append(js)),
+    )
+    assert loaded_addon._redraw_reviewer_side(reviewer)
+    assert shown == [("reviewQuestion", '<div class="card">question</div>')]
+    assert len(evals) == 1
+    call = evals[0]
+    assert call.startswith("_showQuestion(")
+    # Both sides travel: the fresh answer is cached for the later flip.
+    assert "question" in call and "answer" in call
+    assert "document.body.className" in call
+    assert "_showAnswer(" not in call
+
+
+def test_redraw_reviewer_side_re_answers_from_the_live_note(loaded_addon, monkeypatch):
+    _configure_reviewer_mw(loaded_addon)
+    evals: list[str] = []
+    monkeypatch.setattr(
+        loaded_addon,
+        "gui_hooks",
+        types.SimpleNamespace(card_will_show=lambda text, card, kind: text),
+    )
+    reviewer = types.SimpleNamespace(
+        state="answer",
+        card=types.SimpleNamespace(answer=lambda: "<div>answer</div>", load=lambda: None),
+        _mungeQA=lambda value: value,
+        web=types.SimpleNamespace(eval=lambda js: evals.append(js)),
+    )
+    assert loaded_addon._redraw_reviewer_side(reviewer)
+    assert evals == ['_showAnswer("<div>answer</div>");']
+
+
+def test_a_question_click_keeps_the_fixed_confirmation_on_the_front(loaded_addon, monkeypatch):
+    _configure_reviewer_mw(loaded_addon)
+    reviewer, _ = _reviewer_stub("question")
+    monkeypatch.setattr(loaded_addon, "_refresh_after_fix", lambda _reviewer: None)
+    result = types.SimpleNamespace(writes=1, modified=1, problems=(), log_path="run.json")
+    loaded_addon._fix_applied(reviewer, 123, result)
+    slot = loaded_addon._FIXED_SLOT
+    assert slot is not None and slot[1].front is True
+    out = loaded_addon._on_card_will_show("<div>question</div>", _reviewer_card(), "reviewQuestion")
+    assert "Fixed ✓" in out
+
+
+def test_an_answer_click_keeps_the_fixed_confirmation_off_the_question(loaded_addon, monkeypatch):
+    _configure_reviewer_mw(loaded_addon)
+    reviewer, _ = _reviewer_stub("answer")
+    monkeypatch.setattr(loaded_addon, "_refresh_after_fix", lambda _reviewer: None)
+    result = types.SimpleNamespace(writes=1, modified=1, problems=(), log_path="run.json")
+    loaded_addon._fix_applied(reviewer, 123, result)
+    slot = loaded_addon._FIXED_SLOT
+    assert slot is not None and slot[1].front is False
+    out = loaded_addon._on_card_will_show("<div>question</div>", _reviewer_card(), "reviewQuestion")
+    assert "Fixed ✓" not in out
+
+
+def test_a_front_fix_with_a_warning_keeps_the_fixed_confirmation(loaded_addon, monkeypatch):
+    _configure_reviewer_mw(loaded_addon)
+    reviewer, _ = _reviewer_stub("question")
+    monkeypatch.setattr(loaded_addon, "_refresh_after_fix", lambda _reviewer: None)
+    monkeypatch.setattr(loaded_addon, "_show_info", lambda message: None)
+    result = types.SimpleNamespace(
+        writes=1,
+        modified=1,
+        problems=("card 123: could not confirm the write",),
+        log_path="run.json",
+    )
+    loaded_addon._fix_applied(reviewer, 123, result)
+    slot = loaded_addon._FIXED_SLOT
+    assert slot is not None and slot[1].front is True
+    out = loaded_addon._on_card_will_show("<div>question</div>", _reviewer_card(), "reviewQuestion")
+    assert "Fixed ✓" in out
 
 
 def test_card_will_show_ignores_other_note_types(loaded_addon):

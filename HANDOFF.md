@@ -111,7 +111,7 @@ W3–W7 are done; the shipped slices and the remaining backlog are kept in
 
 | Item | State | Notes |
 |---|---|---|
-| B11 — Listening cards with shell-only definitions | **new, not started** | `plan._is_listening` treats `<br/>`/empty-container definitions as content, so 216 cards (e.g. 1785411868821, 領域展開, ばいい) are treated as word cards. Fix: shell-aware emptiness on both definition fields. |
+| B11 — Listening cards with shell-only definitions | **new, not started** | `plan.is_listening_front` treats `<br/>`/empty-container definitions as content, so 216 cards (e.g. 1785411868821, 領域展開, ばいい) are treated as word cards. Fix: shell-aware emptiness on both definition fields. |
 | B2 — Rendered card preview | not started | side pane rendering the real front/back HTML; needs Ring 3 visual validation |
 | B3 — AnkiWeb release | partial | `.ankiaddon` build + tag-triggered release ship (T20); a numeric AnkiWeb package id and a changelog remain |
 | B4 — Multi-note-type configuration | not started | profile abstraction; the largest refactor |
