@@ -3035,6 +3035,50 @@ def test_bold_repair_recognizes_inflected_span_with_morph_tokenizer():
     assert not any("no bold in Sentence" in w for w in plan.warnings)
 
 
+def test_bold_repair_already_correct_on_te_ru_progressive_is_noop():
+    # Issue #33: note 1737389630752, Expression 演じる (reading えんじる,
+    # furigana 演[えん]じる), Sentence bolds the inflected tested word
+    # <b>演じてる</b> and also contains an unbolded 演じる later. The bundled
+    # MeCab tokenizes 演じてる as 演じ(動詞, lemma 演じる) + てる(動詞, lemma てる);
+    # an already-correct single bold on the tested word must not be moved.
+    target = rec(
+        1737389630752,
+        {
+            "Expression": "演じる",
+            "reading": "えんじる",
+            "furigana": "演[えん]じる",
+            "cloze-body": "",
+            "Sentence": (
+                "人のこと 言えないけど<br>"
+                "俺は <b>演じてる</b>｡<br>"
+                "人に好かれたい…<br>"
+                "そしたら<br>"
+                "演じるのが 少し楽になった｡"
+            ),
+        },
+    )
+
+    def mock_tok(text: str):
+        # Faithful to the observed Japanese Support bundled-MeCab output.
+        if text == "演じてる":
+            return [
+                MorphToken("演じ", "動詞", "演じる", "エンジ"),
+                MorphToken("てる", "動詞", "てる", "テル"),
+            ]
+        return []
+
+    plan = build_plan([target], CFG, scope_note_ids=[target.note_id], morph_tokenizer=mock_tok)
+    sentence_writes = [
+        w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"
+    ]
+    assert not sentence_writes, sentence_writes
+    assert not any("no bold in Sentence" in w for w in plan.warnings)
+
+    # Fixpoint (Q-A2): second pass writes nothing.
+    plan2 = build_plan([target], CFG, scope_note_ids=[target.note_id], morph_tokenizer=mock_tok)
+    assert not [w for w in plan2.writes if w.note_id == target.note_id and w.field == "Sentence"]
+
+
 def test_bold_repair_places_inflected_bold_with_morph_tokenizer():
     # 読む (reading よむ) in "本を読め。" -> "本を<b>読め</b>。"
     target = rec(
