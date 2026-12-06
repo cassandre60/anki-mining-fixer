@@ -23,7 +23,7 @@ from __future__ import annotations
 import bisect
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
@@ -53,6 +53,7 @@ __all__ = [
     "rank_scene_parents",
     "word_groups",
     "best_word_source",
+    "word_source_winners",
 ]
 
 #: A fragment shorter than this cannot identify a scene ("は", "です").
@@ -553,20 +554,21 @@ def word_groups(records: list[NoteRecord]) -> dict[tuple[str, str], list[NoteRec
     return groups
 
 
-def best_word_source(
+def _best_word_source(
     field_name: str,
-    candidate: NoteRecord,
     group: list[NoteRecord],
+    exclude_note_id: int | None,
 ) -> WordSource | None:
-    """Pick the best sibling value for one empty word-level field.
+    """Pick the best sibling value for one field over a whole group.
 
-    Selection order: Yomitan gloss provenance, then consensus (number of
-    siblings agreeing on the normalized value), then earliest note id.
-    Junk values are ineligible sources. ``candidate`` itself is excluded.
+    ``exclude_note_id`` is the target: its own value never sources its own
+    field. Excluding a target whose field is empty (the only time a fill is
+    queued) changes nothing, so the group-wide winners computed by
+    :func:`word_source_winners` are the same rows this returns per target.
     """
     candidates: list[WordSource] = []
     for r in group:
-        if r.note_id == candidate.note_id:
+        if exclude_note_id is not None and r.note_id == exclude_note_id:
             continue
         value = r.get(field_name)
         if not eligible_source(
@@ -592,6 +594,34 @@ def best_word_source(
         c.consensus = counts[norm_val]
     candidates.sort(key=lambda c: (not c.provenance, -c.consensus, c.record.note_id))
     return candidates[0]
+
+
+def best_word_source(
+    field_name: str,
+    candidate: NoteRecord,
+    group: list[NoteRecord],
+) -> WordSource | None:
+    """Pick the best sibling value for one empty word-level field.
+
+    Selection order: Yomitan gloss provenance, then consensus (number of
+    siblings agreeing on the normalized value), then earliest note id.
+    Junk values are ineligible sources. ``candidate`` itself is excluded.
+    """
+    return _best_word_source(field_name, group, candidate.note_id)
+
+
+def word_source_winners(
+    group: list[NoteRecord],
+    field_names: Iterable[str],
+) -> dict[str, WordSource | None]:
+    """The winning sibling for each field over one word group.
+
+    A plan used to rescan the whole group per target, per empty field: with a
+    word mined thousands of times that is O(targets x group x fields). The
+    winner only depends on the group and the field, so it is computed once and
+    reused by every target in the group.
+    """
+    return {field: _best_word_source(field, group, None) for field in field_names}
 
 
 def singleton_kanji_guard(

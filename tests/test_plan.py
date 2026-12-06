@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from test_golden_scene import (
+    AUDIO,
     CFG,
     CHILD,
     CHILD_ID,
@@ -33,6 +34,7 @@ from mining_fixer.plan import (
     OPS_TOUCHING_NONEMPTY,
     PLAN_VERSION,
     PlannedWrite,
+    PreparedSources,
     _best_agreement_group,
     _bold_repair_for,
     _furigana_write_for,
@@ -3993,3 +3995,103 @@ def test_best_agreement_group_ties_break_on_the_earliest_ranked_member():
     payload, members = _best_agreement_group(ranked, groups)
     assert payload == a1.fill_payload
     assert members[0] is a1
+
+
+# --- prepared sources (Q-P1) ------------------------------------------------
+
+
+def _deck_with_filler(count: int = 200) -> list[NoteRecord]:
+    filler = [
+        rec(
+            10_000 + i,
+            {
+                "Expression": f"言葉{i}",
+                "reading": f"ことば{i}",
+                "Sentence": f"これは文{i}です。",
+            },
+        )
+        for i in range(count)
+    ]
+    return [PARENT, CHILD, *filler]
+
+
+def test_prepared_sources_are_not_rebuilt_for_a_plan(monkeypatch):
+    """Reusing the index means build_plan does no deck-wide derivation."""
+    records = _deck_with_filler()
+    plain = build_plan(records, CFG, scope_note_ids=[CHILD_ID])
+    sources = PreparedSources.build(records, CFG)
+    reused = build_plan(records, CFG, scope_note_ids=[CHILD_ID], sources=sources)
+    # Same decision whether or not the deck-wide work is reused.
+    assert reused.writes == plain.writes
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("build_plan rebuilt the prepared sources")
+
+    monkeypatch.setattr(PreparedSources, "build", staticmethod(forbidden))
+    again = build_plan(records, CFG, scope_note_ids=[CHILD_ID], sources=sources)
+    assert again.writes == plain.writes
+
+
+def test_prepared_sources_apply_the_media_gate():
+    """A parent whose scene media is missing is not a source, as in build_plan."""
+    sources = PreparedSources.build([PARENT, CHILD], CFG, lambda name: name != AUDIO)
+    assert PARENT_ID not in sources.parents_by_id
+    assert PARENT_ID in PreparedSources.build([PARENT, CHILD], CFG).parents_by_id
+
+
+def test_neighbour_expansion_over_prepared_sources_is_identical():
+    records = _deck_with_filler()
+    sources = PreparedSources.build(records, CFG)
+    plain = expand_scope_with_neighbours(records, CFG, [CHILD_ID])
+    reused = expand_scope_with_neighbours(records, CFG, [CHILD_ID], sources=sources)
+    assert reused == plain
+
+
+def test_word_group_winners_are_computed_once_per_group(monkeypatch):
+    """Two cards of one word reuse one scan of their sibling group."""
+    module_globals = build_plan.__globals__  # the module that owns build_plan
+    real = module_globals["word_source_winners"]
+    group = [
+        rec(
+            1,
+            {
+                **BASE,
+                "Expression": "診察",
+                "reading": "しんさつ",
+                "Frequency": "",
+                "Pitch Accent": "",
+            },
+        ),
+        rec(
+            2,
+            {
+                **BASE,
+                "Expression": "診察",
+                "reading": "しんさつ",
+                "Frequency": "",
+                "Pitch Accent": "",
+            },
+        ),
+        rec(
+            3,
+            {
+                **BASE,
+                "Expression": "診察",
+                "reading": "しんさつ",
+                "Frequency": "9471",
+                "Pitch Accent": "しんさつ",
+            },
+        ),
+    ]
+    cfg = {**CFG, "word_fill_fields": ["Frequency", "Pitch Accent"]}
+    calls: list[int] = []
+
+    def counting(members, fields):
+        calls.append(len(members))
+        return real(members, fields)
+
+    monkeypatch.setitem(module_globals, "word_source_winners", counting)
+    result = build_plan(group, cfg, scope_note_ids=[1, 2])
+    assert calls == [3]  # one group, scanned once for both targets
+    freq_rows = [w for w in result.writes if w.field == "Frequency"]
+    assert {w.note_id for w in freq_rows} == {1, 2}

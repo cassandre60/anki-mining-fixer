@@ -21,6 +21,7 @@ from pathlib import Path
 
 from . import reviewer_status
 from .matching import NoteRecord
+from .plan import PreparedSources
 
 try:
     from aqt import gui_hooks, mw
@@ -57,6 +58,11 @@ _FIXED_SLOT: tuple[int, reviewer_status.Status] | None = None
 #: cleared in ``_bump_status_epoch`` alongside ``_STATUS_CACHE``.
 _RECORDS_SNAPSHOT: tuple[NoteRecord, ...] | None = None
 _RECORDS_SNAPSHOT_KEY: tuple[str, str] | None = None
+#: Deck-wide structures derived from that snapshot (parents, word groups,
+#: normalized sentences). Building them costs ~0.13 s on a 17k deck; deriving
+#: them once per epoch keeps the per-card reviewer plan cheap (Q-P1).
+_SOURCES_SNAPSHOT: PreparedSources | None = None
+_SOURCES_SNAPSHOT_KEY: tuple[str, str] | None = None
 _STATUS_EPOCH = 0
 _STATUS_EPOCH_AT_START = 0
 _STATUS_IN_FLIGHT: int | None = None
@@ -344,13 +350,44 @@ def _store_records_snapshot(preview, key: tuple[str, str] | None) -> None:
     _RECORDS_SNAPSHOT_KEY = key
 
 
+def _sources_snapshot_for(cfg: dict) -> PreparedSources | None:
+    """The epoch's prepared sources, or ``None`` to derive them in the worker."""
+    if _SOURCES_SNAPSHOT is None:
+        return None
+    if _records_snapshot_key(cfg) != _SOURCES_SNAPSHOT_KEY:
+        return None
+    return _SOURCES_SNAPSHOT
+
+
+def _store_sources_snapshot(preview, key: tuple[str, str] | None) -> None:
+    """Cache the derived sources alongside the snapshot they came from.
+
+    Only a plan built from exactly the cached snapshot qualifies: a selection
+    note appended from outside the deck would leave the sources holding a
+    record the snapshot does not, so the next card would plan a different
+    deck slice.
+    """
+    global _SOURCES_SNAPSHOT, _SOURCES_SNAPSHOT_KEY
+    if key is None or getattr(preview, "error", None):
+        return
+    sources = getattr(preview, "sources", None)
+    source = getattr(preview, "source_records", None) or ()
+    if sources is None or len(getattr(sources, "records", ())) != len(source):
+        return
+    _SOURCES_SNAPSHOT = sources
+    _SOURCES_SNAPSHOT_KEY = key
+
+
 def _bump_status_epoch() -> None:
     global _STATUS_EPOCH, _PREVIEW_SLOT, _RECORDS_SNAPSHOT, _RECORDS_SNAPSHOT_KEY
+    global _SOURCES_SNAPSHOT, _SOURCES_SNAPSHOT_KEY
     _STATUS_EPOCH += 1
     _STATUS_CACHE.clear()
     _PREVIEW_SLOT = None
     _RECORDS_SNAPSHOT = None
     _RECORDS_SNAPSHOT_KEY = None
+    _SOURCES_SNAPSHOT = None
+    _SOURCES_SNAPSHOT_KEY = None
 
 
 #: Change flags that can alter a cached ``NoteRecord`` or its plan. Note
@@ -544,10 +581,11 @@ def _request_status(note_id: int) -> None:
         cfg,
         [note_id],
         # First reviewer plan of the epoch reads the deck itself (records=None);
-        # later cards reuse the snapshot captured then (Q-P1).
+        # later cards reuse the snapshot and its prepared sources (Q-P1).
         _records_snapshot_for(cfg),
         lambda preview: _status_done(note_id, preview, records_key=key),
         lambda exc: _status_failed(note_id, exc),
+        sources=_sources_snapshot_for(cfg),
     )
     if not started:
         _status_failed(note_id, RuntimeError("background planning unavailable"))
@@ -579,6 +617,7 @@ def _status_done(note_id: int, preview, *, records_key: tuple[str, str] | None =
             _store_status(note_id, status)
             _store_preview(note_id, preview)
             _store_records_snapshot(preview, records_key)
+            _store_sources_snapshot(preview, records_key)
             if note_id != _FIX_IN_FLIGHT:
                 _update_control(note_id, status)
     except Exception:
@@ -670,18 +709,21 @@ def _start_reviewer_fix(reviewer, note_id: int) -> None:
         _fix_plan_ready(reviewer, note_id, cached)
         return
     cfg = _reviewer_config()
+    snapshot = _records_snapshot_for(cfg)
+    sources = _sources_snapshot_for(cfg)
     started = plan_preview_in_background(
         mw,
         cfg,
         [note_id],
-        None,
+        snapshot,
         lambda preview: _fix_plan_ready(reviewer, note_id, preview),
         lambda exc: _fix_failed(reviewer, note_id, exc),
+        sources=sources,
     )
     if started:
         return
     try:
-        preview = plan_preview(col, cfg, [note_id])
+        preview = plan_preview(col, cfg, [note_id], records=snapshot, sources=sources)
     except Exception as exc:
         _fix_failed(reviewer, note_id, exc)
         return

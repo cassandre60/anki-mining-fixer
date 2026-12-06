@@ -627,10 +627,14 @@ def test_reviewer_status_reuses_one_deck_snapshot_per_epoch(loaded_addon, monkey
 
     real_in_background = collection_io.plan_preview_in_background
     records_args: list = []
+    sources_args: list = []
 
-    def spy(parent, cfg, scope_note_ids, records, on_success, on_failure):
+    def spy(parent, cfg, scope_note_ids, records, on_success, on_failure, *, sources=None):
         records_args.append(records)
-        return real_in_background(parent, cfg, scope_note_ids, records, on_success, on_failure)
+        sources_args.append(sources)
+        return real_in_background(
+            parent, cfg, scope_note_ids, records, on_success, on_failure, sources=sources
+        )
 
     monkeypatch.setattr(collection_io, "plan_preview_in_background", spy)
 
@@ -643,6 +647,11 @@ def test_reviewer_status_reuses_one_deck_snapshot_per_epoch(loaded_addon, monkey
     assert records_args[1] is not None  # second request: the per-epoch snapshot
     assert {r.note_id for r in records_args[1]} == {123, 456}
     assert deck_calls == [("Mining Deck", "Mining")]  # full-deck read happened once
+    # The derived deck-wide structures are cached with the snapshot too, so a
+    # later card does not re-derive parents/word groups/normalization.
+    assert sources_args[0] is None
+    assert sources_args[1] is not None
+    assert set(sources_args[1].by_id) == {123, 456}
 
 
 def test_reviewer_snapshot_is_dropped_on_every_watched_epoch_change(loaded_addon):
@@ -653,6 +662,8 @@ def test_reviewer_snapshot_is_dropped_on_every_watched_epoch_change(loaded_addon
     def keep() -> None:
         loaded_addon._RECORDS_SNAPSHOT = snap
         loaded_addon._RECORDS_SNAPSHOT_KEY = key
+        loaded_addon._SOURCES_SNAPSHOT = object()
+        loaded_addon._SOURCES_SNAPSHOT_KEY = key
 
     # Every content/config write invalidates the snapshot.
     for flag in ("note_text", "note", "tag", "notetype", "config", "deck_config"):
@@ -660,6 +671,8 @@ def test_reviewer_snapshot_is_dropped_on_every_watched_epoch_change(loaded_addon
         loaded_addon._on_operation_did_execute(types.SimpleNamespace(**{flag: True}), None)
         assert loaded_addon._RECORDS_SNAPSHOT is None, flag
         assert loaded_addon._RECORDS_SNAPSHOT_KEY is None, flag
+        assert loaded_addon._SOURCES_SNAPSHOT is None, flag
+        assert loaded_addon._SOURCES_SNAPSHOT_KEY is None, flag
 
     # Deck membership changes set exactly one of card/deck (Anki 26.09):
     # adding/renaming a deck sets deck, set_deck/suspend set card.
@@ -667,6 +680,7 @@ def test_reviewer_snapshot_is_dropped_on_every_watched_epoch_change(loaded_addon
         keep()
         loaded_addon._on_operation_did_execute(types.SimpleNamespace(**shape), None)
         assert loaded_addon._RECORDS_SNAPSHOT is None, shape
+        assert loaded_addon._SOURCES_SNAPSHOT is None, shape
 
     # An answer reports card+deck+mtime+study_queues; it changes only
     # scheduling, so neither the snapshot nor the epoch may move.
@@ -685,6 +699,7 @@ def test_reviewer_snapshot_is_dropped_on_every_watched_epoch_change(loaded_addon
     assert epoch == loaded_addon._STATUS_EPOCH
     assert snap == loaded_addon._RECORDS_SNAPSHOT
     assert key == loaded_addon._RECORDS_SNAPSHOT_KEY
+    assert loaded_addon._SOURCES_SNAPSHOT is not None
 
     # A bare mtime bump (save/sync bookkeeping) is not a content change.
     keep()
