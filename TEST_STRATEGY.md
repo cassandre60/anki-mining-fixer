@@ -359,7 +359,7 @@ expected counts are:
 
 | Environment | Result |
 |---|---|
-| Author's machine (`python3 -m pytest`, Anki present) | **480 passed** |
+| Author's machine (`python3 -m pytest`, Anki present) | **517 passed** |
 | CI / a venv without Anki | **green — the Anki-only import checks self-skip** |
 
 Both are green; the difference is the Anki-only import checks (the dialog
