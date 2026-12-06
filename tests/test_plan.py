@@ -16,7 +16,7 @@ from test_golden_scene import (
     foreign_bold_sibling,
 )
 
-from mining_fixer.matching import NoteRecord, SceneParentIndex
+from mining_fixer.matching import NoteRecord, SceneMatch, SceneParentIndex
 from mining_fixer.normalize import MorphToken, furigana_base_matches, strip_renderable
 from mining_fixer.plan import (
     FURIGANA_FIELD,
@@ -33,6 +33,7 @@ from mining_fixer.plan import (
     OPS_TOUCHING_NONEMPTY,
     PLAN_VERSION,
     PlannedWrite,
+    _best_agreement_group,
     _bold_repair_for,
     _furigana_write_for,
     _retarget_bold,
@@ -3034,6 +3035,50 @@ def test_bold_repair_recognizes_inflected_span_with_morph_tokenizer():
     assert not any("no bold in Sentence" in w for w in plan.warnings)
 
 
+def test_bold_repair_already_correct_on_te_ru_progressive_is_noop():
+    # Issue #33: note 1737389630752, Expression 演じる (reading えんじる,
+    # furigana 演[えん]じる), Sentence bolds the inflected tested word
+    # <b>演じてる</b> and also contains an unbolded 演じる later. The bundled
+    # MeCab tokenizes 演じてる as 演じ(動詞, lemma 演じる) + てる(動詞, lemma てる);
+    # an already-correct single bold on the tested word must not be moved.
+    target = rec(
+        1737389630752,
+        {
+            "Expression": "演じる",
+            "reading": "えんじる",
+            "furigana": "演[えん]じる",
+            "cloze-body": "",
+            "Sentence": (
+                "人のこと 言えないけど<br>"
+                "俺は <b>演じてる</b>｡<br>"
+                "人に好かれたい…<br>"
+                "そしたら<br>"
+                "演じるのが 少し楽になった｡"
+            ),
+        },
+    )
+
+    def mock_tok(text: str):
+        # Faithful to the observed Japanese Support bundled-MeCab output.
+        if text == "演じてる":
+            return [
+                MorphToken("演じ", "動詞", "演じる", "エンジ"),
+                MorphToken("てる", "動詞", "てる", "テル"),
+            ]
+        return []
+
+    plan = build_plan([target], CFG, scope_note_ids=[target.note_id], morph_tokenizer=mock_tok)
+    sentence_writes = [
+        w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"
+    ]
+    assert not sentence_writes, sentence_writes
+    assert not any("no bold in Sentence" in w for w in plan.warnings)
+
+    # Fixpoint (Q-A2): second pass writes nothing.
+    plan2 = build_plan([target], CFG, scope_note_ids=[target.note_id], morph_tokenizer=mock_tok)
+    assert not [w for w in plan2.writes if w.note_id == target.note_id and w.field == "Sentence"]
+
+
 def test_bold_repair_places_inflected_bold_with_morph_tokenizer():
     # 読む (reading よむ) in "本を読め。" -> "本を<b>読め</b>。"
     target = rec(
@@ -3406,3 +3451,53 @@ def test_furigana_line_break_drift_is_regenerated():
     rubies = [w for w in plan.writes if w.field == FURIGANA_FIELD]
     assert len(rubies) == 1
     assert rubies[0].op == OP_REGENERATE_FURIGANA
+
+
+class _CountingSceneMatch(SceneMatch):
+    """A SceneMatch that counts equality probes (list.index compares with ==)."""
+
+    comparisons = 0
+
+    def __eq__(self, other: object) -> bool:
+        type(self).comparisons += 1
+        return super().__eq__(other)
+
+
+def _scene_match(nid: int, payload: tuple) -> _CountingSceneMatch:
+    return _CountingSceneMatch(
+        parent=rec(nid, {"Expression": f"word{nid}"}),
+        tier_gap_ms=nid,
+        exact_equal=False,
+        boundary_ok=True,
+        fillable=1,
+        fill_payload=payload,
+    )
+
+
+def test_best_agreement_group_rescans_no_ranking():
+    # Largest group wins, and picking it must not probe SceneMatch equality:
+    # list.index inside the old key did, once per group, over the whole rank.
+    _CountingSceneMatch.comparisons = 0
+    ranked: list[SceneMatch] = [
+        _scene_match(1000 + i, (("Sentence", f"s{i}"),)) for i in range(200)
+    ]
+    groups: dict[tuple, list[SceneMatch]] = {m.fill_payload: [m] for m in ranked}
+    payload, members = _best_agreement_group(ranked, groups)
+    assert payload == ranked[0].fill_payload
+    assert members[0] is ranked[0]
+    assert _CountingSceneMatch.comparisons == 0
+
+
+def test_best_agreement_group_ties_break_on_the_earliest_ranked_member():
+    a1 = _scene_match(1, (("Sentence", "a"),))
+    b1 = _scene_match(2, (("Sentence", "b"),))
+    a2 = _scene_match(3, (("Sentence", "a"),))
+    b2 = _scene_match(4, (("Sentence", "b"),))
+    ranked: list[SceneMatch] = [a1, b1, a2, b2]
+    groups: dict[tuple, list[SceneMatch]] = {
+        a1.fill_payload: [a1, a2],
+        b1.fill_payload: [b1, b2],
+    }
+    payload, members = _best_agreement_group(ranked, groups)
+    assert payload == a1.fill_payload
+    assert members[0] is a1
