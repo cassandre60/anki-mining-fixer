@@ -116,3 +116,114 @@ def test_background_plan_falls_back_without_a_collection(controller, monkeypatch
     )
     assert started is False
     assert _FakeQueryOp.instances == []
+
+
+DAY_MS = 24 * 60 * 60 * 1000
+
+
+class _BoundedCollection:
+    """Minimal collection for the bounded note query."""
+
+    def __init__(self) -> None:
+        self.decks = types.SimpleNamespace(id_for_name=lambda name: 7)
+        self.models = types.SimpleNamespace(
+            id_for_name=lambda name: 42,
+            get=lambda mid: {"flds": [{"name": "Expression"}, {"name": "Sentence"}]},
+        )
+        self.calls: list[tuple[str, tuple]] = []
+        self.db = types.SimpleNamespace(execute=self._execute)
+
+    def _execute(self, sql, *args):
+        self.calls.append((sql, args))
+        return [(1000, 42, "word\x1fsentence", "mining extra", 99)]
+
+
+def test_deck_records_between_queries_the_note_id_range(controller):
+    ci = controller
+    col = _BoundedCollection()
+
+    records = ci.deck_records_between(col, "Deck", "Mining", 900, 1100)
+
+    assert records is not None
+    ((sql, args),) = col.calls
+    assert "n.id between ? and ?" in sql
+    assert args == (7, 42, 900, 1100)
+    assert records[0].note_id == 1000
+    assert records[0].fields == {"Expression": "word", "Sentence": "sentence"}
+    assert records[0].tags == frozenset({"mining", "extra"})
+    assert records[0].mod == 99
+
+
+def test_reviewer_preview_reads_only_the_scene_window(controller, monkeypatch):
+    ci = controller
+    seen: dict = {}
+
+    def bounded(col, deck_name, note_type_name, low, high):
+        seen.update(col=col, deck=deck_name, note_type=note_type_name, low=low, high=high)
+        return ["near"]
+
+    def plan_preview(col, cfg, scope_note_ids=None, records=None, **kwargs):
+        seen.update(
+            planned_col=col,
+            planned_scope=scope_note_ids,
+            planned_records=records,
+        )
+        return "preview"
+
+    monkeypatch.setattr(ci, "deck_records_between", bounded)
+    monkeypatch.setattr(ci, "plan_preview", plan_preview)
+    note_id = 1_700_000_000_000
+    cfg = {"deck_name": "Deck", "note_type_name": "Mining", "window_days": 3}
+
+    assert ci.plan_reviewer_preview("collection", cfg, note_id) == "preview"
+    # ±2 scene windows: the card's own band plus its neighbours' parent search.
+    assert seen["low"] == note_id - 6 * DAY_MS
+    assert seen["high"] == note_id + 6 * DAY_MS
+    assert seen["planned_records"] == ["near"]
+    assert seen["planned_scope"] == [note_id]
+    assert seen["planned_col"] == "collection"
+
+    # The window stays capped at MAX_WINDOW_MS (14 days) however it is configured.
+    cfg = {"deck_name": "Deck", "note_type_name": "Mining", "window_days": 99}
+    assert ci.plan_reviewer_preview("collection", cfg, note_id) == "preview"
+    assert seen["low"] == note_id - 28 * DAY_MS
+    assert seen["high"] == note_id + 28 * DAY_MS
+
+
+def test_reviewer_preview_reports_a_missing_deck(controller, monkeypatch):
+    ci = controller
+    monkeypatch.setattr(ci, "deck_records_between", lambda *args: None)
+
+    preview = ci.plan_reviewer_preview(
+        "collection", {"deck_name": "Deck", "note_type_name": "Mining"}, 42
+    )
+
+    assert preview.plan is None
+    assert preview.error is not None
+    assert "not found" in preview.error
+
+
+def test_reviewer_background_plan_wires_the_bounded_operation(controller, monkeypatch):
+    ci = controller
+    _install_operations(monkeypatch)
+    seen: dict = {}
+
+    def plan_reviewer_preview(col, cfg, note_id):
+        seen.update(col=col, cfg=cfg, note_id=note_id)
+        return "preview"
+
+    monkeypatch.setattr(ci, "plan_reviewer_preview", plan_reviewer_preview)
+
+    started = ci.plan_reviewer_in_background(
+        parent=object(),
+        cfg={"deck_name": "Deck"},
+        note_id=42,
+        on_success=lambda preview: None,
+        on_failure=lambda exc: None,
+    )
+
+    assert started is True
+    (op,) = _FakeQueryOp.instances
+    assert op.ran is True
+    assert op.op("collection") == "preview"
+    assert seen == {"col": "collection", "cfg": {"deck_name": "Deck"}, "note_id": 42}

@@ -20,8 +20,6 @@ import traceback
 from pathlib import Path
 
 from . import reviewer_status
-from .matching import NoteRecord
-from .plan import PreparedSources
 
 try:
     from aqt import gui_hooks, mw
@@ -52,17 +50,6 @@ _PREVIEW_SLOT: tuple[int, int, object] | None = None
 #: Post-click feedback for the card the learner just fixed. It stays visible
 #: until the reviewer moves to another card, then clears.
 _FIXED_SLOT: tuple[int, reviewer_status.Status] | None = None
-#: Full-deck snapshot loaded once per collection epoch and re-used for later
-#: reviewer cards, so each newly seen card does not re-scan the whole deck on
-#: Anki's serialized collection worker (Q-P1). Keyed by deck + note type;
-#: cleared in ``_bump_status_epoch`` alongside ``_STATUS_CACHE``.
-_RECORDS_SNAPSHOT: tuple[NoteRecord, ...] | None = None
-_RECORDS_SNAPSHOT_KEY: tuple[str, str] | None = None
-#: Deck-wide structures derived from that snapshot (parents, word groups,
-#: normalized sentences). Building them costs ~0.13 s on a 17k deck; deriving
-#: them once per epoch keeps the per-card reviewer plan cheap (Q-P1).
-_SOURCES_SNAPSHOT: PreparedSources | None = None
-_SOURCES_SNAPSHOT_KEY: tuple[str, str] | None = None
 _STATUS_EPOCH = 0
 _STATUS_EPOCH_AT_START = 0
 _STATUS_IN_FLIGHT: int | None = None
@@ -322,72 +309,11 @@ def _store_preview(note_id: int, preview) -> None:
     _PREVIEW_SLOT = (_STATUS_EPOCH, note_id, preview)
 
 
-def _records_snapshot_key(cfg: dict) -> tuple[str, str]:
-    """The collection slice a snapshot covers; addon config is read per call."""
-    return (str(cfg.get("deck_name") or ""), str(cfg.get("note_type_name") or ""))
-
-
-def _records_snapshot_for(cfg: dict) -> tuple[NoteRecord, ...] | None:
-    """The epoch snapshot, or ``None`` so the worker loads the deck itself."""
-    if _RECORDS_SNAPSHOT is None:
-        return None
-    if _records_snapshot_key(cfg) != _RECORDS_SNAPSHOT_KEY:
-        return None
-    return _RECORDS_SNAPSHOT
-
-
-def _store_records_snapshot(preview, key: tuple[str, str] | None) -> None:
-    """Cache the raw deck snapshot; only a successful, non-empty plan counts."""
-    global _RECORDS_SNAPSHOT, _RECORDS_SNAPSHOT_KEY
-    if key is None:
-        return
-    if getattr(preview, "error", None):
-        return
-    source = getattr(preview, "source_records", None) or ()
-    if not source:
-        return
-    _RECORDS_SNAPSHOT = tuple(source)
-    _RECORDS_SNAPSHOT_KEY = key
-
-
-def _sources_snapshot_for(cfg: dict) -> PreparedSources | None:
-    """The epoch's prepared sources, or ``None`` to derive them in the worker."""
-    if _SOURCES_SNAPSHOT is None:
-        return None
-    if _records_snapshot_key(cfg) != _SOURCES_SNAPSHOT_KEY:
-        return None
-    return _SOURCES_SNAPSHOT
-
-
-def _store_sources_snapshot(preview, key: tuple[str, str] | None) -> None:
-    """Cache the derived sources alongside the snapshot they came from.
-
-    Only a plan built from exactly the cached snapshot qualifies: a selection
-    note appended from outside the deck would leave the sources holding a
-    record the snapshot does not, so the next card would plan a different
-    deck slice.
-    """
-    global _SOURCES_SNAPSHOT, _SOURCES_SNAPSHOT_KEY
-    if key is None or getattr(preview, "error", None):
-        return
-    sources = getattr(preview, "sources", None)
-    source = getattr(preview, "source_records", None) or ()
-    if sources is None or len(getattr(sources, "records", ())) != len(source):
-        return
-    _SOURCES_SNAPSHOT = sources
-    _SOURCES_SNAPSHOT_KEY = key
-
-
 def _bump_status_epoch() -> None:
-    global _STATUS_EPOCH, _PREVIEW_SLOT, _RECORDS_SNAPSHOT, _RECORDS_SNAPSHOT_KEY
-    global _SOURCES_SNAPSHOT, _SOURCES_SNAPSHOT_KEY
+    global _STATUS_EPOCH, _PREVIEW_SLOT
     _STATUS_EPOCH += 1
     _STATUS_CACHE.clear()
     _PREVIEW_SLOT = None
-    _RECORDS_SNAPSHOT = None
-    _RECORDS_SNAPSHOT_KEY = None
-    _SOURCES_SNAPSHOT = None
-    _SOURCES_SNAPSHOT_KEY = None
 
 
 #: Change flags that can alter a cached ``NoteRecord`` or its plan. Note
@@ -401,7 +327,7 @@ def _on_operation_did_execute(changes, _handler) -> None:
     """Drop cached statuses when the data they described has changed.
 
     Ratings do not change a note's fields, tags, note type or the configured
-    deck slice, so an answer must not throw the per-epoch snapshot away.
+    deck slice, so an answer must not throw the cached statuses away.
     Deck-membership changes are still caught: Anki sets exactly one of
     ``card``/``deck`` for them (``set_deck``/suspend set ``card``; adding or
     renaming a deck sets ``deck``), while an answer sets both.
@@ -554,7 +480,7 @@ def _reviewer_shows(note_id: int) -> bool:
 
 
 def _request_status(note_id: int) -> None:
-    """Plan one note in the background; at most one probe runs at a time."""
+    """Plan one note from its bounded scene window; one probe at a time."""
     global _STATUS_IN_FLIGHT, _STATUS_PENDING, _STATUS_EPOCH_AT_START
     if mw is None or getattr(mw, "col", None) is None:
         return
@@ -572,20 +498,14 @@ def _request_status(note_id: int) -> None:
         return
     _STATUS_IN_FLIGHT = note_id
     _STATUS_EPOCH_AT_START = _STATUS_EPOCH
-    from .collection_io import plan_preview_in_background
+    from .collection_io import plan_reviewer_in_background
 
-    cfg = _reviewer_config()
-    key = _records_snapshot_key(cfg)
-    started = plan_preview_in_background(
+    started = plan_reviewer_in_background(
         mw,
-        cfg,
-        [note_id],
-        # First reviewer plan of the epoch reads the deck itself (records=None);
-        # later cards reuse the snapshot and its prepared sources (Q-P1).
-        _records_snapshot_for(cfg),
-        lambda preview: _status_done(note_id, preview, records_key=key),
+        _reviewer_config(),
+        note_id,
+        lambda preview: _status_done(note_id, preview),
         lambda exc: _status_failed(note_id, exc),
-        sources=_sources_snapshot_for(cfg),
     )
     if not started:
         _status_failed(note_id, RuntimeError("background planning unavailable"))
@@ -608,7 +528,7 @@ def _status_from_preview(note_id: int, preview) -> reviewer_status.Status:
     )
 
 
-def _status_done(note_id: int, preview, *, records_key: tuple[str, str] | None = None) -> None:
+def _status_done(note_id: int, preview) -> None:
     global _STATUS_IN_FLIGHT, _STATUS_PENDING
     stale = _STATUS_EPOCH_AT_START != _STATUS_EPOCH
     try:
@@ -616,8 +536,6 @@ def _status_done(note_id: int, preview, *, records_key: tuple[str, str] | None =
             status = _status_from_preview(note_id, preview)
             _store_status(note_id, status)
             _store_preview(note_id, preview)
-            _store_records_snapshot(preview, records_key)
-            _store_sources_snapshot(preview, records_key)
             if note_id != _FIX_IN_FLIGHT:
                 _update_control(note_id, status)
     except Exception:
@@ -702,28 +620,24 @@ def _start_reviewer_fix(reviewer, note_id: int) -> None:
     # A click can happen on either side; let the fix lifecycle update the side
     # the learner is looking at, not only the answer (Q-A12).
     _update_control(note_id, reviewer_status.fixing(note_id), question=True)
-    from .collection_io import plan_preview, plan_preview_in_background
+    from .collection_io import plan_reviewer_in_background, plan_reviewer_preview
 
     cached = _cached_preview(note_id)
     if cached is not None:
         _fix_plan_ready(reviewer, note_id, cached)
         return
     cfg = _reviewer_config()
-    snapshot = _records_snapshot_for(cfg)
-    sources = _sources_snapshot_for(cfg)
-    started = plan_preview_in_background(
+    started = plan_reviewer_in_background(
         mw,
         cfg,
-        [note_id],
-        snapshot,
+        note_id,
         lambda preview: _fix_plan_ready(reviewer, note_id, preview),
         lambda exc: _fix_failed(reviewer, note_id, exc),
-        sources=sources,
     )
     if started:
         return
     try:
-        preview = plan_preview(col, cfg, [note_id], records=snapshot, sources=sources)
+        preview = plan_reviewer_preview(col, cfg, note_id)
     except Exception as exc:
         _fix_failed(reviewer, note_id, exc)
         return

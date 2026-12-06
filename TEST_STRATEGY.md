@@ -379,13 +379,19 @@ modules need a real `aqt`).
     asserts fixpoint passes reuse in-memory records and update only touched notes.
   - `tests/test_plan.py::test_scoped_plan_parent_windowing_matches_scene_without_indexing_entire_deck`
     asserts candidate parent indexing is bounded by `window_ms`.
-  - `tests/test_addon_load.py::test_reviewer_status_reuses_one_deck_snapshot_per_epoch`
-    asserts two reviewer status requests in one epoch call `deck_records` once
-    and the second receives the snapshot.
-  - `tests/test_addon_load.py::test_reviewer_snapshot_is_dropped_on_every_watched_epoch_change`
-    asserts the snapshot is dropped on content/config writes and deck-membership
-    changes, but survives an answer (`card`+`deck`+`mtime`+`study_queues`) and a
-    bare `mtime` bump.
+  - `tests/test_addon_load.py::test_request_status_uses_the_bounded_reviewer_planner`
+    and `::test_reviewer_fix_uses_the_bounded_reviewer_planner` assert the
+    probe and the click fast path use `plan_reviewer_in_background`, never
+    the whole-deck `plan_preview_in_background` (issue #32).
+  - `tests/test_background_plan.py::test_deck_records_between_queries_the_note_id_range`,
+    `::test_reviewer_preview_reads_only_the_scene_window` and
+    `::test_reviewer_background_plan_wires_the_bounded_operation` assert the
+    bounded SQL range, the ±2-band window (capped at `MAX_WINDOW_MS`), and
+    the background wiring.
+  - `tests/test_addon_load.py::test_reviewer_cache_is_dropped_on_every_watched_epoch_change`
+    asserts the status cache and the cached plan are dropped on
+    content/config writes and deck-membership changes, but survive an answer
+    (`card`+`deck`+`mtime`+`study_queues`) and a bare `mtime` bump.
 
 ## Fail-to-pass for bug fixes
 
