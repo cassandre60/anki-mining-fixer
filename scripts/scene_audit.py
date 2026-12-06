@@ -50,6 +50,7 @@ from build_audit_package import prepare_work_dir, records_from_collection  # noq
 
 from mining_fixer.applier import NoteState, decide  # noqa: E402
 from mining_fixer.batch import default_ops, select  # noqa: E402
+from mining_fixer.fieldconfig import MediaExistenceChecker  # noqa: E402
 from mining_fixer.matching import NoteRecord  # noqa: E402
 from mining_fixer.normalize import furigana_base_matches, strip_renderable  # noqa: E402
 from mining_fixer.plan import build_plan  # noqa: E402
@@ -154,9 +155,7 @@ def main() -> int:
     col = Collection(str(args.work_dir / "collection.anki2"))
     cfg = json.loads((REPO_ROOT / "mining_fixer" / "config.json").read_text(encoding="utf-8"))
     media_dir = args.work_dir / "collection.media"
-
-    def media_exists(name: str) -> bool:
-        return (media_dir / name).exists()
+    media_exists = MediaExistenceChecker(media_dir).exists
 
     try:
         records = records_from_collection(col, cfg["deck_name"], cfg["note_type_name"])
