@@ -379,6 +379,75 @@ def test_verification_is_silent_for_a_coherent_card():
     assert problems == []
 
 
+def test_verification_ignores_a_pre_existing_problem_in_an_unwritten_field():
+    """A missing media file the run did not touch is not this run's failure.
+
+    The author's card 1729121583244: the fix landed, then verification found an
+    old picture that was already missing and reported it as a failed check. The
+    user's question is "was my card fixed?", so only the written fields answer.
+    """
+    from mining_fixer.applier import ApplyDecision, FieldWrite, verify_writes
+
+    decision = ApplyDecision(
+        field_writes=[FieldWrite(1, "Sentence", "bold_cloze_word", "あ校", "あ<b>校</b>")]
+    )
+    problems = verify_writes(
+        decision,
+        lambda nid: _state(
+            nid,
+            {
+                "Sentence": "あ<b>校</b>",
+                "Sentence (furigana)": "あ 校[こう]",
+                "Picture": '<img src="The_Ancient_Magus">',
+            },
+        ),
+        media_exists=lambda name: False,
+    )
+    assert problems == []
+
+
+def test_verification_reports_missing_media_in_a_written_field():
+    from mining_fixer.applier import ApplyDecision, FieldWrite, verify_writes
+
+    decision = ApplyDecision(
+        field_writes=[FieldWrite(1, "Picture", "fill", "", '<img src="gone.jpg">')]
+    )
+    problems = verify_writes(
+        decision,
+        lambda nid: _state(
+            nid,
+            {"Picture": '<img src="gone.jpg">', "Sentence": "[sound:unstored.webm]"},
+        ),
+        media_exists=lambda name: False,
+    )
+    assert any("media file(s) missing" in problem for problem in problems)
+    assert "gone.jpg" in problems[0]
+    # The untouched Sentence audio reference is not reported.
+    assert all("unstored.webm" not in problem for problem in problems)
+
+
+def test_verification_reads_a_quoted_image_name_with_an_apostrophe():
+    """A picture named after the show must be read whole, not truncated.
+
+    The author's card 1729121583244: a Yomitan picture named
+    ``The_Ancient_Magus'_Bride_...webp``. The old capture stopped at the
+    apostrophe, then reported the truncated ``The_Ancient_Magus`` as a missing
+    file even though the run never touched the picture.
+    """
+    from mining_fixer.applier import ApplyDecision, FieldWrite, verify_writes
+
+    filename = "The_Ancient_Magus'_Bride_647203_6waLQOa0.webp"
+    decision = ApplyDecision(
+        field_writes=[FieldWrite(1, "Picture", "fill", "", f'<img src="{filename}">')]
+    )
+    problems = verify_writes(
+        decision,
+        lambda nid: _state(nid, {"Picture": f'<img src="{filename}">'}),
+        media_exists=lambda name: name == filename,
+    )
+    assert problems == []
+
+
 def test_merged_run_logs_keep_the_first_prior_and_the_last_applied(tmp_path):
     # One Apply may take several passes (Q-A2). Each pass logs prior -> applied;
     # the merged log must restore the whole Apply: earliest prior, latest

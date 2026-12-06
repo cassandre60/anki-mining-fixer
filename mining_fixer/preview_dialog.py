@@ -61,13 +61,15 @@ from .plan import PlannedWrite
 from .replan import ReplanQueue, ReplanRequest
 from .report import (
     OP_LABELS,
+    apply_result_lines,
+    apply_result_tooltip,
     badge_explanation,
     change_summary,
     guard_reason,
     safety_label,
 )
 
-_HEADERS = ["", "card", "what changes", "safety"]
+_HEADERS = ["", "card", "what changes", "status"]
 
 #: The scope checkbox (B12), worded so the user knows exactly what it widens.
 NEIGHBOUR_LABEL = "Also fix the other cards mined from the same subtitle line"
@@ -480,7 +482,7 @@ class PreviewDialog(QDialog):
         self.tabs = QTabWidget()
         self.tabs.addTab(self._changes_page(), "Changes")
         self.reasons_view = self._text_view()
-        self.tabs.addTab(self.reasons_view, "Not fixable")
+        self.tabs.addTab(self.reasons_view, "Left alone")
         self.warnings_view = self._text_view()
         self.tabs.addTab(self.warnings_view, "Warnings")
         self.body_layout.addWidget(self.tabs)
@@ -499,7 +501,7 @@ class PreviewDialog(QDialog):
         inner = QVBoxLayout(page)
 
         self.filter_input = QLineEdit()
-        self.filter_input.setPlaceholderText("Filter by card, change, safety, or badge…")
+        self.filter_input.setPlaceholderText("Filter by card, change, or status…")
         self.filter_input.setClearButtonEnabled(True)
         inner.addWidget(self.filter_input)
 
@@ -571,7 +573,9 @@ class PreviewDialog(QDialog):
         if plan.warnings:
             parts.append(f"{len(plan.warnings)} warning{'s' if len(plan.warnings) != 1 else ''}")
         if not parts:
-            parts.append("Everything provable is ready to apply" if writes else "Nothing in scope")
+            parts.append(
+                "Everything safe to fix is ready to apply" if writes else "Nothing to fix here"
+            )
         self.sub_label.setText(" · ".join(parts))
         self.scope_label.setText(preview.scope_label)
 
@@ -584,7 +588,7 @@ class PreviewDialog(QDialog):
 
         self.tabs.setTabText(0, f"Changes ({len(writes)})")
         self.reasons_view.setPlainText("\n".join(self._reason_lines(preview)))
-        self.tabs.setTabText(1, f"Not fixable ({len(plan.reasons)})")
+        self.tabs.setTabText(1, f"Left alone ({len(plan.reasons)})")
         self.warnings_view.setPlainText("\n".join(plan.warnings))
         self.tabs.setTabText(2, f"Warnings ({len(plan.warnings)})")
         has_reasons = bool(plan.reasons)
@@ -718,8 +722,7 @@ def _finish_apply(
     field_problems = preflight_fields(col, decision)
     if field_problems:
         showInfo(
-            "Nothing was written — the configured fields do not match this note type:\n\n"
-            + "\n".join(field_problems),
+            "\n".join(apply_result_lines(modified=0, writes=0, problems=field_problems)),
             parent=parent,
         )
         return
@@ -752,34 +755,34 @@ def _finish_apply(
     if modified:
         notify_collection_changed(browser=browser)
     if problems:
-        lines = [
-            f"Applied {writes} change(s) to {modified} card(s).",
-            f"{len(problems)} check(s) failed after the change was written:",
-        ]
-        lines.extend(f"• {problem}" for problem in problems[:5])
-        if len(problems) > 5:
-            lines.append(f"… and {len(problems) - 5} more — see the run log.")
-        lines.append(
-            "Each line names a card the add-on re-read and could not confirm: "
-            "the change is applied, but the card is not fully consistent "
-            "(for example, a furigana that does not match its sentence)."
+        # ``writes`` counts planned rows; with no run log the pass aborted
+        # before touching SQLite, so nothing actually changed.
+        wrote = writes if log_path is not None else 0
+        showInfo(
+            "\n".join(
+                apply_result_lines(
+                    modified=modified,
+                    writes=wrote,
+                    problems=problems,
+                    skipped=len(decision.skipped),
+                )
+            ),
+            parent=parent,
         )
-        lines.append("Undo: Tools → “Mining Fixer: undo last run”.")
-        showInfo("\n".join(lines), parent=parent)
         return
     if decision.skipped:
-        lines = [
-            f"Applied {writes} change(s) to {modified} card(s).",
-            f"{len(decision.skipped)} card(s) changed since the preview and were left alone.",
-        ]
-        if log_path is not None:
-            lines.append("Undo: Tools → “Mining Fixer: undo last run”.")
-        showInfo("\n".join(lines), parent=parent)
+        showInfo(
+            "\n".join(
+                apply_result_lines(
+                    modified=modified,
+                    writes=writes,
+                    skipped=len(decision.skipped),
+                )
+            ),
+            parent=parent,
+        )
         return
-    tooltip(
-        f"Mining Fixer: fixed {modified} card(s) · {writes} change(s) · undo in Tools.",
-        parent=parent,
-    )
+    tooltip(apply_result_tooltip(modified, writes), parent=parent)
 
 
 def apply_pending(col, pending, browser=None, parent=None) -> None:

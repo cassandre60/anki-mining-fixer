@@ -133,9 +133,12 @@ def test_a_guarded_row_says_review_and_why():
     )
     assert (
         model.data(model.index(0, 3), Qt.ItemDataRole.DisplayRole)
-        == "review: fragment not recoverable"
+        == "review: the card's original text would be lost"
     )
-    assert "fragment" in model.data(model.index(0, 3), Qt.ItemDataRole.ToolTipRole).lower()
+    assert (
+        "lose the card's current text"
+        in model.data(model.index(0, 3), Qt.ItemDataRole.ToolTipRole).lower()
+    )
 
 
 def test_filter_matches_note_field_change_and_badges():

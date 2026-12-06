@@ -98,10 +98,10 @@ SOURCE_GUARDS = frozenset({"divergent-parents", "far-from-source"})
 
 #: Guards about the *sentence text*: only the text unit is dropped.
 TEXT_GUARDS = (
-    ("fragment-not-recoverable", "sentence left alone — fragment not recoverable"),
-    ("cloze-anchor-not-unique", "sentence left alone — tested word not unique"),
-    ("stale-fragment-furigana-risk", "sentence left alone — would strand fragment ruby"),
-    ("paired-with-expansion", "sentence left alone — paired with a guarded expansion"),
+    ("fragment-not-recoverable", "sentence left alone — the card's original text would be lost"),
+    ("cloze-anchor-not-unique", "sentence left alone — the word appears more than once"),
+    ("stale-fragment-furigana-risk", "sentence left alone — the furigana would not match"),
+    ("paired-with-expansion", "sentence left alone — linked to a change that needs a check"),
 )
 
 #: Reasons that are worth reporting but are not a decision for the user.

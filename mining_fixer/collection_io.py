@@ -430,7 +430,8 @@ def plan_preview(
         records.sort(key=lambda r: r.note_id, reverse=True)
         last_n = int(cfg.get("preview_last_n") or DEFAULT_PREVIEW_LAST_N)
         scope = [r.note_id for r in records[:last_n]]
-        scope_label = f"newest {len(scope)} note(s) in “{deck_name}”"
+        noun = "note" if len(scope) == 1 else "notes"
+        scope_label = f"newest {len(scope)} {noun} in “{deck_name}”"
     else:
         wanted = list(dict.fromkeys(int(nid) for nid in scope_note_ids))
         for note_id in wanted:
@@ -450,16 +451,15 @@ def plan_preview(
         scope, _unknown = scope_from_selection(wanted, by_id)
         if not scope:
             return Preview(
-                error=(
-                    f"None of the {len(wanted)} selected note(s) use note type “{note_type_name}”."
-                ),
+                error=(f"The selection uses a different note type (“{note_type_name}”)."),
                 excluded=tuple(excluded),
                 missing=tuple(missing),
                 scope_label=f"selection ({len(wanted)} selected)",
             )
-        scope_label = f"selection ({len(scope)} note(s))"
+        noun = "note" if len(scope) == 1 else "notes"
+        scope_label = f"selection ({len(scope)} {noun})"
         if missing:
-            scope_label += f" · {len(missing)} selected note(s) no longer exist"
+            scope_label += f" · {len(missing)} selected notes no longer exist"
 
     neighbours: list[int] = []
     if expand_neighbours and bool(cfg.get("fix_neighbours", True)):

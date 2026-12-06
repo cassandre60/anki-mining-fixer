@@ -45,14 +45,18 @@ anything and without risking a field they have hand-edited.
    add-on touching the live collection at all.
 4. **Read the run.** Every run also produces a Markdown report (per-card
    table) and a JSON plan log (every old value) for auditing outside Anki.
-5. **Fix while reviewing.** The back of a configured card carries a small
-   control rendered by the add-on (never by editing the card template), floating
-   in the reviewer's bottom-right corner so it takes no layout space. It appears
-   **only when the add-on has work to do** — the card or a same-line neighbour
-   needs a row. Nothing to fix, no source sibling, a guard, or a locked card
-   shows no control at all. One click applies the same fix the dialogs apply;
-   the control then stays as a green **Fixed ✓** on that card until the next
-   card.
+5. **Fix while reviewing.** A configured card carries a small control rendered
+   by the add-on (never by editing the card template), floating in the
+   reviewer's bottom-right corner so it takes no layout space. The answer side
+   shows it **only when the add-on has work to do** — the card or a same-line
+   neighbour needs a row. The question side shows it only when the card's **own
+   front** is broken: the bold on the mined word is missing, wrong or
+   duplicated, the sentence is a fragment or blank, or the front shows a
+   headword instead of a sentence. A neighbour's repair or a back-only fix
+   never interrupts the question. Nothing to fix, no source sibling, a guard,
+   or a locked card shows no control at all. One click applies the same fix the
+   dialogs apply; the control then stays as a green **Fixed ✓** on that side
+   until the next card.
 6. **Change settings.** Tools → *Mining Fixer: settings...* opens one window
    for the reviewer control, the fix dimensions, the sentence-repair rules,
    scope, tags, the shortcut and the advanced field lists. It writes the same
@@ -79,6 +83,10 @@ anything and without risking a field they have hand-edited.
   parents, unreadable provenance) becomes a visible reason or warning.
 - **Offline.** No network access of any kind.
 - **Reversible.** Every write carries its old value in a run log.
+- **Say whether the card is fixed, in plain words.** User-facing text leads
+  with the outcome — **Fixed ✓**, *Nothing was changed* — and states any caveat
+  afterwards without internal jargon (`note <id>`, "check failed", raw field
+  names). Technical provenance stays in tooltips and the run report.
 
 ## Non-goals
 

@@ -1884,6 +1884,72 @@ def test_regeneration_protects_user_authored_ruby_context():
     assert not any(w.op == OP_REGENERATE_FURIGANA for w in plan.writes)
 
 
+def test_regeneration_protects_user_authored_context_inserted_mid_ruby():
+    # Bug 無口: user adds an extra hint/aside line *inside* Sentence (furigana)
+    # (not on the front, not a speaker tag, not prefix/suffix enclosure) while
+    # Sentence itself is unchanged. The ruby still contains every sentence
+    # character in order plus real inserted text, so `norm_sent in norm_base`
+    # is False — but Q-D11 user-authored context must NOT be clobbered.
+    sentence = "けど どんなヤツかは知らないよ<br>あいつ 無口だからさ"
+    clean_ruby = "けどどんなヤツかは 知[し]らないよ<br>あいつ 無口[むくち]だからさ"
+    current_ruby = "けどどんなヤツかは 知[し]らないよ<br>んなっ…<br>あいつ 無口[むくち]だからさ"
+    target = _regen_card(1, sentence, furigana=current_ruby)
+    plan = build_plan(
+        [target],
+        REGEN_CFG,
+        scope_note_ids=[1],
+        furigana_generator=_generator(clean_ruby),
+    )
+    assert not any(w.op == OP_REGENERATE_FURIGANA for w in plan.writes)
+    assert not any(w.field == FURIGANA_FIELD and w.default_checked for w in plan.writes)
+    assert not any(w.field == "Sentence" and w.default_checked for w in plan.writes)
+
+
+def test_regeneration_still_removes_punctuation_only_mining_junk_mid_ruby():
+    # Same shape, but the extra inserted text is punctuation-only mining junk
+    # (not user content): stale ruby is still regenerated. Guards the 無口 fix
+    # against over-protecting.
+    sentence = "このたび こども美術展において"
+    target = _regen_card(1, sentence, furigana="この‐たび こども美術展において")
+    plan = build_plan(
+        [target],
+        REGEN_CFG,
+        scope_note_ids=[1],
+        furigana_generator=_generator("この[この]たびこども 美術展[びじゅつてん]において"),
+    )
+    assert any(w.op == OP_REGENERATE_FURIGANA for w in plan.writes)
+
+
+def test_regeneration_protects_user_authored_ruby_when_a_local_sentence_write_is_queued():
+    # Owner report (見学): manually trimmed Sentence (hints removed from the
+    # front, kept in Sentence (furigana) on the back); a queued *own*
+    # markup-only bold on Sentence must NOT switch off the
+    # user-authored-ruby-context protection (Q-D11), so no furigana
+    # regeneration is emitted and the kept hints stay as they are.
+    target = rec(
+        1,
+        {
+            "Expression": "見学",
+            "reading": "けんがく",
+            "furigana": "見学[けんがく]",
+            "cloze-body": "見学",
+            "Sentence": "見学に行きました",  # hints trimmed; no bold yet
+            "Sentence (furigana)": "（ヒント）見学[けんがく]に行きました",  # kept on back
+        },
+    )
+    plan = build_plan(
+        [target],
+        REGEN_CFG,
+        scope_note_ids=[1],
+        furigana_generator=_generator("見学[けんがく]に行きました"),
+    )
+    # A checked markup-only Sentence write is queued (proving `pending` is set)...
+    assert any(w.op == OP_BOLD_CLOZE_WORD and w.field == "Sentence" for w in plan.writes)
+    # ...yet user-authored context in Sentence (furigana) is not clobbered.
+    assert not any(w.op == OP_REGENERATE_FURIGANA for w in plan.writes)
+    assert not any(w.field == FURIGANA_FIELD and w.default_checked for w in plan.writes)
+
+
 def test_regeneration_warns_once_when_no_generator_is_available():
     plan = build_plan(
         [_regen_card(1, "見出しはこうニャ！"), _regen_card(2, "見出しはこうニャ！")],
@@ -2227,6 +2293,42 @@ def test_expression_repair_can_be_switched_off():
     assert expression_rows(plan) == []
     # Not reported as a new anomaly either — the card simply stays untouched.
     assert plan.reasons.get(HITONIGIRI.note_id) == "no-parent-that-fills"
+
+
+def test_expression_repair_removes_html_markup_when_rendered_spelling_already_matches():
+    # Regression (card 1724505441635): a `<b><span …>…</span></b>` wrapper in
+    # Expression renders as the correct word, but matching normalizes it away
+    # and the field is never written back as plain text. The furigana base
+    # already matches; the only fix owed is markup removal.
+    raw_expression = '<b><span style="font-weight: 400;">思う</span></b>'
+    target = rec(
+        1724505441635,
+        {
+            **BASE,
+            "Expression": raw_expression,
+            "reading": "おもう",
+            "furigana": "思[おも]う",
+            "Sentence": "俺はあの人が綺麗だと<b>思う</b>。",
+            "Sentence (furigana)": "俺[おれ]はあの 人[ひと]が 綺麗[きれい]だと 思[おも]う。",
+            "Sentence Audio": "[sound:a.mp3]",
+            "Picture": '<img src="p.webp">',
+            "Translation": "I think that person looks pretty.",
+            "Source": "show (1m02s)",
+            "cloze-prefix": "俺はあの人が綺麗だと",
+            "cloze-body": "思う",
+            "cloze-suffix": "。",
+        },
+    )
+    plan = build_plan([target], EXPR_REPAIR_CFG, scope_note_ids=[1724505441635])
+    rows = expression_rows(plan)
+    assert len(rows) == 1
+    write = rows[0]
+    assert write.op == OP_REPAIR_EXPRESSION
+    assert write.field == "Expression"
+    assert write.old_value == raw_expression
+    assert write.new_value == "思う"
+    assert write.default_checked
+    assert strip_renderable(write.new_value) == strip_renderable(write.old_value)
 
 
 def test_expression_repair_is_inert_when_the_furigana_matches_the_expression():

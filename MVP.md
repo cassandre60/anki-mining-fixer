@@ -17,7 +17,7 @@ the collection never touched by anything the dialog did not show.
 |---|---|---|
 | Scene completion (full sentence, furigana, audio, picture, timestamped source) | `matching.find_scene_parents`, `plan._scene_writes_for` | golden fixture, byte-exact |
 | Word backfill (`Pitch Accent`, `Frequency`, `Word Audio`, `furigana`, `reading`; definitions are never copied) | `matching.word_groups`, `plan._word_writes_for` | unit tests + real-collection run |
-| Bold repair when `Sentence` has no bold term (cloze-body → Expression verbatim → surface form; clause-like Expressions refused, listening cards skipped) | `plan._bold_repair_for`, `plan._expression_is_word_like`, `plan._is_listening` | 鬱病 verified end to end; 2026-11-16 census classified 2,136 no-bold cards |
+| Bold repair when `Sentence` has no bold term (cloze-body → Expression verbatim → surface form; clause-like Expressions refused, listening cards skipped) | `plan._bold_repair_for`, `plan._expression_is_word_like`, `plan.is_listening_front` | 鬱病 verified end to end; 2026-11-16 census classified 2,136 no-bold cards |
 | Subtitle-noise repair (`flatten-div-blocks`, `strip-arrows`, `join-speaker-lines`, `strip-inline-readings`; `<br>`/padding kept as mined) — on by default | `normalize.repair_sentence`, `plan._sentence_repair_write`, `batch.py` tier | `tests/test_normalize.py`, `test_plan.py`, `test_batch.py` |
 | Inline show-specific readings (`本町(ほんちゅう)`) stripped from `Sentence` and moved into the ruby as `本町[ほんちゅう]` — one atomic operation, on by default | `normalize.detect_inline_readings`, `normalize.override_furigana_reading`, `plan.build_plan` | `tests/test_normalize.py`, `test_plan.py`; 309/315 real inline-reading cards in the configured deck |
 | Scope propagation to the same subtitle line (shared `Sentence Audio`, contained fragments and a fragment's scene parent), checkbox on by default | `plan.expand_scope_with_neighbours`, `collection_io.plan_preview`, `preview_dialog.py`, `batch_dialog.py` | `tests/test_plan.py` (`test_neighbour_expansion_*`), `test_batch.py`; Ring 3 pending |
@@ -27,7 +27,7 @@ the collection never touched by anything the dialog did not show.
 | Empty-definition cleanup (clears only a definition that renders as nothing) | `normalize.is_empty_glossary_shell`, `plan._empty_glossary_writes` | `tests/test_normalize.py`, `test_plan.py`; on by default |
 | Definition line-break trim (removes a leading/trailing line break from `Definition`, markup-only) | `normalize.trim_definition_line_breaks`, `plan._definition_break_writes` | `tests/test_normalize.py`, `test_plan.py`; on by default |
 | One-click bulk fix: every configured dimension in one pass, no options to tick, config keys as the escape hatch | `batch.default_ops`, `batch_dialog.BatchDialog` | `tests/test_batch.py`; owner decision 2026-11-16 |
-| Reviewer answer-side control: hidden unless the real plan has work; one click applies the fix (same-line neighbours included), leaves **Fixed ✓** on that card, no template edit, floating bottom-right with no layout space | `reviewer_status.py`, `__init__._on_card_will_show`, `__init__._on_js_message` | `tests/test_reviewer_status.py`, `tests/test_addon_load.py`; Ring 3 manual pass pending |
+| Reviewer side-aware control: answer side hidden unless the real plan has work; question side only when the card's own front is broken (the bold on the mined word is missing/wrong/duplicated, fragment/blank sentence, headword-only front, never a neighbour or back-only row); one click applies the fix (same-line neighbours included), leaves **Fixed ✓** on the clicked side, no template edit, floating bottom-right with no layout space | `reviewer_status.py`, `plan.is_listening_front`, `__init__._on_card_will_show`, `__init__._on_js_message` | `tests/test_reviewer_status.py`, `tests/test_addon_load.py`; Ring 3 manual pass pending |
 | Settings window: reviewer control, fix dimensions, sentence rules, scope, tags, shortcut, advanced field lists; writes the existing config keys | `settings_model.py`, `settings_dialog.py` | `tests/test_settings_model.py`, `tests/test_addon_load.py` (menu action); Ring 3 manual pass pending |
 | Scene-propagation gate (`batch_scene_propagation`: off removes scene fills at plan time) | `plan.build_plan` | `tests/test_plan.py` (scene-off gate) |
 | Tag union from contributing sources (never removes) | `plan._tags_write_for` | golden test pins 診察 = `asbplayer yomitan` |
@@ -72,7 +72,7 @@ the collection never touched by anything the dialog did not show.
 ## Acceptance criteria (every release)
 
 - `ruff check .` and `ruff format --check .` clean; `python3 -m pytest` green
-  (438 tests with Anki installed).
+  (480 tests with Anki installed).
 - CI (`tests` workflow) green on the released commit.
 - The golden fixture test still reproduces the author's manual fix
   byte-for-byte on all five fields.

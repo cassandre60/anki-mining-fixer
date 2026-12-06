@@ -45,7 +45,14 @@ from .collection_io import (
 )
 from .matching import NoteRecord
 from .replan import ReplanQueue, ReplanRequest
-from .report import GLANCE_LIMIT, change_lines, op_breakdown, render_batch_summary
+from .report import (
+    GLANCE_LIMIT,
+    apply_result_lines,
+    apply_result_tooltip,
+    change_lines,
+    op_breakdown,
+    render_batch_summary,
+)
 
 #: The scope checkbox, worded so the user knows exactly what it widens.
 NEIGHBOUR_LABEL = "Also fix the other cards mined from the same subtitle line"
@@ -442,54 +449,36 @@ def _finish_batch(col, pending, browser=None, parent=None) -> None:
     )
     if result.modified:
         notify_collection_changed(browser=browser)
-    if not result.writes:
-        lines = ["Nothing was written."]
-        if decision.skipped:
-            by_reason: dict[str, int] = {}
-            for skipped in decision.skipped:
-                by_reason[skipped.reason] = by_reason.get(skipped.reason, 0) + 1
-            lines.append(
-                "Skipped: "
-                + ", ".join(f"{count} {reason}" for reason, count in sorted(by_reason.items()))
-            )
-        showInfo("\n".join(lines), parent=parent)
-        return
-    if result.problems and result.log_path is None:
+    # ``writes`` counts planned rows; with no run log the pass aborted before
+    # touching SQLite, so nothing actually changed.
+    wrote = result.writes if result.log_path is not None else 0
+    if not wrote:
         showInfo(
-            "Nothing was written — preflight or safety backup aborted the run:\n\n"
-            + "\n".join(result.problems),
+            "\n".join(
+                apply_result_lines(
+                    modified=0,
+                    writes=0,
+                    problems=result.problems,
+                    skipped=len(decision.skipped),
+                )
+            ),
             parent=parent,
         )
         return
-    if result.problems:
-        lines = [
-            f"Fixed {result.modified} card(s) · {result.writes} change(s).",
-            f"{len(result.problems)} check(s) failed after the change was written:",
-        ]
-        lines.extend(f"• {problem}" for problem in result.problems[:5])
-        if len(result.problems) > 5:
-            lines.append(f"… and {len(result.problems) - 5} more — see the run log.")
-        lines.append(
-            "Each line names a card the add-on re-read and could not confirm: "
-            "the change is applied, but the card is not fully consistent "
-            "(for example, a furigana that does not match its sentence)."
-        )
-        lines.append('Undo: Tools → "Mining Fixer: undo last run".')
-        showInfo("\n".join(lines), parent=parent)
-        return
-    if decision.skipped:
+    if result.problems or decision.skipped:
         showInfo(
-            f"Fixed {result.modified} card(s) · {result.writes} change(s).\n"
-            f"{len(decision.skipped)} card(s) changed since the preview and were left alone.\n"
-            'Undo: Tools → "Mining Fixer: undo last run".',
+            "\n".join(
+                apply_result_lines(
+                    modified=result.modified,
+                    writes=wrote,
+                    problems=result.problems,
+                    skipped=len(decision.skipped),
+                )
+            ),
             parent=parent,
         )
         return
-    tooltip(
-        f"Mining Fixer: fixed {result.modified} card(s) · {result.writes} change(s) · "
-        "undo in Tools.",
-        parent=parent,
-    )
+    tooltip(apply_result_tooltip(result.modified, wrote), parent=parent)
 
 
 def open_batch_dialog(scope_note_ids=None, browser=None) -> None:

@@ -142,7 +142,7 @@ below, never as silent scope creep inside a coding session.
 | T33 | `test_plan.py` (`test_bold_repair_covers_full_inflected_verb_not_bare_stem`); closes #11 |
 | T34 | `test_normalize.py` (`test_normalize_parens_*`), `test_plan.py` (Sentence-field-only scope, shipped default); issue #16 |
 | T35 | `test_plan.py` (`test_expansion_anchors_on_inflected_verb_surface_issue_15`, `test_bold_repair_covers_nominalized_adjective_span`); closes #15, #17 |
-| T37 | `tests/test_reviewer_status.py` (status mapping, HTML escaping, bridge parsing), `tests/test_addon_load.py` (hook registration, `reviewAnswer`-only rendering, locked state, bridge routing), `tests/test_notify_collection_changed.py` (reset/reload flags); live-GUI pass is Ring 3 |
+| T37 | `tests/test_reviewer_status.py` (status mapping, HTML escaping, bridge parsing), `tests/test_addon_load.py` (hook registration, `reviewAnswer` rendering, locked state, bridge routing), `tests/test_notify_collection_changed.py` (reset/reload flags); live-GUI pass is Ring 3 |
 | T38 | `tests/test_preview_model.py` (4-column model, `ready`/`review:` safety, tooltip provenance), `tests/test_report_summary.py` (`change_summary`, `safety_label`, `op_breakdown`), `tests/test_reviewer_status.py` (detail wording); live-GUI pass is Ring 3 |
 | T39 | `tests/test_settings_model.py` (key coverage, coercion, validation, JSON round-trip, merge), `tests/test_addon_load.py` (Tools settings action); live window is Ring 3 |
 
@@ -162,7 +162,7 @@ below, never as silent scope creep inside a coding session.
   characters — clause-like Expressions reported as
   `expression-not-word-like`, never bolded; over-long words skipped
   conservatively) applied to both expression-derived tiers, and the
-  template's listening predicate (`plan._is_listening`: tag + usable
+  template's listening predicate (`plan.is_listening_front`: tag + usable
   audio, or no Definition/Extended definition/Frequency with Sentence
   Audio — Frequency-without-glosses stays repaired). Inflected matching
   stays open (BULK_FIX slice 8; 278 census cards). Ring 3 battery
@@ -474,8 +474,8 @@ below, never as silent scope creep inside a coding session.
   the layer boundary is unchanged. `reviewer_control` (default true) remains
   the on/off key; the settings window (T39, issue #27) exposes it. Pinned by
   `tests/test_reviewer_status.py`,
-  `tests/test_addon_load.py` (hook registration, `reviewAnswer`-only
-  rendering, hidden clean/locked states, fixed feedback, bridge routing) and
+  `tests/test_addon_load.py` (hook registration, hidden clean/locked
+  states, fixed feedback, bridge routing) and
   `tests/test_notify_collection_changed.py` (the reset/reload flags); the
   live-GUI pass is a Ring 3 manual step (`TEST_STRATEGY.md`).
 - **T38 — Dialogs read at a glance (display-only UI pass).** The preview's
@@ -555,7 +555,7 @@ below, never as silent scope creep inside a coding session.
   detection (B11), not clause detection. The punctuation/ending/length gate
   stays.
 - **B11 — Listening cards with shell-only definitions are misclassified.**
-  Shipped as T26: `plan._is_listening` now treats shell-only definitions as empty
+  Shipped as T26: `plan.is_listening_front` now treats shell-only definitions as empty
   (`is_empty(v) or is_empty_glossary_shell(v)`) on both definition fields.
   Resolves the 216 misclassified cards in the configured deck; pinned in
   `test_plan.py`.
@@ -566,7 +566,7 @@ below, never as silent scope creep inside a coding session.
   Line 1097 previously treated any base mismatch on unedited sentences as "stale"
   and generated a replacement, which would have destroyed all 2,847 hand-crafted
   cards on an 18,000-card batch run. Added user-context guard to `plan._furigana_write`:
-  on unedited sentences (`pending is None`), if `Sentence (furigana)` contains
+  on unedited sentences, if `Sentence (furigana)` contains
   speaker tags omitted from the front (`ruby_speaker and not sent_speaker`) or
   encloses the front sentence, the field is protected and never overwritten.
   Pinned in `test_plan.py` (`test_regeneration_protects_user_authored_ruby_context`).
@@ -602,6 +602,24 @@ below, never as silent scope creep inside a coding session.
   `tests/test_addon_load.py::test_reviewer_status_reuses_one_deck_snapshot_per_epoch`
   and `::test_reviewer_snapshot_is_dropped_on_every_watched_epoch_change`.
   Per-card `build_plan` CPU / MeCab work is not removed.
+- **T42 — Reviewer control on a broken front (owner ask 2026-12-06).** The
+  Reviewer control was answer-only, so a card whose own question side was
+  unreadable (the reported 何じゃ card: a sentence with no visible bold target)
+  forced the learner to reveal the answer before it could be fixed. Now
+  `card_will_show` also renders it for `reviewQuestion`, gated by
+  `reviewer_status.Status.front`: the card's own selected rows must repair what
+  the front shows — `bold_cloze_word` with no stored bold and no complete cloze
+  trio, `expand_sentence`, a blank front (`fill` into `Sentence` while
+  `Expression` is empty), or `repair_expression` while `Sentence` is empty. A
+  neighbour-only, back-only or cosmetic row, and an audio-only listening
+  front, never qualify. A prefetched status is cached for the answer and
+  injected on the question only when `front` is set; the clicked fix's own
+  lifecycle is the sole override. The question is redrawn in place with
+  `_showQuestion(question, answer, bodyclass)` carrying both fresh sides, and
+  the green `Fixed ✓` stays on the side that was clicked. The listening
+  predicate became public (`plan.is_listening_front`) for the pure status
+  module. QUALITY Q-A12; pinned in `tests/test_reviewer_status.py` and
+  `tests/test_addon_load.py`; the live-GUI pass is Ring 3.
 - **B9 — Dictionary spelling for kana expressions** (owner ask 2026-11-16;
   text in [`FUTURE_FEATURES.md`](FUTURE_FEATURES.md) §F2, design in
   [`BULK_FIX.md`](BULK_FIX.md) dimension 4 / slice 4). Rewrite a kana-only

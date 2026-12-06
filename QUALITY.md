@@ -61,7 +61,7 @@ first, with the reason.
   template front is audio-only are skipped entirely — the sentence is not
   displayed: either a `listening` tag with usable audio, or no
   `Definition`/`Extended definition`/`Frequency` with `Sentence Audio`
-  present (`plan._is_listening`, verified against the template). Ambiguity
+  present (`plan.is_listening_front`, verified against the template). Ambiguity
   — several occurrences or several candidates — is never resolved by
   guessing. The word is located under **width folding**: a subtitle dump can
   carry half-width katakana (`ｽﾍﾟｸﾄﾗﾑ`) where the mined word and its furigana
@@ -91,7 +91,10 @@ first, with the reason.
   recovery). Definitions are never copied at all (`FIELD_NEVER_COPY`).
 - **Q-D9 — Media is verified on disk** before a media fill is offered; a
   missing file drops the row with a warning instead of writing a dead
-  reference.
+  reference. A quoted `<img src>` is read whole
+  (`fieldconfig.image_files`/`applier`), so a Yomitan picture named with an
+  apostrophe (`The_Ancient_Magus'_Bride_...webp`) is checked by its real
+  filename — not a truncated one that would look missing.
 - **Q-D10 — Sentence repair touches only configured noise.** The
   `repair_sentence` op rewrites a note's own `Sentence` and nothing else,
   and only through the rules configured in `sentence_repair_rules`. The
@@ -176,10 +179,24 @@ first, with the reason.
   the completion is demoted (`stale-fragment-furigana-risk`) rather than
   leaving the old ruby under the new text.
   **Protection for user-authored ruby context (owner report 2026-11-21):**
-  On unedited sentences (`pending is None`), a non-empty `Sentence (furigana)`
+  On unedited sentences, a non-empty `Sentence (furigana)`
   is never overwritten as stale when it carries user-authored context —
   speaker tags on the back omitted from the front (`ruby_speaker and not sent_speaker`,
   e.g. `（炭治郎）`) or enclosing context (`norm_sentence_match(sentence) in norm_sentence_match(base)`).
+  Enclosing context also covers real inserted user content, not just
+  prefix/suffix: when `norm_sentence_match(base)` keeps every sentence
+  character in order *and* adds inserted kana/kanji (a hint/aside, e.g.
+  an extra `んなっ…` line in ruby; bug 無口), it is protected too;
+  punctuation-only mining junk (`‐`/`-`, `…`, `【…】`, `×`) still
+  regenerates (`_has_inserted_user_context`).
+  A queued *own* small change to `Sentence` in the same run does not count as
+  "edited" and does not switch the guard off: markup-only `bold_cloze_word`
+  (rendered text unchanged) and noise-removal `repair_sentence` leave
+  user-authored ruby context intact (owner report: manually trimmed `Sentence`
+  + hints kept in `Sentence (furigana)`); the sentence is checked against what
+  the plan will actually leave behind. Only a scene `expand_sentence`
+  (genuinely rewrites `Sentence`) disables it, and the inline-reading override
+  (Q-C10, `allow_override`) always rebuilds.
   The user intentionally omits speaker tags from the front so as not to
   reveal the answer, while keeping them on the back for character voice;
   blind regeneration must never clobber that hand-crafted context.
@@ -200,14 +217,21 @@ first, with the reason.
   seam and no hand-written kana→kanji table — the note itself is the oracle.
   Guards, each a reported reason instead of a guess: `reading_from_furigana(furigana)`
   must equal the note's normalized `reading` field (the furigana must describe *this*
-  word); the base must differ from the Expression, contain kanji and be
-  word-like (the Q-D3 gate); and the rewrite must be either a **kanji
+  word); for a spelling change the base must differ from the Expression, contain kanji
+  and be word-like (the Q-D3 gate); and the rewrite must be either a **kanji
   completion** (the base's kanji set strictly extends the Expression's:
   ひと握り → 一握り, とっておき → 取って置き) or an **inflection normalization to dictionary
   lemma** (identical kanji set in identical order sharing the initial stem:
   倍にして → 倍にする, 決まってる → 決まる). A kanji-dropping kana preference
   (気付き → 気づき) or different-kanji substitution (美味い → 上手い) remains refused
   and reported (`expression-repair-not-a-kanji-completion`), never written.
+  Separately, a **markup-only** rewrite is approved when the raw `Expression`
+  differs from its rendered plain form, the rendered spelling already equals
+  the furigana base, no spelling change is owed, and
+  `strip_renderable(new) == strip_renderable(old)`; HTML wrappers such as
+  `<b><span style="font-weight: 400;">思う</span></b>` become `思う`, with the
+  old raw value kept in the run log. A kanji/reading spelling change is never
+  combined with markup cleanup to smuggle past the spelling guards above.
   `furigana_base` also treats HTML `<ruby>`/`<rt>` markup as an unusable oracle
   (its `<rt>` text would corrupt the base into `温あたためる`). The write is deferred
   when a word-level write is queued for the note — those values come from the old
@@ -512,6 +536,10 @@ first, with the reason.
   touched, an interrupted or crashed run is immediately reversible via Tools →
   Mining Fixer: undo last run without multi-second UI freezing or review history
   loss. A partial write is reported rather than silently accepted.
+  Verification is scoped to the fields this Apply wrote: a pre-existing quirk
+  elsewhere on the note (a media file that was already missing, an old double
+  bold) is not reported as this run's failed check, so the result answers
+  "was the card fixed?" instead of raising an unrelated alarm.
 - **Q-A7 — The configured fields must exist on the note type.** Field names
   are checked against the live note type before any write
   (`collection_io.preflight_fields`); drift aborts the run instead of raising
@@ -563,29 +591,44 @@ first, with the reason.
   asserts each previously guarded field is still proposed (Q-A2's fixpoint
   gate alone is insufficient because it asks the planner to referee itself).
 - **Q-A12 — The Reviewer control is an explicit Apply, never a second policy.**
-  The back of a configured card carries a control rendered only at display
-  time (`gui_hooks.card_will_show`, `kind == "reviewAnswer"`,
+  A configured card carries a control rendered only at display time
+  (`gui_hooks.card_will_show`, `kind` `reviewAnswer` or `reviewQuestion`,
   `reviewer_status.render_control`); the card template and fields are never
   edited. Rules:
-  - **Answer side only.** The render filter accepts `kind == "reviewAnswer"`
-    and the update path checks `reviewer.state == "answer"` before touching the
-    DOM. A status prefetched while the question is on screen is cached, never
-    injected into the question side.
-  - **Visible only when actionable.** The control appears only for `NEEDS`
-    (the plan selects rows for the card or its same-line neighbours),
+  - **The side follows the defect.** The answer side shows any selected row
+    (`reviewAnswer`). The question side (`reviewQuestion`) shows a control only
+    when the card's **own front** is critically broken: the bold on the mined
+    word is missing, on the wrong word, or duplicated (a `bold_cloze_word` row
+    adds, relocates or de-duplicates it; when the stored `Sentence` has no
+    `<b>`, a complete cloze trio already supplies the bold, so that card stays
+    answer-side), a fragment sentence (`expand_sentence`), a blank front (`fill`
+    into `Sentence` while `Expression` is empty), or a headword the front shows
+    instead of a sentence (`repair_expression` while `Sentence` is empty). A
+    neighbour's repair, a back-only or cosmetic row, and a listening
+    (audio-only) front never set it. `Status.front` is that gate;
+    `reviewer_status.should_show_on_question` combines it with the visible
+    state.
+  - **Visibility is the same on both sides.** The control appears only for
+    `NEEDS` (the plan selects rows for the card or its same-line neighbours),
     `FIXING`, and `FIXED` (the post-click confirmation). `CLEAN`, `LEFT`,
     `LOCKED`, `CHECKING`, and `ERROR` draw **nothing visible**: while the plan
     is being checked a hidden placeholder exists so the later update cannot
     race Anki's render, then it is replaced by the control or removed. Hiding
     is presentation, not a second policy — the click still uses the same
     `batch.select` rows.
+  - **Status prefetch never leaks.** A status prefetched while the question is
+    on screen is cached for the answer, and injected into the question only
+    when `Status.front` is set. The clicked fix's own lifecycle
+    (`FIXING` → `FIXED`/clean) is the sole override, so it updates the side
+    where the click happened.
   - **Floating, no layout space.** The chip is fixed to the bottom-right
     corner with relative units and no template-specific selector. It takes no
     layout space and does not depend on the template's own controls, so a
     template change cannot reflow the card around it.
   - **Post-click feedback stays.** A successful write leaves a green `Fixed ✓`
-    on that card until the reviewer moves to another card; the question hook
-    clears it for the next card. A failed or no-op click hides the chip and
+    on that card until the reviewer moves to another card, on the side where
+    the click happened (a front fix keeps its confirmation on the question, an
+    answer fix on the answer). A failed or no-op click hides the chip and
     reports in the console/tooltip instead.
   - **Off the UI thread, and never stale.** The status is planned through
     `collection_io.plan_preview_in_background`, cached per note for one
@@ -606,11 +649,13 @@ first, with the reason.
     (`build_batch_decision`) and written through `apply_plan_to_fixpoint`
     (fixpoint, run log, `auto-filled` semantics). One fix runs at a time, and
     a second click writes nothing.
-  - **The answer stays visible.** After a write the answer is re-rendered in
-    place (`_mungeQA` + `card_will_show` + `_showAnswer`, no audio replay, no
-    study-queue re-fetch), and the Browser/EditCurrent refresh still runs
-    (Q-A9). `notify_collection_changed(reset=True)` is the fallback if the
-    in-place path is unavailable.
+  - **The current side stays visible.** After a write the current side is
+    re-rendered in place (`_mungeQA` + `card_will_show` +
+    `_showAnswer`/`_showQuestion`, the fresh answer passed along for the later
+    flip, no audio replay, no study-queue re-fetch), and the
+    Browser/EditCurrent refresh still runs (Q-A9).
+    `notify_collection_changed(reset=True)` is the fallback if the in-place
+    path is unavailable.
   - **`no-autofill` is never written**, and the control never removes a tag.
   - **The switch is explicit.** `reviewer_control` (default true) turns the
     whole control off: no render and no background probe.
