@@ -69,6 +69,7 @@ __all__ = [
     "PLAN_VERSION",
     "Plan",
     "PlannedWrite",
+    "PreparedSources",
     "build_plan",
     "expand_scope_with_neighbours",
     "scope_from_selection",
@@ -2474,10 +2475,99 @@ def _tags_write_for(
     )
 
 
+@dataclass
+class PreparedSources:
+    """Deck-wide structures one snapshot reuses across plans.
+
+    The planner rebuilt these on every call: the id map, the audio-bearing
+    parents, the episode/audio maps, and a ``word_key`` pass over every
+    record. They depend only on the records (and the media gate), so a caller
+    that plans the same snapshot repeatedly — the Reviewer per card, the Apply
+    fixpoint per pass — builds them once and hands them in.
+
+    Treat as immutable. ``cache`` is the shared normalized-sentence cache: it
+    may grow as matching runs, but no record is ever mutated.
+    """
+
+    records: tuple[NoteRecord, ...]
+    by_id: dict[int, NoteRecord]
+    parents_by_id: dict[int, NoteRecord]
+    episodes: dict[str, list[NoteRecord]]
+    audio_parents: dict[str, list[NoteRecord]]
+    groups: dict[tuple[str, str], list[NoteRecord]]
+    cache: dict[int, str]
+    sorted_ids: tuple[int, ...]
+
+    @classmethod
+    def build(
+        cls,
+        records: Iterable[NoteRecord],
+        cfg: dict,
+        media_exists=None,
+    ) -> PreparedSources:
+        """Derive every deck-wide structure once.
+
+        ``media_exists`` gates scene parents exactly as :func:`build_plan`
+        does, so a plan built from these sources filters the same parents.
+        """
+        snapshot = tuple(sorted(records, key=lambda r: r.note_id))
+        by_id = {r.note_id: r for r in snapshot}
+        cache: dict[int, str] = {}
+        if bool(cfg.get("batch_strip_inline_readings", True)):
+            # A show-specific reading annotation is a reading aid, not spoken
+            # text: the scene key must compare what the clip says. Without this
+            # a card whose parent still carries 本町(ほんちゅう) is *not*
+            # contained in that parent's block, so the whole scene is missed
+            # (issue #20).
+            for record in snapshot:
+                sentence = record.get("Sentence") or ""
+                if "(" not in sentence and "\uff08" not in sentence:
+                    continue
+                cleaned, annotations = detect_inline_readings(sentence)
+                if annotations and cleaned != sentence:
+                    cache[record.note_id] = norm_sentence_match(cleaned)
+
+        parents_by_id = {
+            r.note_id: r
+            for r in snapshot
+            if sound_files(r.get("Sentence Audio"))
+            and r.get("Sentence Audio") is not None
+            and not is_word_media(r.get("Sentence Audio"))
+            and not is_word_media(r.get("Picture"))
+            and (
+                media_exists is None
+                or all(media_exists(f) for f in sound_files(r.get("Sentence Audio")))
+            )
+        }
+        # Audio-bearing cards grouped by the episode their timestamped Source
+        # names — the fallback for a card whose own sentence is a mis-mine.
+        episodes: dict[str, list[NoteRecord]] = {}
+        audio_parents: dict[str, list[NoteRecord]] = {}
+        for record in parents_by_id.values():
+            key = _episode_key(record.get("Source"))
+            if key is not None:
+                episodes.setdefault(key, []).append(record)
+            for filename in sound_files(record.get("Sentence Audio")):
+                audio_parents.setdefault(filename, []).append(record)
+
+        return cls(
+            records=snapshot,
+            by_id=by_id,
+            parents_by_id=parents_by_id,
+            episodes=episodes,
+            audio_parents=audio_parents,
+            groups=word_groups(list(snapshot)),
+            cache=cache,
+            sorted_ids=tuple(sorted(by_id)),
+        )
+
+
 def expand_scope_with_neighbours(
     records: Sequence[NoteRecord],
     cfg: dict,
     selected_ids: Iterable[int],
+    *,
+    sources: PreparedSources | None = None,
 ) -> list[int]:
     """Expand a selection to include same-subtitle-line neighbours (B12).
 
@@ -2496,7 +2586,7 @@ def expand_scope_with_neighbours(
     ``selected_ids`` is preserved (deduplicated); added neighbours follow in
     ascending ``note_id`` order.
     """
-    by_id = {r.note_id: r for r in records}
+    by_id = {r.note_id: r for r in records} if sources is None else sources.by_id
     base_scope = list(dict.fromkeys(int(nid) for nid in selected_ids if int(nid) in by_id))
     if not base_scope:
         return []
@@ -2505,10 +2595,14 @@ def expand_scope_with_neighbours(
     min_len = int(cfg.get("min_sentence_len", 6))
     optout = cfg.get("optout_tag", "no-autofill")
 
-    sorted_records = sorted(records, key=lambda r: r.note_id)
-    sorted_ids = [r.note_id for r in sorted_records]
-
-    norm_cache: dict[int, str] = {}
+    if sources is None:
+        sorted_records = tuple(sorted(records, key=lambda r: r.note_id))
+        sorted_ids: Sequence[int] = tuple(r.note_id for r in sorted_records)
+        norm_cache: dict[int, str] = {}
+    else:
+        sorted_records = sources.records
+        sorted_ids = sources.sorted_ids
+        norm_cache = sources.cache
     audio_cache: dict[int, frozenset[str]] = {}
 
     def line_key(record: NoteRecord) -> str:
@@ -2758,6 +2852,7 @@ def build_plan(
     furigana_generator=None,
     morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
     neighbour_note_ids: Iterable[int] | None = None,
+    sources: PreparedSources | None = None,
 ) -> Plan:
     """Build the full plan.
 
@@ -2768,49 +2863,24 @@ def build_plan(
     ``furigana_generator(sentence) -> furigana | None``: optional bridge to
     the installed Japanese Support add-on's reading engine (dimension 3;
     ``None`` makes the tier report itself unavailable instead of writing).
+
+    ``sources``: prepared deck-wide structures (see
+    :class:`PreparedSources`). Pass the same instance for every plan over one
+    snapshot; when omitted they are derived here, which is what a one-off
+    call wants.
     """
     window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
     min_len = int(cfg.get("min_sentence_len", 6))
-    cache: dict[int, str] = {}
-    by_id = {r.note_id: r for r in records}
-    if bool(cfg.get("batch_strip_inline_readings", True)):
-        # A show-specific reading annotation is a reading aid, not spoken text:
-        # the scene key must compare what the clip says. Without this a card
-        # whose parent still carries 本町(ほんちゅう) is *not* contained in that
-        # parent's block, so the whole scene is missed (issue #20).
-        for record in records:
-            sentence = record.get("Sentence") or ""
-            if "(" not in sentence and "\uff08" not in sentence:
-                continue
-            cleaned, annotations = detect_inline_readings(sentence)
-            if annotations and cleaned != sentence:
-                cache[record.note_id] = norm_sentence_match(cleaned)
-
-    parents_by_id = {
-        r.note_id: r
-        for r in records
-        if sound_files(r.get("Sentence Audio"))
-        and r.get("Sentence Audio") is not None
-        and not is_word_media(r.get("Sentence Audio"))
-        and not is_word_media(r.get("Picture"))
-        and (
-            media_exists is None
-            or all(media_exists(f) for f in sound_files(r.get("Sentence Audio")))
-        )
-    }
-    # Audio-bearing cards grouped by the episode their timestamped Source
-    # names — the fallback for a card whose own sentence is a mis-mine.
-    episodes: dict[str, list[NoteRecord]] = {}
-    audio_parents: dict[str, list[NoteRecord]] = {}
-    for record in parents_by_id.values():
-        key = _episode_key(record.get("Source"))
-        if key is not None:
-            episodes.setdefault(key, []).append(record)
-        for filename in sound_files(record.get("Sentence Audio")):
-            audio_parents.setdefault(filename, []).append(record)
+    if sources is None:
+        sources = PreparedSources.build(records, cfg, media_exists)
+    cache = sources.cache
+    by_id = sources.by_id
+    parents_by_id = sources.parents_by_id
+    episodes = sources.episodes
+    audio_parents = sources.audio_parents
 
     if scope_note_ids is None:
-        scope = [r for r in records if is_blob_source(r.get("Source"))]
+        scope = [r for r in sources.records if is_blob_source(r.get("Source"))]
     else:
         scope = [by_id[nid] for nid in scope_note_ids if nid in by_id]
 
@@ -2841,18 +2911,14 @@ def build_plan(
     # the Expression rewrite must not land in the same run as them.
     word_fields = frozenset({*cfg.get("word_fill_fields", ()), "Expression"})
 
-    target_keys = {
-        word_key(t.get("Expression"), t.get("reading"), t.get("furigana")) for t in scope
-    } - {None}
-    if len(target_keys) <= 100:
-        groups: dict[tuple[str, str], list[NoteRecord]] = {}
-        if target_keys:
-            for r in records:
-                k = word_key(r.get("Expression"), r.get("reading"), r.get("furigana"))
-                if k is not None and k in target_keys:
-                    groups.setdefault(k, []).append(r)
-    else:
-        groups = word_groups(records)
+    target_keys: set[tuple[str, str]] = {
+        key
+        for t in scope
+        if (key := word_key(t.get("Expression"), t.get("reading"), t.get("furigana"))) is not None
+    }
+    groups: dict[tuple[str, str], list[NoteRecord]] = {
+        key: sources.groups[key] for key in target_keys if key in sources.groups
+    }
 
     parent_usage: dict[int, int] = {}
     scene_dimension = bool(cfg.get("batch_scene_propagation", True))
