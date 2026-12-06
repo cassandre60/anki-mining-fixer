@@ -1931,6 +1931,19 @@ def _fragment_anchored_sentence(
     return parent.replace(fragment, bolded, 1)
 
 
+def _best_agreement_group(
+    ranked: list[SceneMatch], groups: dict[tuple, list[SceneMatch]]
+) -> tuple[tuple, list[SceneMatch]]:
+    """The largest agreement group; ties break on the first-ranked member.
+
+    ``list.index`` inside the comparison key made this O(groups x ranked):
+    every group rescanned the whole ranking. ``ranked`` is a plain list of
+    unique objects, so one identity map gives the same ordering in O(ranked).
+    """
+    position = {id(match): index for index, match in enumerate(ranked)}
+    return max(groups.items(), key=lambda kv: (len(kv[1]), -position[id(kv[1][0])]))
+
+
 def _scene_writes_for(
     candidate: NoteRecord,
     matches: list[SceneMatch],
@@ -1969,9 +1982,7 @@ def _scene_writes_for(
         return [], "no-parent-that-fills"
     groups = agreement_groups(ranked)
     # Largest agreement group wins; ties break on the first-ranked member.
-    best_payload, best_members = max(
-        groups.items(), key=lambda kv: (len(kv[1]), -ranked.index(kv[1][0]))
-    )
+    best_payload, best_members = _best_agreement_group(ranked, groups)
     parent = best_members[0].parent
     agree = len(best_members)
     gap_ms = best_members[0].tier_gap_ms

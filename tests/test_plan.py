@@ -16,7 +16,7 @@ from test_golden_scene import (
     foreign_bold_sibling,
 )
 
-from mining_fixer.matching import NoteRecord, SceneParentIndex
+from mining_fixer.matching import NoteRecord, SceneMatch, SceneParentIndex
 from mining_fixer.normalize import MorphToken, furigana_base_matches, strip_renderable
 from mining_fixer.plan import (
     FURIGANA_FIELD,
@@ -33,6 +33,7 @@ from mining_fixer.plan import (
     OPS_TOUCHING_NONEMPTY,
     PLAN_VERSION,
     PlannedWrite,
+    _best_agreement_group,
     _bold_repair_for,
     _furigana_write_for,
     _retarget_bold,
@@ -3406,3 +3407,53 @@ def test_furigana_line_break_drift_is_regenerated():
     rubies = [w for w in plan.writes if w.field == FURIGANA_FIELD]
     assert len(rubies) == 1
     assert rubies[0].op == OP_REGENERATE_FURIGANA
+
+
+class _CountingSceneMatch(SceneMatch):
+    """A SceneMatch that counts equality probes (list.index compares with ==)."""
+
+    comparisons = 0
+
+    def __eq__(self, other: object) -> bool:
+        type(self).comparisons += 1
+        return super().__eq__(other)
+
+
+def _scene_match(nid: int, payload: tuple) -> _CountingSceneMatch:
+    return _CountingSceneMatch(
+        parent=rec(nid, {"Expression": f"word{nid}"}),
+        tier_gap_ms=nid,
+        exact_equal=False,
+        boundary_ok=True,
+        fillable=1,
+        fill_payload=payload,
+    )
+
+
+def test_best_agreement_group_rescans_no_ranking():
+    # Largest group wins, and picking it must not probe SceneMatch equality:
+    # list.index inside the old key did, once per group, over the whole rank.
+    _CountingSceneMatch.comparisons = 0
+    ranked: list[SceneMatch] = [
+        _scene_match(1000 + i, (("Sentence", f"s{i}"),)) for i in range(200)
+    ]
+    groups: dict[tuple, list[SceneMatch]] = {m.fill_payload: [m] for m in ranked}
+    payload, members = _best_agreement_group(ranked, groups)
+    assert payload == ranked[0].fill_payload
+    assert members[0] is ranked[0]
+    assert _CountingSceneMatch.comparisons == 0
+
+
+def test_best_agreement_group_ties_break_on_the_earliest_ranked_member():
+    a1 = _scene_match(1, (("Sentence", "a"),))
+    b1 = _scene_match(2, (("Sentence", "b"),))
+    a2 = _scene_match(3, (("Sentence", "a"),))
+    b2 = _scene_match(4, (("Sentence", "b"),))
+    ranked: list[SceneMatch] = [a1, b1, a2, b2]
+    groups: dict[tuple, list[SceneMatch]] = {
+        a1.fill_payload: [a1, a2],
+        b1.fill_payload: [b1, b2],
+    }
+    payload, members = _best_agreement_group(ranked, groups)
+    assert payload == a1.fill_payload
+    assert members[0] is a1
