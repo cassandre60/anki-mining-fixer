@@ -650,19 +650,24 @@ first, with the reason.
     answer fix on the answer). A failed or no-op click hides the chip and
     reports in the console/tooltip instead.
   - **Off the UI thread, and never stale.** The status is planned through
-    `collection_io.plan_preview_in_background`, cached per note for one
+    `collection_io.plan_reviewer_in_background` from a bounded scene window
+    (`deck_records_between`: the note-id range within ±2 `window_days` bands
+    of the card, each band capped at `MAX_WINDOW_MS`), cached per note for one
     collection epoch and dropped on `gui_hooks.operation_did_execute` when the
     data can change: `note`, `note_text`, `tag`, `notetype`, `config`,
     `deck_config`, or a deck-membership change (exactly one of `card`/`deck`).
     An answer reports `card`+`deck`+`mtime`+`study_queues` but changes only
     scheduling, so it must not drop the cache; a bare `mtime` save is not a
     content change either. A result cannot outlive the state it described,
-    and a result for a card the reviewer has already left is discarded. One
-    full-deck `NoteRecord`
-    snapshot (`deck_records`) is read at most once per epoch and reused for
-    later cards' plans (keyed by deck + note type, dropped with the caches
-    above); a card outside the configured deck is still added per card, and
-    neighbour expansion and source semantics are unchanged (Q-C12, Q-D16).
+    and a result for a card the reviewer has already left is discarded. No
+    deck-wide snapshot is kept: each probe reads only its window, so no
+    whole-deck plan queues behind the next card's render (issue #32, Q-P1).
+    The bounded window is the probe's whole world — a card outside the
+    configured deck is still added per card, and neighbour expansion inside
+    the window is unchanged (Q-C12, Q-D16), but a source far outside the
+    window (e.g. a word sibling mined months later) is invisible to the
+    Reviewer control; the Browser preview stays deck-wide. Green therefore
+    means "nothing left in this scene", not a deck-wide claim.
   - **Click = one Apply.** The plan the status used is reused on click
     (`Q-P1`); the decision is re-asserted against the live collection
     (`build_batch_decision`) and written through `apply_plan_to_fixpoint`
@@ -710,12 +715,13 @@ first, with the reason.
      user's manual row check/uncheck state is model data keyed by
      `(note_id, field)`, so it survives every re-plan and off→on round trip.
      A short debounce coalesces rapid toggles before they reach the queue.
-  6. **Per-epoch reviewer deck snapshot:** reviewer status planning
-     (`__init__._request_status`) reads `deck_records` at most once per
-     collection epoch on Anki's serialized collection worker and reuses the
-     in-memory `NoteRecord` snapshot for later cards
-     (`plan_preview_in_background(records=...)`); never a redundant
-     full-deck SQLite re-query per newly seen card.
+  6. **Bounded reviewer window:** reviewer status planning
+     (`__init__._request_status`, `collection_io.plan_reviewer_preview`)
+     reads only the note-id window ±2 scene bands around the card
+     (`deck_records_between`, each band capped at `MAX_WINDOW_MS`) on Anki's
+     serialized collection worker; never a full-deck `deck_records` read or
+     a whole-deck `build_plan` for the automatic per-card probe. The click
+     reuses the probe's bounded plan (Q-A12).
 
 ## System
 

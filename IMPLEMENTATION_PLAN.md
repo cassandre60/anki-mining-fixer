@@ -627,6 +627,19 @@ below, never as silent scope creep inside a coding session.
   predicate became public (`plan.is_listening_front`) for the pure status
   module. QUALITY Q-A12; pinned in `tests/test_reviewer_status.py` and
   `tests/test_addon_load.py`; the live-GUI pass is Ring 3.
+- **T43 — Bounded reviewer scene window (issue #32).** Supersedes T41 for the
+  Reviewer probe: the per-epoch whole-deck snapshot still left a
+  whole-deck `build_plan` inside `QueryOp` per card (~1 s on the owner's
+  17k-note deck), queueing behind the next front's render. The probe and the
+  click fast path now plan from a bounded note-id window
+  (`collection_io.plan_reviewer_preview`: `deck_records_between` over ±2
+  `window_days` bands, each capped at `MAX_WINDOW_MS`, so the neighbours'
+  own parent search stays inside the read slice); the snapshot machinery is
+  deleted. The Browser preview is unchanged and deck-wide; the Reviewer
+  control's green therefore means "nothing left in this scene" (Q-A12).
+  QUALITY Q-A12/Q-P1; pinned in `tests/test_background_plan.py` and
+  `tests/test_addon_load.py`; the stall fix itself needs the owner's live
+  Reviewer pass (Ring 3).
 - **B9 — Dictionary spelling for kana expressions** (owner ask 2026-11-16;
   text in [`FUTURE_FEATURES.md`](FUTURE_FEATURES.md) §F2, design in
   [`BULK_FIX.md`](BULK_FIX.md) dimension 4 / slice 4). Rewrite a kana-only

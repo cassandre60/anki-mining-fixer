@@ -41,7 +41,7 @@ from .applier import (
 )
 from .batch import default_ops, select
 from .fieldconfig import MediaExistenceChecker
-from .matching import NoteRecord
+from .matching import DAY_MS, MAX_WINDOW_MS, NoteRecord
 from .normalize import MorphToken
 from .plan import (
     OP_ADD_TAGS,
@@ -60,12 +60,15 @@ __all__ = [
     "apply_plan_to_fixpoint",
     "build_decision",
     "deck_records",
+    "deck_records_between",
     "latest_run_log",
     "load_config",
     "media_exists",
     "notify_collection_changed",
     "plan_preview",
     "plan_preview_in_background",
+    "plan_reviewer_in_background",
+    "plan_reviewer_preview",
     "read_state",
     "restore_from_log",
     "write_run_log",
@@ -140,6 +143,15 @@ def deck_records(col, deck_name: str, note_type_name: str) -> list[NoteRecord] |
         deck_id,
         note_type_id,
     )
+    return _records_for_rows(col, note_type_id, rows)
+
+
+def _records_for_rows(
+    col,
+    note_type_id: int,
+    rows: Iterable[tuple[int, int, str, str, int]],
+) -> list[NoteRecord]:
+    """Parse ``(id, mid, flds, tags, mod)`` rows from ``deck_records*`` queries."""
     field_order = [f["name"] for f in col.models.get(note_type_id)["flds"]]
     out: list[NoteRecord] = []
     for note_id, notetype_id, fields, tags, mod in rows:
@@ -154,6 +166,38 @@ def deck_records(col, deck_name: str, note_type_name: str) -> list[NoteRecord] |
             )
         )
     return out
+
+
+def deck_records_between(
+    col,
+    deck_name: str,
+    note_type_name: str,
+    low_note_id: int,
+    high_note_id: int,
+) -> list[NoteRecord] | None:
+    """Mining-note records in one note-id range of the configured deck.
+
+    Note ids are creation timestamps in milliseconds, so ``[low, high]`` is a
+    time window. The Reviewer probe uses this bounded read instead of loading
+    the whole deck for every reviewed card (Q-A12/Q-P1).
+
+    Returns ``None`` when the deck or the note type does not exist, matching
+    :func:`deck_records`.
+    """
+    deck_id = col.decks.id_for_name(deck_name)
+    note_type_id = col.models.id_for_name(note_type_name)
+    if deck_id is None or note_type_id is None:
+        return None
+    rows = col.db.execute(
+        "select distinct n.id, n.mid, n.flds, n.tags, n.mod from cards c "
+        "join notes n on n.id=c.nid where c.did=? and n.mid=? "
+        "and n.id between ? and ?",
+        deck_id,
+        note_type_id,
+        int(low_note_id),
+        int(high_note_id),
+    )
+    return _records_for_rows(col, note_type_id, rows)
 
 
 def _media_dir_of(col) -> str | None:
@@ -540,6 +584,71 @@ def plan_preview_in_background(
         return True
     except Exception as exc:
         print(f"Mining Fixer: background planning unavailable: {exc}")
+        return False
+
+
+#: The Reviewer probe reads this many scene windows around the current card.
+#: One window finds the card's same-line neighbours; the second covers those
+#: neighbours' own parent search, so the click's fixpoint replans the same
+#: world. Note ids are creation timestamps in milliseconds.
+REVIEWER_WINDOW_FACTOR = 2
+
+
+def plan_reviewer_preview(col, cfg: dict, note_id: int) -> Preview:
+    """Plan one reviewed card from a bounded scene window, never the whole deck.
+
+    The target and its same-subtitle-line neighbours live inside one
+    ``window_days`` band around the card (note ids are creation timestamps).
+    Reading ``±2`` bands covers the neighbours' own parent search as well, so
+    the click's fixpoint sees a stable world. A card outside the configured
+    deck is still planned: :func:`plan_preview` loads the selected note itself.
+
+    This is deliberately narrower than the Tools preview: a source far outside
+    the scene window (for example a word sibling mined months later) is not
+    visible here. Green means "nothing left in this scene", not a deck-wide
+    claim (Q-A12).
+    """
+    deck_name = str(cfg.get("deck_name") or "")
+    note_type_name = str(cfg.get("note_type_name") or "")
+    note_id = int(note_id)
+    window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
+    margin = REVIEWER_WINDOW_FACTOR * window_ms
+    records = deck_records_between(
+        col, deck_name, note_type_name, note_id - margin, note_id + margin
+    )
+    if records is None:
+        return Preview(error=f"Deck “{deck_name}” or note type “{note_type_name}” not found.")
+    return plan_preview(col, cfg, [note_id], records=records)
+
+
+def plan_reviewer_in_background(
+    parent,
+    cfg: dict,
+    note_id: int,
+    on_success: Callable[[Preview], None],
+    on_failure: Callable[[Exception], None],
+) -> bool:
+    """Run :func:`plan_reviewer_preview` off the UI thread; ``False`` if unavailable.
+
+    ``QueryOp`` serialises collection reads with other collection work. Only
+    the bounded scene window is read, so the answer-side probe never queues a
+    whole-deck plan behind the next card's render. Returns ``False`` (without
+    raising) when Anki's task manager is unavailable, so the caller can fall
+    back to a synchronous bounded plan.
+    """
+    try:
+        from aqt.operations import QueryOp
+
+        if mw is None or getattr(mw, "col", None) is None:
+            return False
+        QueryOp(
+            parent=parent,
+            op=lambda col: plan_reviewer_preview(col, cfg, note_id),
+            success=on_success,
+        ).failure(on_failure).run_in_background()
+        return True
+    except Exception as exc:
+        print(f"Mining Fixer: reviewer background planning unavailable: {exc}")
         return False
 
 
