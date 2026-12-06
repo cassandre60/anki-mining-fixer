@@ -1,50 +1,103 @@
-"""The settings window's pure model: coverage, coercion, validation, merge."""
+"""The settings registry: coverage, coercion, validation, merge."""
 
 from __future__ import annotations
 
 import json
 
+import pytest
+
 from mining_fixer import settings_model as sm
-
-
-def _friendly_keys() -> set[str]:
-    return {setting.key for group in sm.FRIENDLY_GROUPS for setting in group.settings}
+from mining_fixer.normalize import REPAIR_RULES
 
 
 def test_every_packaged_key_is_reachable_from_the_window():
-    defaults = sm.packaged_defaults()
-    covered = (
-        _friendly_keys() | {"sentence_repair_rules"} | set(sm.ADVANCED_KEYS) | {"config_version"}
-    )
-    assert set(defaults) == covered
+    covered = sm.friendly_keys() | set(sm.ADVANCED_KEYS) | {"config_version"}
+    assert set(sm.packaged_defaults()) == covered
 
 
 def test_every_friendly_setting_exists_in_the_packaged_defaults():
     defaults = sm.packaged_defaults()
-    for key in _friendly_keys():
-        assert key in defaults, key
+    for setting in sm.iter_settings():
+        assert setting.key in defaults, setting.key
 
 
-def test_friendly_values_coerces_types_and_clamps_numbers():
+def test_every_setting_kind_is_supported():
+    assert {setting.kind for setting in sm.iter_settings()} <= sm.SUPPORTED_KINDS
+    assert {"bool", "int", "str", "choice", "multi"} == sm.SUPPORTED_KINDS
+
+
+def test_settings_have_unique_keys():
+    keys = [setting.key for setting in sm.iter_settings()]
+    assert len(keys) == len(set(keys))
+
+
+def test_choice_and_multi_settings_have_choices_and_valid_defaults():
+    defaults = sm.packaged_defaults()
+    for setting in sm.iter_settings():
+        if setting.kind == "int":
+            assert setting.minimum <= setting.maximum, setting.key
+        if setting.kind not in {"choice", "multi"}:
+            continue
+        assert setting.choices, setting.key
+        allowed = {value for value, _label in setting.choices}
+        default = defaults[setting.key]
+        if setting.kind == "multi":
+            assert isinstance(default, list) and set(default) <= allowed, setting.key
+        else:
+            assert default in allowed, setting.key
+
+
+def test_required_settings_are_declared():
+    assert {setting.key for setting in sm.iter_settings() if setting.required} == {
+        "deck_name",
+        "note_type_name",
+        "optout_tag",
+        "applied_tag",
+    }
+
+
+def test_coerce_value_bool_int_str():
+    reviewer = sm.setting_for("reviewer_control")
+    assert reviewer is not None and sm.coerce_value(reviewer, 0) is False
+    window = sm.setting_for("window_days")
+    assert window is not None
+    assert sm.coerce_value(window, "99") == 30  # clamped
+    assert sm.coerce_value(window, None, 3) == 3  # default
+    deck = sm.setting_for("deck_name")
+    assert deck is not None and sm.coerce_value(deck, None) == ""
+
+
+def test_coerce_value_choice_and_multi():
+    choice = sm.Setting("x", "X", "h", kind="choice", choices=(("a", "A"), ("b", "B")))
+    assert sm.coerce_value(choice, "b", "a") == "b"
+    assert sm.coerce_value(choice, "z", "a") == "a"
+    multi = sm.Setting("y", "Y", "h", kind="multi", choices=(("a", "A"), ("b", "B")))
+    assert sm.coerce_value(multi, ["b", "a", "b"], []) == ["a", "b"]
+    assert sm.coerce_value(multi, "nonsense", []) == []
+
+
+def test_unsupported_kind_raises():
+    bad = sm.Setting("z", "Z", "h", kind="float")
+    with pytest.raises(ValueError, match="unsupported setting kind"):
+        sm.coerce_value(bad, 1)
+
+
+def test_friendly_values_coerces_and_clamps_numbers():
     cfg = {
         "reviewer_control": 0,
         "window_days": "99",
         "preview_last_n": None,
         "deck_name": None,
         "shortcut_fix": 123,
+        "sentence_repair_rules": ["strip-arrows", "not-a-rule", "strip-arrows"],
     }
     values = sm.friendly_values(cfg)
     assert values["reviewer_control"] is False
     assert values["window_days"] == 30  # clamped to the maximum
-    assert values["preview_last_n"] == 30  # bad value falls back to the packaged default
+    assert values["preview_last_n"] == 30  # bad value falls back to the default
     assert values["deck_name"] == ""
     assert values["shortcut_fix"] == "123"
-
-
-def test_selected_rules_keeps_known_rules_only():
-    cfg = {"sentence_repair_rules": ["strip-arrows", "not-a-rule", "strip-arrows"]}
-    assert sm.selected_rules(cfg) == ["strip-arrows"]
-    assert sm.selected_rules({"sentence_repair_rules": "nonsense"}) == []
+    assert values["sentence_repair_rules"] == ["strip-arrows"]
 
 
 def test_advanced_json_round_trips_every_field_list():
@@ -67,35 +120,40 @@ def test_parse_advanced_rejects_bad_json_unknown_keys_and_wrong_shapes():
 
 def test_validate_accepts_the_packaged_defaults():
     cfg = sm.packaged_defaults()
-    errors = sm.validate(
-        sm.friendly_values(cfg),
-        sm.selected_rules(cfg),
-        sm.advanced_values(cfg),
-    )
-    assert errors == []
+    assert sm.validate(sm.friendly_values(cfg), sm.advanced_values(cfg)) == []
 
 
-def test_validate_names_empty_identity_and_bad_numbers():
-    friendly = sm.friendly_values(sm.packaged_defaults())
+def test_validate_names_required_and_out_of_range_values():
+    defaults = sm.packaged_defaults()
+    friendly = sm.friendly_values(defaults)
     friendly["deck_name"] = " "
     friendly["note_type_name"] = ""
     friendly["optout_tag"] = ""
     friendly["window_days"] = 0
-    errors = sm.validate(friendly, [], sm.advanced_values(sm.packaged_defaults()))
+    errors = sm.validate(friendly, sm.advanced_values(defaults))
     text = "\n".join(errors)
-    assert "Deck name must not be empty" in text
-    assert "Note type name must not be empty" in text
-    assert "Optout tag must not be empty" in text
-    assert "Window days must be between 1 and 30" in text
+    assert "Deck to fix must not be empty" in text
+    assert "Note type to fix must not be empty" in text
+    assert "Opt-out tag must not be empty" in text
+    assert "Scene matching window (days) must be between 1 and 30" in text
+
+
+def test_validate_rejects_unknown_multi_choice():
+    defaults = sm.packaged_defaults()
+    friendly = sm.friendly_values(defaults)
+    friendly["sentence_repair_rules"] = ["not-a-rule"]
+    errors = sm.validate(friendly, sm.advanced_values(defaults))
+    assert errors and "unknown choice" in errors[0]
 
 
 def test_build_config_preserves_unknown_keys_and_orders_rules():
     current = {"config_version": 1, "future_key": "keep me"}
-    friendly = sm.friendly_values(sm.packaged_defaults())
+    defaults = sm.packaged_defaults()
+    friendly = sm.friendly_values(defaults)
     friendly["reviewer_control"] = False
-    rules = ["strip-arrows", "flatten-div-blocks"]
-    advanced = sm.advanced_values(sm.packaged_defaults())
-    config = sm.build_config(current, friendly, rules, advanced)
+    friendly["sentence_repair_rules"] = ["strip-arrows", "flatten-div-blocks"]
+    advanced = sm.advanced_values(defaults)
+    config = sm.build_config(current, friendly, advanced)
     assert config["future_key"] == "keep me"
     assert config["config_version"] == 1
     assert config["reviewer_control"] is False
@@ -104,4 +162,4 @@ def test_build_config_preserves_unknown_keys_and_orders_rules():
 
 
 def test_rule_labels_cover_every_repair_rule():
-    assert {key for key, _label in sm.RULE_LABELS} == set(sm.REPAIR_RULES)
+    assert {key for key, _label in sm.RULE_LABELS} == set(REPAIR_RULES)

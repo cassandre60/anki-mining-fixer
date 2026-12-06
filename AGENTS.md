@@ -146,6 +146,13 @@ invariant row it verifies; a shipped slice → `IMPLEMENTATION_PLAN.md`;
 user-facing usage → `README.md`. Numbers quoted in docs (test counts, config
 defaults, field names) are facts — re-verify or drop them.
 
+**Settings registry.** A new user-facing config key is registered in
+`settings_model.py` — a `Setting` in a `FRIENDLY_GROUPS` group, or an
+`ADVANCED_KEYS` entry for a structural field-name list.
+`test_every_packaged_key_is_reachable_from_the_window` fails until it is;
+never add a key to `config.json` alone. A new widget kind also needs
+`SUPPORTED_KINDS` and a `settings_dialog.py` branch.
+
 ## 7. Project Notes & History
 
 Detailed historical census findings, add-on compatibility notes, and lessons learned are archived in [`PROJECT_NOTES.md`](PROJECT_NOTES.md). Read it when researching specific Anki APIs or note-type template behaviors.
