@@ -55,7 +55,7 @@ def _wire(ci, decisions, applied):
     def select(plan, ops):
         return types.SimpleNamespace(rows=[1])  # never used to decide the pass
 
-    def build_batch_decision(col, plan, rows, cfg):
+    def build_batch_decision(col, plan, rows, cfg, **kwargs):
         return _Decision(decisions.pop(0) if decisions else 0)
 
     def apply_batch(col, decision, meta, *, take_backup=True, **kwargs):
@@ -91,7 +91,7 @@ def test_fixpoint_reports_a_residual_when_the_pass_bound_is_hit(controller):
     ci = controller
     applied: list[bool] = []
     _wire(ci, [], applied)
-    ci.build_batch_decision = lambda col, plan, rows, cfg: _Decision(1)
+    ci.build_batch_decision = lambda col, plan, rows, cfg, **kwargs: _Decision(1)
     result = ci.apply_plan_to_fixpoint(None, {}, [1], {})
     assert len(applied) == ci.MAX_APPLY_PASSES  # the bound is reached
     assert any("press Apply again" in problem for problem in result.problems)
@@ -113,7 +113,7 @@ def test_fixpoint_populates_merged_log_path_and_respects_excluded_keys(controlle
     )
     ci.select = lambda plan, ops: types.SimpleNamespace(rows=[row_a, row_b])
 
-    def build_batch_decision(col, plan, rows, cfg):
+    def build_batch_decision(col, plan, rows, cfg, **kwargs):
         seen_rows.append(list(rows))
         return _Decision(len(rows) if len(seen_rows) == 1 else 0)
 
@@ -163,7 +163,7 @@ def test_fixpoint_reuses_in_memory_records_on_subsequent_passes(controller):
     ci.plan_preview = plan_preview
     ci.select = lambda plan, ops: types.SimpleNamespace(rows=[1])
     decisions = [_Decision(0)]
-    ci.build_batch_decision = lambda col, plan, rows, cfg: decisions.pop(0)
+    ci.build_batch_decision = lambda col, plan, rows, cfg, **kwargs: decisions.pop(0)
     ci.apply_batch = lambda col, decision, meta, *, take_backup=False, **kwargs: ci.BatchResult(
         writes=decision.row_count(), modified=1
     )
@@ -329,7 +329,7 @@ def test_fixpoint_replans_after_a_problem_to_reach_a_clean_pass(controller):
     ci.select = lambda plan, ops: types.SimpleNamespace(rows=[1])
     decisions = [_Decision(0)]  # a clean re-plan after the problematic pass
 
-    def build_batch_decision(col, plan, rows, cfg):
+    def build_batch_decision(col, plan, rows, cfg, **kwargs):
         seen_rows.append(len(rows))
         return decisions.pop(0) if decisions else _Decision(0)
 
@@ -355,7 +355,7 @@ def _wired_for_settled_verification(ci, log, apply_problems):
     ci.select = lambda plan, ops: types.SimpleNamespace(rows=[])
     remaining = [_Decision(0)]  # pass 2: nothing left to write
 
-    def build_batch_decision(col, plan, rows, cfg):
+    def build_batch_decision(col, plan, rows, cfg, **kwargs):
         return remaining.pop(0) if remaining else _Decision(0)
 
     def apply_batch(col, decision, meta, *, take_backup=True, **kwargs):
@@ -436,9 +436,9 @@ def test_fixpoint_shares_one_media_checker_across_plan_and_verify(controller):
     ci.plan_preview = plan_preview
     ci.select = lambda plan, ops: types.SimpleNamespace(rows=[])
     decisions = [_Decision(0)]
-    ci.build_batch_decision = lambda col, plan, rows, cfg: decisions.pop(0)
+    ci.build_batch_decision = lambda col, plan, rows, cfg, **kwargs: decisions.pop(0)
 
-    def apply_batch(col, decision, meta, *, take_backup=True, media_exists=None):
+    def apply_batch(col, decision, meta, *, take_backup=True, media_exists=None, notes=None):
         verified.append(media_exists)
         return ci.BatchResult(writes=decision.row_count(), modified=1, log_path=None)
 
@@ -464,3 +464,80 @@ def test_plan_preview_does_not_rebuild_an_injected_media_checker(controller, mon
     preview = ci.plan_preview(col, {}, scope_note_ids=None, records=[], media_checker=checker)
     assert built == []  # the caller's cache was reused
     assert preview.plan is not None or preview.error
+
+
+class _DictNote(dict):
+    """Minimal live-note stand-in: item access plus tag mutation."""
+
+    def __init__(self, fields, tags=()):
+        super().__init__(fields)
+        self.tags = list(tags)
+
+    def add_tag(self, tag):
+        if tag not in self.tags:
+            self.tags.append(tag)
+
+    def remove_tag(self, tag):
+        if tag in self.tags:
+            self.tags.remove(tag)
+
+
+def test_preflight_reads_one_schema_for_the_whole_selection(controller):
+    """Every target shares the configured note type, so one read proves the fields."""
+    ci = controller
+    from mining_fixer.applier import ApplyDecision, FieldWrite
+
+    calls: list[int] = []
+    note = _DictNote({"Sentence": ""})
+
+    class Col:
+        def get_note(self, note_id):
+            calls.append(note_id)
+            return note
+
+    decision = ApplyDecision(
+        field_writes=[FieldWrite(nid, "Sentence", "fill", "", "x") for nid in range(1, 101)]
+    )
+    assert ci.preflight_fields(Col(), decision) == []
+    assert len(calls) == 1
+
+
+def test_apply_decision_reuses_the_notes_the_decision_read(controller):
+    """The write pass consumes the notes decide already read: one read per pass."""
+    ci = controller
+    from mining_fixer.applier import ApplyDecision, FieldWrite
+
+    calls: list[int] = []
+    updated: list = []
+    note = _DictNote({"Sentence": ""})
+
+    class Col:
+        def get_note(self, note_id):
+            calls.append(note_id)
+            return note
+
+        def update_note(self, written):
+            updated.append(written)
+
+    decision = ApplyDecision(field_writes=[FieldWrite(1, "Sentence", "fill", "", "x")])
+    assert ci.apply_decision(Col(), decision, notes={1: note}) == 1
+    assert calls == []  # no second collection read
+    assert note["Sentence"] == "x"
+    assert updated == [note]
+
+
+def test_build_decision_caches_the_notes_it_read(controller):
+    ci = controller
+    from mining_fixer.plan import OP_FILL
+
+    plan = _plan_with([_row(1, "Sentence", OP_FILL)])
+    note = _DictNote({"Sentence": ""})
+
+    class Col:
+        def get_note(self, note_id):
+            return note
+
+    cache: dict[int, object] = {}
+    decision = ci.build_decision(Col(), plan, [(1, "Sentence")], {}, note_cache=cache)
+    assert decision.row_count() == 1
+    assert cache == {1: note}
