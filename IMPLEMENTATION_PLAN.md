@@ -516,9 +516,16 @@ below, never as silent scope creep inside a coding session.
   `build_config` preserves unknown keys; "Restore defaults" loads the
   packaged values into the form but only Save writes them. `settings_dialog.py`
   joins the Anki-facing module list (AGENTS.md rule 4,
-  `tests/test_layer_boundary.py`). Pinned by `tests/test_settings_model.py`
-  (key coverage, coercion, validation, JSON round-trip, merge) and
-  `tests/test_addon_load.py` (the Tools entry fires the opener); the live
+  `tests/test_layer_boundary.py`). The registry is data-driven: `Setting.kind`
+  is one of `bool`, `int`, `str`, `choice`, `multi`; the dialog renders every
+  kind generically, and the sentence-repair rules are a normal `multi` setting
+  rather than a special dialog box. A future feature registers its key by
+  adding a `Setting` — or an `ADVANCED_KEYS` entry for a structural field-name
+  list — to `settings_model.py`; the coverage test fails until it does, and
+  `SUPPORTED_KINDS` plus the kind test gate a genuinely new widget kind.
+  Pinned by `tests/test_settings_model.py`
+  (key coverage, kind support, coercion, validation, JSON round-trip, merge)
+  and `tests/test_addon_load.py` (the Tools entry fires the opener); the live
   window is a Ring 3 manual pass.
 
 ## Backlog

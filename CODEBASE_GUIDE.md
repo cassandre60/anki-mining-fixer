@@ -144,6 +144,16 @@ or the answer is "pass it in".
 | change scope selection (Browser selection vs newest N) | `plan.scope_from_selection`, `collection_io.plan_preview`, `__init__` menu/context-menu wiring |
 | change what a target set grows to (same-line neighbours) | `plan.expand_scope_with_neighbours`, `collection_io.plan_preview` (`fix_neighbours`), the `NEIGHBOUR_LABEL` checkbox in both dialogs, `QUALITY.md` Q-C12 |
 | change the dry-run package | `scripts/build_audit_package.py` |
+| add a user-facing setting | `config.json` + a `Setting(...)` in `settings_model.py` (or `ADVANCED_KEYS` for a structural list); the coverage test fails until it is registered |
+| add a new kind of setting widget | `settings_model.SUPPORTED_KINDS` + a `settings_dialog.py` branch (+ the kind test) |
+
+**Settings registry.** `settings_model.py` is the single registry: the dialog
+renders `bool`, `int`, `str`, `choice` and `multi` generically, so most future
+features only add a key/default to `config.json` and a `Setting` to a
+`FRIENDLY_GROUPS` group. The registry covers every packaged key by test; do
+not add a config key without giving it a home. A structural field-name list
+belongs in `ADVANCED_KEYS` (the Advanced JSON box); an internal constant
+belongs nowhere in the form.
 
 ## 8. Glossary
 

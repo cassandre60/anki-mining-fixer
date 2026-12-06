@@ -1,16 +1,18 @@
-"""Settings window: one form over the add-on's existing config keys.
+"""Settings window: one form over the add-on's settings registry.
 
-The dialog is deliberately a view over ``config.json``; the rules (groups,
-defaults, validation, merge) live in the pure :mod:`mining_fixer.settings_model`.
-This module only builds widgets, reads the form and writes the same config keys
-through Anki's add-on manager, so the raw config editor remains a fallback and
-there is no second source of truth.
+The dialog is a generic view: every widget is chosen from
+:class:`mining_fixer.settings_model.Setting.kind`, so a future feature only
+adds a ``Setting`` to the registry (and its config key) and gets a control
+without touching this file. The pure model owns defaults, coercion, validation
+and the merge; this module only builds widgets, reads the form and writes the
+same config keys through Anki's add-on manager.
 """
 
 from __future__ import annotations
 
 from aqt.qt import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFontDatabase,
@@ -40,7 +42,8 @@ class SettingsDialog(QDialog):
         self._checks: dict[str, QCheckBox] = {}
         self._numbers: dict[str, QSpinBox] = {}
         self._lines: dict[str, QLineEdit] = {}
-        self._rule_checks: dict[str, QCheckBox] = {}
+        self._choices: dict[str, QComboBox] = {}
+        self._multi: dict[str, dict[str, QCheckBox]] = {}
         self._advanced: QPlainTextEdit | None = None
 
         self.setWindowTitle("Mining Fixer — settings")
@@ -54,7 +57,6 @@ class SettingsDialog(QDialog):
         values = settings_model.friendly_values(self.cfg)
         for group in settings_model.FRIENDLY_GROUPS:
             body_layout.addWidget(self._group_box(group, values))
-        body_layout.addWidget(self._rules_box())
         body_layout.addWidget(self._advanced_box())
         body_layout.addStretch(1)
         scroll.setWidget(body)
@@ -79,47 +81,62 @@ class SettingsDialog(QDialog):
         box = QGroupBox(group.title)
         form = QFormLayout(box)
         for setting in group.settings:
-            if setting.kind == "bool":
-                check = QCheckBox(setting.label)
-                check.setChecked(bool(values.get(setting.key, False)))
-                check.setToolTip(setting.help)
-                self._checks[setting.key] = check
-                form.addRow(check)
-            elif setting.kind == "int":
-                spin = QSpinBox()
-                spin.setRange(setting.minimum, setting.maximum)
-                spin.setValue(int(values.get(setting.key, setting.minimum)))
-                spin.setToolTip(setting.help)
-                self._numbers[setting.key] = spin
-                form.addRow(QLabel(setting.label), spin)
-            else:
-                line = QLineEdit(str(values.get(setting.key, "") or ""))
-                line.setToolTip(setting.help)
-                self._lines[setting.key] = line
-                form.addRow(QLabel(setting.label), line)
-            help_label = QLabel(setting.help)
-            help_label.setWordWrap(True)
-            help_label.setEnabled(False)
-            form.addRow(help_label)
+            self._add_setting(form, setting, values)
         return box
 
-    def _rules_box(self) -> QGroupBox:
-        box = QGroupBox("Sentence repair")
-        form = QFormLayout(box)
-        intro = QLabel(
-            "Only the selected noise classes are rewritten; every other "
-            "character, line break and spacing stays as mined."
-        )
-        intro.setWordWrap(True)
-        form.addRow(intro)
-        selected = set(settings_model.selected_rules(self.cfg))
-        for rule, label in settings_model.RULE_LABELS:
-            check = QCheckBox(label)
-            check.setChecked(rule in selected)
-            check.setToolTip(rule)
-            self._rule_checks[rule] = check
+    def _add_setting(
+        self, form: QFormLayout, setting: settings_model.Setting, values: dict
+    ) -> None:
+        key = setting.key
+        if setting.kind == "bool":
+            check = QCheckBox(setting.label)
+            check.setChecked(bool(values.get(key, False)))
+            check.setToolTip(setting.help)
+            self._checks[key] = check
             form.addRow(check)
-        return box
+        elif setting.kind == "int":
+            spin = QSpinBox()
+            spin.setRange(setting.minimum, setting.maximum)
+            spin.setValue(int(values.get(key, setting.minimum)))
+            spin.setToolTip(setting.help)
+            self._numbers[key] = spin
+            form.addRow(QLabel(setting.label), spin)
+        elif setting.kind == "str":
+            line = QLineEdit(str(values.get(key, "") or ""))
+            line.setToolTip(setting.help)
+            self._lines[key] = line
+            form.addRow(QLabel(setting.label), line)
+        elif setting.kind == "choice":
+            combo = QComboBox()
+            for value, label in setting.choices:
+                combo.addItem(label, value)
+            index = combo.findData(values.get(key, ""))
+            if index >= 0:
+                combo.setCurrentIndex(index)
+            combo.setToolTip(setting.help)
+            self._choices[key] = combo
+            form.addRow(QLabel(setting.label), combo)
+        elif setting.kind == "multi":
+            form.addRow(QLabel(setting.label))
+            widget = QWidget()
+            inner = QVBoxLayout(widget)
+            inner.setContentsMargins(0, 0, 0, 0)
+            selected = set(values.get(key, []) or [])
+            checks: dict[str, QCheckBox] = {}
+            for value, label in setting.choices:
+                check = QCheckBox(label)
+                check.setChecked(value in selected)
+                check.setToolTip(value)
+                inner.addWidget(check)
+                checks[value] = check
+            self._multi[key] = checks
+            form.addRow(widget)
+        else:
+            raise ValueError(f"settings_model: unsupported kind {setting.kind!r} for {setting.key}")
+        help_label = QLabel(setting.help)
+        help_label.setWordWrap(True)
+        help_label.setEnabled(False)
+        form.addRow(help_label)
 
     def _advanced_box(self) -> QGroupBox:
         box = QGroupBox("Advanced field lists")
@@ -138,28 +155,63 @@ class SettingsDialog(QDialog):
         form.addRow(edit)
         return box
 
-    # --- actions -------------------------------------------------------
+    # --- form state ----------------------------------------------------
 
-    def _collect(self) -> tuple[dict, list[str], dict | None, list[str]]:
+    def _collect(self) -> tuple[dict, dict | None, list[str]]:
         friendly: dict = {}
-        for key, check in self._checks.items():
-            friendly[key] = check.isChecked()
-        for key, spin in self._numbers.items():
-            friendly[key] = spin.value()
-        for key, line in self._lines.items():
-            friendly[key] = line.text().strip()
-        rules = [rule for rule, check in self._rule_checks.items() if check.isChecked()]
+        for setting in settings_model.iter_settings():
+            key = setting.key
+            if setting.kind == "bool":
+                friendly[key] = self._checks[key].isChecked()
+            elif setting.kind == "int":
+                friendly[key] = self._numbers[key].value()
+            elif setting.kind == "str":
+                friendly[key] = self._lines[key].text().strip()
+            elif setting.kind == "choice":
+                friendly[key] = self._choices[key].currentData()
+            elif setting.kind == "multi":
+                friendly[key] = [
+                    value for value, check in self._multi[key].items() if check.isChecked()
+                ]
+            else:
+                raise ValueError(
+                    f"settings_model: unsupported kind {setting.kind!r} for {setting.key}"
+                )
         text = self._advanced.toPlainText() if self._advanced is not None else "{}"
         advanced, errors = settings_model.parse_advanced(text)
-        return friendly, rules, advanced, errors
+        return friendly, advanced, errors
+
+    def _apply_values(self, values: dict) -> None:
+        for setting in settings_model.iter_settings():
+            key = setting.key
+            if setting.kind == "bool":
+                self._checks[key].setChecked(bool(values.get(key, False)))
+            elif setting.kind == "int":
+                self._numbers[key].setValue(int(values.get(key, setting.minimum)))
+            elif setting.kind == "str":
+                self._lines[key].setText(str(values.get(key, "") or ""))
+            elif setting.kind == "choice":
+                index = self._choices[key].findData(values.get(key, ""))
+                if index >= 0:
+                    self._choices[key].setCurrentIndex(index)
+            elif setting.kind == "multi":
+                selected = set(values.get(key, []) or [])
+                for value, check in self._multi[key].items():
+                    check.setChecked(value in selected)
+            else:
+                raise ValueError(
+                    f"settings_model: unsupported kind {setting.kind!r} for {setting.key}"
+                )
+
+    # --- actions -------------------------------------------------------
 
     def _on_save(self) -> None:
-        friendly, rules, advanced, errors = self._collect()
+        friendly, advanced, errors = self._collect()
         if errors:
             showWarning("\n".join(errors), parent=self)
             return
         assert advanced is not None
-        validation = settings_model.validate(friendly, rules, advanced)
+        validation = settings_model.validate(friendly, advanced)
         if validation:
             showWarning(
                 "Mining Fixer: fix these before saving:\n\n"
@@ -167,7 +219,7 @@ class SettingsDialog(QDialog):
                 parent=self,
             )
             return
-        config = settings_model.build_config(self.cfg, friendly, rules, advanced)
+        config = settings_model.build_config(self.cfg, friendly, advanced)
         from aqt import mw
 
         try:
@@ -187,16 +239,7 @@ class SettingsDialog(QDialog):
 
     def _on_defaults(self) -> None:
         defaults = settings_model.packaged_defaults()
-        values = settings_model.friendly_values(defaults)
-        for key, check in self._checks.items():
-            check.setChecked(bool(values.get(key, False)))
-        for key, spin in self._numbers.items():
-            spin.setValue(int(values.get(key, spin.minimum())))
-        for key, line in self._lines.items():
-            line.setText(str(values.get(key, "") or ""))
-        selected = set(settings_model.selected_rules(defaults))
-        for rule, check in self._rule_checks.items():
-            check.setChecked(rule in selected)
+        self._apply_values(settings_model.friendly_values(defaults))
         if self._advanced is not None:
             self._advanced.setPlainText(settings_model.advanced_json(defaults))
         tooltip("Mining Fixer: packaged defaults loaded. Press Save to write them.", parent=self)
