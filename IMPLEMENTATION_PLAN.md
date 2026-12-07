@@ -565,7 +565,9 @@ below, never as silent scope creep inside a coding session.
   note's own `furigana` base; matching `reading`, word-like shape, and the
   no-word-fill ordering guard still apply. Regression: note 1744752396377
   くたばって → くたばる, plus unverified-inflection refusal; shipped on this
-  branch with `PLAN_VERSION` 13→14. No live collection edit.
+  branch with `PLAN_VERSION` 13→14. Agent made no live collection edit.
+  **Owner tested 2026-12-07:** retested note 1744752396377; fixed, `Expression`
+  is くたばる; marked verified.
 
 ## Backlog
 
