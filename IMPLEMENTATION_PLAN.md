@@ -568,6 +568,14 @@ below, never as silent scope creep inside a coding session.
   branch with `PLAN_VERSION` 13→14. Agent made no live collection edit.
   **Owner tested 2026-12-07:** retested note 1744752396377; fixed, `Expression`
   is くたばる; marked verified.
+- **T48 — Streaming/ebook URL episode keys (issue #49, `PLAN_VERSION` 14→15).**
+  `_episode_key` now extracts a structured key from `hianime.to` (`path?ep=`),
+  `youtube.com`/`youtu.be` (`v`, `/shorts/`, `/live/`, `/embed/` path ids) and
+  `reader.ttsu.app` (`?id=`), so web-mined cards missing `Sentence Audio`
+  cluster with the audio-bearing siblings of the *same* episode/video/book for
+  word-anchored recovery; distinct episodes of one show keep distinct keys. A
+  `blob:` URI is stripped first, so opaque in-browser media still names no
+  episode. Pinned in `tests/test_plan.py`.
 
 ## Backlog
 

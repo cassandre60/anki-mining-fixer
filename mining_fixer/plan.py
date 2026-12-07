@@ -17,6 +17,7 @@ import unicodedata
 from collections.abc import Callable, Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
+from urllib.parse import parse_qs, urlparse
 
 from .fieldconfig import (
     FIELD_NEVER_COPY,
@@ -80,7 +81,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 14
+PLAN_VERSION = 15
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -1683,16 +1684,70 @@ def _definition_break_writes(target: NoteRecord, reserved_fields: set[str]) -> l
     ]
 
 
+#: Streaming/ebook hosts whose URL names one identifiable title or episode.
+_URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
+#: A blob URI (``blob:https://hianime.to/…``) is opaque in-browser media: drop
+#: the whole thing before scanning so its embedded host never names an episode.
+_BLOB_URI_RE = re.compile(r"blob:\s*https?://\S+", re.IGNORECASE)
+
+
+def _url_episode_key(source: str) -> str | None:
+    """An episode key from a streaming or ebook URL in ``Source``, or None.
+
+    ``hianime.to/watch/show-1?ep=42`` -> ``hianime:/watch/show-1?ep=42`` (the
+    same *episode*), ``youtu.be/abc``/``youtube.com/watch?v=abc`` ->
+    ``youtube:abc``, ``reader.ttsu.app/b?id=2`` -> ``ttsu:2`` (the same *book*).
+
+    A blob link (``blob:https://asbplayer/…``) is opaque video and never names
+    an episode here — the word-anchored recovery keeps refusing it. Only known
+    hosts are matched, and the unit differs per host: a streaming episode, a
+    video id, or an ebook id — so two cards from the same show but different
+    episodes still get different keys.
+    """
+    text = _BLOB_URI_RE.sub(" ", source or "")
+    match = _URL_RE.search(text)
+    if match is None:
+        return None
+    url = urlparse(match.group(0))
+    host = url.netloc.lower()
+    query = parse_qs(url.query)
+    if "hianime" in host:
+        episode = (query.get("ep") or [""])[0]
+        path = url.path.rstrip("/")
+        return f"hianime:{path}?ep={episode}" if episode else f"hianime:{path}"
+    if "youtube.com" in host:
+        if "youtu.be" in host:
+            return f"youtube:{url.path.strip('/')}"
+        video = (query.get("v") or [""])[0]
+        if not video:
+            segments = [seg for seg in url.path.split("/") if seg]
+            if len(segments) >= 2 and segments[0] in {"shorts", "live", "embed"}:
+                video = segments[1]
+        return f"youtube:{video}" if video else None
+    if "youtu.be" in host:
+        return f"youtube:{url.path.strip('/')}"
+    if "ttsu.app" in host:
+        book = (query.get("id") or [""])[0]
+        return f"ttsu:{book}" if book else None
+    return None
+
+
 def _episode_key(source: str) -> str | None:
     """The episode a timestamped ``Source`` names, or None.
 
     ``Dr. Rintaro Episode 7 (1).mp4 (15m20s)`` -> ``Dr. Rintaro Episode
-    7 (1).mp4``. A blob link names no episode (the video is opaque), so
-    word-anchored recovery refuses those cards rather than guess.
+    7 (1).mp4``. A streaming or ebook URL names a structured episode/book via
+    :func:`_url_episode_key` (``hianime.to/watch/show-1?ep=42``,
+    ``youtu.be/abc``, ``reader.ttsu.app/b?id=2``). A blob link names no episode
+    (the video is opaque), so word-anchored recovery refuses those cards rather
+    than guess.
     """
     text = (source or "").strip()
     if not text or "asbplayer" in text.lower():
         return None
+    url_key = _url_episode_key(text)
+    if url_key is not None:
+        return url_key
     match = re.search(r"^(.*?\.(?:mp4|mkv|webm|srt|ass|m4a|mp3|wav|flac))\s*\(", text, re.I)
     if match:
         return match.group(1).strip()

@@ -1746,7 +1746,98 @@ def test_word_recovery_refuses_candidates_from_different_episodes():
     assert not [w for w in plan.writes if "recovered-sentence" in w.badges]
 
 
-def test_word_recovery_refuses_two_different_scenes():
+def test_streaming_url_episode_key_clusters_same_episode():
+    # Two hianime cards from the same episode share the URL key, so word
+    # recovery works where a filename-only key would have refused (no episode
+    # in Source before).
+    target = rec(
+        1,
+        {
+            "Expression": "此の度",
+            "reading": "このたび",
+            "furigana": "此[こ]の 度[たび]",
+            "Sentence": "この‐たび【×此の度】",
+            "Sentence Audio": "",
+            "Picture": "",
+            "Source": 'hianime<a href="https://hianime.to/watch/x-1?ep=42">link</a>',
+            "cloze-body": "此の度",
+        },
+    )
+    first = rec(
+        2,
+        {
+            "Expression": "甲",
+            "Sentence": "このたび こども美術展において",
+            "Sentence Audio": " [sound:a.webm] ",
+            "Picture": '<img src="a.jpg">',
+            "Source": 'hianime<a href="https://hianime.to/watch/x-1?ep=42">link</a>',
+        },
+    )
+    second = rec(
+        3,
+        {
+            "Expression": "乙",
+            "Sentence": "このたび こども美術展において",
+            "Sentence Audio": " [sound:b.webm] ",
+            "Picture": '<img src="b.jpg">',
+            "Source": 'hianime<a href="https://hianime.to/watch/x-1?ep=42">link</a>',
+        },
+    )
+    plan = build_plan([target, first, second], CFG, scope_note_ids=[1])
+    assert [w for w in plan.writes if "recovered-sentence" in w.badges]
+
+
+def test_streaming_url_episode_key_separates_different_episodes():
+    # Same show, different episode: the URL key must differ, so no recovery.
+    target = rec(
+        1,
+        {
+            "Expression": "此の度",
+            "reading": "このたび",
+            "furigana": "此[こ]の 度[たび]",
+            "Sentence": "この‐たび【×此の度】",
+            "Sentence Audio": "",
+            "Picture": "",
+            "Source": 'hianime<a href="https://hianime.to/watch/x-1?ep=42">link</a>',
+            "cloze-body": "此の度",
+        },
+    )
+    first = rec(
+        2,
+        {
+            "Expression": "甲",
+            "Sentence": "このたび こども美術展において",
+            "Sentence Audio": " [sound:a.webm] ",
+            "Picture": '<img src="a.jpg">',
+            "Source": 'hianime<a href="https://hianime.to/watch/x-1?ep=7">link</a>',
+        },
+    )
+    second = rec(
+        3,
+        {
+            "Expression": "乙",
+            "Sentence": "このたび こども美術展において",
+            "Sentence Audio": " [sound:b.webm] ",
+            "Picture": '<img src="b.jpg">',
+            "Source": 'hianime<a href="https://hianime.to/watch/x-1?ep=7">link</a>',
+        },
+    )
+    plan = build_plan([target, first, second], CFG, scope_note_ids=[1])
+    assert not [w for w in plan.writes if "recovered-sentence" in w.badges]
+
+
+def test_url_episode_key_parses_streaming_and_ebook_hosts():
+    from mining_fixer.plan import _episode_key
+
+    assert _episode_key("https://hianime.to/watch/sweet-blue-2862?ep=30144") == (
+        "hianime:/watch/sweet-blue-2862?ep=30144"
+    )
+    assert _episode_key("https://youtu.be/h71d0QyZqRE?si=x") == "youtube:h71d0QyZqRE"
+    assert _episode_key("https://www.youtube.com/watch?v=FksEMZvFodU") == "youtube:FksEMZvFodU"
+    assert _episode_key("https://reader.ttsu.app/b?id=2") == "ttsu:2"
+    # A blob link is opaque: no structured key.
+    assert _episode_key("asbplayer blob:https://x") is None
+    assert _episode_key("blob:https://hianime.to/abc") is None
     # Same episode, same word, genuinely different sentences: no recovery.
     target = rec(
         1,
