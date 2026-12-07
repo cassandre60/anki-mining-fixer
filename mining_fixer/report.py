@@ -98,6 +98,7 @@ _BADGE_EXPLANATIONS: dict[str, str] = {
     "same-scene-tighter-clip": "Corroborated via a tighter clip within the same scene",
     "interior-span": "Parent's sentence is an interior span (boundary mismatch possible)",
     "scene-block-parent": "Value sourced from a scene-block parent",
+    "opt-in-disabled": "Opt-in field is off by default in settings",
     # Furigana
     "replaces-fragment-furigana": "Furigana replaced from the scene parent's ruby",
     "ruby-will-be-regenerated": "Ruby annotation will be regenerated after the sentence write",

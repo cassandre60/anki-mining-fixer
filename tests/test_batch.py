@@ -339,3 +339,58 @@ def test_expression_rows_are_selected_only_when_the_tier_is_on():
     on = select(plan, allowed_ops(repair_expression=True))
     assert sorted(row.field for row in on.rows) == ["Expression", "Sentence Audio"]
     assert on.excluded_notes == 0
+
+
+def test_opt_in_disabled_fields_do_not_pollute_left_alone():
+    from mining_fixer.matching import NoteRecord
+    from mining_fixer.plan import build_plan
+
+    target = NoteRecord(
+        note_id=1_000_000,
+        notetype_id=1,
+        fields={
+            "Expression": "始まり",
+            "Sentence": "<b>始まり</b>はいつもそう 群青の空の下",
+            "Sentence (furigana)": (
+                "始[はじ]まりはいつもそう 群青[ぐんじょう]の 空[そら]の 下[した]"
+            ),
+            "Sentence Audio": "[sound:a.mp3]",
+            "Picture": '<img src="a.jpg">',
+            "Source": "Show.mp4 (1m00s)",
+            "Notes": "",
+        },
+        tags=frozenset(),
+    )
+    parent = NoteRecord(
+        note_id=1_000_500,
+        notetype_id=1,
+        fields={
+            "Expression": "群青",
+            "Sentence": "始まりはいつもそう 群青の空の下",
+            "Sentence (furigana)": (
+                "始[はじ]まりはいつもそう 群青[ぐんじょう]の 空[そら]の 下[した]"
+            ),
+            "Sentence Audio": "[sound:a.mp3]",
+            "Picture": '<img src="a.jpg">',
+            "Source": "Show.mp4 (1m00s)",
+            "Notes": "<div>jpdb link</div>",
+        },
+        tags=frozenset(),
+    )
+    cfg = {
+        "scene_fill_fields": ["Sentence Audio", "Picture", "Sentence (furigana)", "Translation"],
+        "scene_optin_fields": ["Notes", "context", "Kanji Notes"],
+        "notes_autocheck": False,
+        "batch_regenerate_furigana": False,
+    }
+    plan = build_plan([target, parent], cfg, scope_note_ids=[target.note_id])
+    selection = select(plan, default_ops(cfg))
+    assert selection.left_alone == ()
+    assert selection.untouched == 1
+    assert any(
+        w.field == "Notes" and not w.default_checked and "opt-in-disabled" in w.badges
+        for w in plan.writes
+    )
+    from mining_fixer.collection_io import _notes_finished_clean
+
+    assert _notes_finished_clean(plan, [target.note_id], ops=default_ops(cfg)) == [target.note_id]

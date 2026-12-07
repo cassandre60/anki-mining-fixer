@@ -1216,7 +1216,11 @@ def _notes_finished_clean(
     """
     writes = getattr(plan, "writes", ())
     reasons = getattr(plan, "reasons", {})
-    owed: set[int] = {w.note_id for w in writes if not w.default_checked and w.op in ops}
+    owed: set[int] = {
+        w.note_id
+        for w in writes
+        if not w.default_checked and w.op in ops and "opt-in-disabled" not in w.badges
+    }
     residual = {w.note_id for w in select(plan, ops).rows}
     declined = {note_id for note_id, _field in excluded_keys}
     blocked = owed | residual | set(reasons) | declined

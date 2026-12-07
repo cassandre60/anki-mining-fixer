@@ -276,7 +276,11 @@ def select(plan: Plan, ops: frozenset[str]) -> BatchSelection:
     sentences_left_alone: set[int] = set()
 
     for note_id, note_rows in rows_by_note.items():
-        guarded = [write for write in note_rows if not write.default_checked]
+        guarded = [
+            write
+            for write in note_rows
+            if not write.default_checked and "opt-in-disabled" not in write.badges
+        ]
         source_blocked = [write for write in guarded if SOURCE_GUARDS & set(write.badges)]
         source_why = None
         if source_blocked:

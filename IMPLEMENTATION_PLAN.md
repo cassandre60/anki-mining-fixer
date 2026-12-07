@@ -568,6 +568,12 @@ below, never as silent scope creep inside a coding session.
   branch with `PLAN_VERSION` 13→14. Agent made no live collection edit.
   **Owner tested 2026-12-07:** retested note 1744752396377; fixed, `Expression`
   is くたばる; marked verified.
+- **T47 — Suppress disabled opt-in field noise in `left_alone` (issue #47).**
+  Opt-in fields (`Notes`, `context`, `Kanji Notes`, `Translation`, `Source`
+  when their `*_autocheck` toggle is disabled) now carry `opt-in-disabled`
+  when trusted, so `batch.select` and `_notes_finished_clean` no longer treat
+  setting-disabled rows as safety-guard failures or block `auto-filled`. Pinned
+  in `tests/test_batch.py`.
 
 ## Backlog
 

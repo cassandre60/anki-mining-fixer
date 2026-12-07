@@ -2404,6 +2404,10 @@ def _scene_writes_for(
             is_empty_src = is_empty(candidate.get("Source"))
             op = OP_FILL if is_empty_src else OP_REPLACE_SOURCE
             src_badge = "fills-empty-source" if is_empty_src else "replaces-blob-url"
+            replaces_enabled = bool(cfg.get("replaces_autocheck", True))
+            src_badges = [src_badge, *context_badges]
+            if trusted and not replaces_enabled:
+                src_badges.append("opt-in-disabled")
             writes.append(
                 PlannedWrite(
                     note_id=candidate.note_id,
@@ -2412,18 +2416,25 @@ def _scene_writes_for(
                     old_value=candidate.get("Source") or "",
                     new_value=value,
                     source_note_id=parent.note_id,
-                    default_checked=bool(cfg.get("replaces_autocheck", True)) and trusted,
-                    badges=tuple([src_badge, *context_badges]),
+                    default_checked=replaces_enabled and trusted,
+                    badges=tuple(src_badges),
                     window_ms=gap_ms,
                     group_id=group_id,
                 )
             )
             continue
         default_checked = trusted
+        row_badges = list(context_badges)
         if fname in optin_fields:
-            default_checked = trusted and bool(cfg.get("notes_autocheck", False))
+            enabled = bool(cfg.get("notes_autocheck", False))
+            default_checked = trusted and enabled
+            if trusted and not enabled:
+                row_badges.append("opt-in-disabled")
         elif fname == "Translation":
-            default_checked = trusted and bool(cfg.get("translation_autocheck", True))
+            enabled = bool(cfg.get("translation_autocheck", True))
+            default_checked = trusted and enabled
+            if trusted and not enabled:
+                row_badges.append("opt-in-disabled")
         # Sentence fields get the same cleanup as the expansion's copy: the
         # parent's subtitle dump carries line-tail arrows, and writing them
         # means the next run has work (one run fixes a card). The sentence
@@ -2447,7 +2458,7 @@ def _scene_writes_for(
                 new_value=fill_value,
                 source_note_id=parent.note_id,
                 default_checked=default_checked,
-                badges=tuple(context_badges),
+                badges=tuple(row_badges),
                 window_ms=gap_ms,
                 group_id=group_id,
             )
