@@ -26,6 +26,7 @@ import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from enum import Enum
 
 from .batch import BatchSelection, reason_text
@@ -39,6 +40,8 @@ from .plan import (
     OP_REPAIR_EXPRESSION,
     Plan,
     PlannedWrite,
+    _placeable_bold_candidates,
+    _single_bold,
     is_listening_front,
 )
 
@@ -162,6 +165,41 @@ def should_show_on_question(status: Status) -> bool:
 
 #: The front template's bold selector is `document.querySelector('b, strong')`.
 _FRONT_BOLD_RE = re.compile(r"<(?:b(?:\s|>)|strong\b)", re.IGNORECASE)
+_INSERTED_INTERJECTIONS = frozenset({"あ", "あっ", "え", "えっ", "うん", "はい"})
+_INSERTED_READING_RE = re.compile(r"[\(（][ぁ-ゖァ-ヺー・ヽヾ]+[\)）]")
+
+
+def _nonessential_insertion(value: str) -> bool:
+    value = value.strip()
+    return (
+        not value or value in _INSERTED_INTERJECTIONS or bool(_INSERTED_READING_RE.fullmatch(value))
+    )
+
+
+def _nonessential_expansion_of_readable_front(target: NoteRecord, row: PlannedWrite) -> bool:
+    """Whether `expand_sentence` only adds detail a readable front does not need.
+
+    True only when the stored ``Sentence`` already renders one correctly placed
+    bold target (the planner's own ``_single_bold`` leaves it untouched) and
+    every change is the insertion of whitespace, a short interjection, or a
+    parenthesized kana reading. A truncated sentence that needs material text
+    still marks the front broken.
+    """
+    sentence = target.get("Sentence")
+    if not sentence.strip() or not _FRONT_BOLD_RE.search(sentence):
+        return False
+    expression = target.get("Expression")
+    if _single_bold(sentence, expression, tuple(_placeable_bold_candidates(target))) != sentence:
+        return False
+    matcher = SequenceMatcher(None, row.old_value, row.new_value)
+    changed = False
+    for tag, _a1, _a2, b1, b2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        changed = True
+        if tag != "insert" or not _nonessential_insertion(row.new_value[b1:b2]):
+            return False
+    return changed
 
 
 def _complete_cloze_trio(target: NoteRecord) -> bool:
@@ -202,7 +240,7 @@ def front_is_broken(target: NoteRecord | None, rows: Iterable[PlannedWrite]) -> 
     for row in rows:
         if row.field == "Sentence":
             if row.op == OP_EXPAND_SENTENCE:
-                return True
+                return not _nonessential_expansion_of_readable_front(target, row)
             if row.op == OP_BOLD_CLOZE_WORD and _bold_repair_touches_the_front(target):
                 return True
             # A blank front (no Sentence, no Expression) becomes readable.
@@ -380,7 +418,7 @@ def render_update_js(note_id: int, status: Status) -> str:
         "var qa=document.getElementById('qa');"
         "if(!qa)return;"
         f"var el=document.getElementById({json.dumps(ELEMENT_ID)});"
-        f"if(el&&el.dataset.nid==={nid}){{el.outerHTML={payload};return;}}"
+        f"if(el){{if(el.dataset.nid==={nid})el.outerHTML={payload};return;}}"
         f"qa.insertAdjacentHTML('afterbegin',{payload});"
         "}"
         "setTimeout(inject,0);"

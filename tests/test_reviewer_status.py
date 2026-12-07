@@ -134,6 +134,71 @@ def test_a_wrong_bold_is_a_front_defect():
     assert status_for(plan, target=target).front is True
 
 
+def test_a_complete_correctly_bold_sentence_is_not_a_front_defect_for_extra_scene():
+    sentence = (
+        "（夜）ラヘルも感じてるよね？<br>（ラヘル）えっ？<br>ええ<br>"
+        "（夜）なんだろう？この光<br><b>体</b>の中から<br>力が湧いてくるみたいだ"
+    )
+    target = record(
+        {
+            "Expression": "体",
+            "Sentence": sentence,
+            "reading": "からだ",
+            "furigana": "体[からだ]",
+        }
+    )
+    expanded = sentence.replace("（夜）ラヘル", "（夜）あっ ラヘル", 1)
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value=expanded,
+    )
+    assert row.new_value != row.old_value
+    assert not rs.front_is_broken(target, [row])
+    assert not rs.should_show_on_question(status_for(Plan(writes=(row,)), target=target))
+
+
+def test_expression_scene_expansion_with_only_a_reading_insertion_is_answer_side():
+    sentence = "（クォント）気分悪いな<br>裏切り者の寄せ集めチームか<br><b>ろくな</b>死に方しねえぞ"
+    target = record(
+        {
+            "Expression": "碌な",
+            "Sentence": sentence,
+            "reading": "ろくな",
+            "furigana": "碌な[ろくな]",
+        }
+    )
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value=(
+            "（クォント）気分 悪(わり)いな<br>"
+            "裏切り者の寄せ集めチームか<br><b>ろくな</b>死に方しねえぞ"
+        ),
+    )
+    assert not rs.front_is_broken(target, [row])
+
+
+def test_a_truncated_correctly_bold_sentence_still_marks_the_front_broken():
+    sentence = "無銭<b>飲食</b>で"
+    target = record({"Expression": "飲食", "Sentence": sentence})
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value=(
+            "(ドアが開く音)(警官) お待たせしました｡<br>"
+            "おかあさんが 人形町の飲食店で<br>無銭<b>飲食</b>で逮捕されました｡"
+        ),
+    )
+    assert rs.front_is_broken(target, [row])
+
+
 def test_a_fragment_sentence_marks_the_front_broken():
     plan = Plan(writes=(w(1, "Sentence", OP_EXPAND_SENTENCE),))
     assert status_for(plan, target=record()).front is True
@@ -150,6 +215,34 @@ def test_a_neighbour_only_front_defect_does_not_mark_the_front_broken():
 def test_a_back_only_repair_does_not_mark_the_front_broken():
     plan = Plan(writes=(w(1, "Source", OP_FILL),))
     assert status_for(plan, target=record()).front is False
+
+
+def test_expression_reading_and_scene_neighbour_work_is_answer_side():
+    target = record(
+        {
+            "Expression": "碌な",
+            "Sentence": (
+                "（クォント）気分悪いな<br>裏切り者の寄せ集めチームか<br>"
+                "<b>ろくな</b>死に方しねえぞ"
+            ),
+            "Definition": "not worth anything",
+            "reading": "",
+            "furigana": "ろくな",
+        }
+    )
+    plan = Plan(
+        writes=(
+            w(1, "reading", OP_FILL, badges=("reading-derived-from-furigana",)),
+            w(2, "Sentence", OP_BOLD_CLOZE_WORD, badges=("scene-neighbour",)),
+        )
+    )
+    status = status_for(plan, neighbours=(2,), target=target)
+
+    assert status.state is rs.State.NEEDS
+    assert status.writes == 2
+    assert status.front is False
+    assert rs.should_show(status) is True
+    assert rs.should_show_on_question(status) is False
 
 
 def test_a_cosmetic_sentence_repair_does_not_mark_the_front_broken():
@@ -302,6 +395,11 @@ def test_the_update_js_injects_a_needs_control():
     assert "insertAdjacentHTML" in js
     assert "outerHTML" in js
     assert "Fix this card" in js
+
+
+def test_the_update_js_does_not_inject_over_another_notes_control():
+    js = rs.render_update_js(7, rs.Status(rs.State.NEEDS, 7, "Fix this card"))
+    assert 'if(el){if(el.dataset.nid==="7")el.outerHTML=' in js
 
 
 def test_detail_text_is_html_escaped():

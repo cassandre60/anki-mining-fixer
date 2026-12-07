@@ -638,11 +638,13 @@ first, with the reason.
     word is missing, on the wrong word, or duplicated (a `bold_cloze_word` row
     adds, relocates or de-duplicates it; when the stored `Sentence` has no
     `<b>`, a complete cloze trio already supplies the bold, so that card stays
-    answer-side), a fragment sentence (`expand_sentence`), a blank front (`fill`
-    into `Sentence` while `Expression` is empty), or a headword the front shows
-    instead of a sentence (`repair_expression` while `Sentence` is empty). A
-    neighbour's repair, a back-only or cosmetic row, and a listening
-    (audio-only) front never set it. `Status.front` is that gate;
+    answer-side), a fragment sentence (`expand_sentence`) that changes sentence
+    *material*, not one that merely inserts nonessential interjections or
+    parenthesized readings into an already correctly bold Sentence, a blank
+    front (`fill` into `Sentence` while `Expression` is empty), or a headword
+    the front shows instead of a sentence (`repair_expression` while `Sentence`
+    is empty). A neighbour's repair, a back-only or cosmetic row, and a
+    listening (audio-only) front never set it. `Status.front` is that gate;
     `reviewer_status.should_show_on_question` combines it with the visible
     state.
   - **Visibility is the same on both sides.** The control appears only for

@@ -691,11 +691,14 @@ def _reviewer_stub(state="question"):
     return reviewer, evals
 
 
-def test_update_control_keeps_a_back_only_status_off_the_question_side(loaded_addon):
+def test_update_control_removes_a_stale_back_only_control_from_the_question_side(loaded_addon):
     _, evals = _reviewer_stub()
     rs = loaded_addon.reviewer_status
     loaded_addon._update_control(123, rs.Status(rs.State.NEEDS, 123, "Fix this card"))
-    assert evals == []
+    assert len(evals) == 1
+    assert "el.remove()" in evals[0]
+    assert "insertAdjacentHTML" not in evals[0]
+    assert "outerHTML" not in evals[0]
 
 
 def test_update_control_injects_a_front_status_on_the_question_side(loaded_addon):
@@ -704,6 +707,22 @@ def test_update_control_injects_a_front_status_on_the_question_side(loaded_addon
     loaded_addon._update_control(123, rs.Status(rs.State.NEEDS, 123, "Fix this card", front=True))
     assert len(evals) == 1
     assert "insertAdjacentHTML" in evals[0]
+
+
+def test_back_only_recompute_keeps_active_fixing_on_the_question_side(loaded_addon):
+    _, evals = _reviewer_stub()
+    rs = loaded_addon.reviewer_status
+    loaded_addon._FIX_IN_FLIGHT = 123
+    loaded_addon._update_control(123, rs.Status(rs.State.NEEDS, 123, "Fix this card"))
+    assert evals == []
+
+
+def test_back_only_recompute_keeps_fixed_confirmation_on_the_question_side(loaded_addon):
+    _, evals = _reviewer_stub()
+    rs = loaded_addon.reviewer_status
+    loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2, front=True))
+    loaded_addon._update_control(123, rs.clean(123))
+    assert evals == []
 
 
 def test_update_control_lets_a_question_fix_update_its_own_side(loaded_addon):

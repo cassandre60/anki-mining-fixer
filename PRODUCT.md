@@ -51,8 +51,10 @@ anything and without risking a field they have hand-edited.
    shows it **only when the add-on has work to do** — the card or a same-line
    neighbour needs a row. The question side shows it only when the card's **own
    front** is broken: the bold on the mined word is missing, wrong or
-   duplicated, the sentence is a fragment or blank, or the front shows a
-   headword instead of a sentence. A neighbour's repair or a back-only fix
+   duplicated, the sentence is a material fragment or blank, or the front shows
+   a headword instead of a sentence. An expansion that only adds nonessential
+   interjections or parenthesized readings to an already correctly bold
+   sentence is answer-side. A neighbour's repair or a back-only fix
    never interrupts the question. Nothing to fix, no source sibling, a guard,
    or a locked card shows no control at all. One click applies the same fix the
    dialogs apply; the control then stays as a green **Fixed ✓** on that side
