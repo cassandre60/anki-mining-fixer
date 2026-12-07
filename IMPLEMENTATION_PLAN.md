@@ -568,6 +568,12 @@ below, never as silent scope creep inside a coding session.
   branch with `PLAN_VERSION` 13→14. Agent made no live collection edit.
   **Owner tested 2026-12-07:** retested note 1744752396377; fixed, `Expression`
   is くたばる; marked verified.
+- **T49 — Line-tail dash variants (issue #51).** New `strip-dash-variants`
+  repair rule removes em dash (U+2014), en dash (U+2013) and box-drawing
+  (U+2500) runs at line tails — the same continuation marker as U+2015 — while
+  a mid-line dash stays. Sentence-field scoped like `strip-dash`, on by default
+  in `config.json`, registered in `settings_model.RULE_LABELS`. Pinned in
+  `tests/test_normalize.py` and `tests/test_plan.py`.
 
 ## Backlog
 

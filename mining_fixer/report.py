@@ -134,6 +134,7 @@ _BADGE_EXPLANATIONS: dict[str, str] = {
     "flatten-div-blocks": "HTML div blocks flattened to line breaks",
     "join-speaker-lines": "Speaker-prefixed lines joined",
     "strip-dash": "Stray horizontal bars stripped from the Sentence field",
+    "strip-dash-variants": "Line-tail em/en dashes (— / – / ─) stripped",
     "strip-nbsp": "Non-breaking spaces (&nbsp;) stripped",
     "strip-inline-readings": "Inline reading annotations stripped from the Sentence",
     "expanded-strip-inline-readings": (

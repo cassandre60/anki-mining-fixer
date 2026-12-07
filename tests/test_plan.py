@@ -2098,6 +2098,41 @@ def test_strip_dash_is_on_by_default_in_the_shipped_config():
     assert "strip-dash" in cfg["sentence_repair_rules"]
 
 
+def test_line_tail_dash_variants_are_stripped_from_the_sentence_field_only():
+    # Em/en dashes and box-drawing bars at line tails are the same
+    # continuation noise; mid-line dashes and the ruby/Definition are untouched.
+    cfg = {**CFG, "sentence_repair_rules": ["strip-dash-variants"]}
+    sentence = "変顔だったら\u2014<br>司会者「\u2014\u2014本日は」"
+    target = rec(
+        1,
+        {
+            "Expression": "",
+            "reading": "",
+            "furigana": "",
+            "cloze-body": "",
+            "Sentence": sentence,
+            "Sentence (furigana)": "その\u2014はち",
+            "Definition": "定義\u2014 — keeps its dash",
+        },
+    )
+    plan = build_plan([target], cfg, scope_note_ids=[1])
+    writes = [w for w in plan.writes if w.op == OP_REPAIR_SENTENCE]
+    assert len(writes) == 1
+    write = writes[0]
+    assert write.field == "Sentence"
+    assert write.badges == ("strip-dash-variants",)
+    assert write.new_value == "変顔だったら<br>司会者「\u2014\u2014本日は」"
+    assert not any(w.field == FURIGANA_FIELD for w in plan.writes)
+    assert not any(w.field == "Definition" for w in plan.writes)
+
+
+def test_strip_dash_variants_is_on_by_default_in_the_shipped_config():
+    cfg = json.loads(
+        (Path(__file__).resolve().parent.parent / "mining_fixer" / "config.json").read_text()
+    )
+    assert "strip-dash-variants" in cfg["sentence_repair_rules"]
+
+
 def test_strip_nbsp_is_on_by_default_in_the_shipped_config():
     cfg = json.loads(
         (Path(__file__).resolve().parent.parent / "mining_fixer" / "config.json").read_text()

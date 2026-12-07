@@ -209,6 +209,39 @@ def test_repair_strips_stray_horizontal_bars():
     assert repair_sentence("あ\u2015い", ("flatten-div-blocks",)) == ("あ\u2015い", ())
 
 
+def test_repair_strips_line_tail_dash_variants_only():
+    # Owner census 2026-12-07: em/en dashes and box-drawing bars at line tails
+    # are the same continuation noise as U+2015; a mid-line dash is real.
+    text = "変顔だったら\u2014<br>もっと眉毛をこうしてさ"
+    new, applied = repair_sentence(text, ("strip-dash-variants",))
+    assert applied == ("strip-dash-variants",)
+    assert new == "変顔だったら<br>もっと眉毛をこうしてさ"
+    assert repair_sentence(new, ("strip-dash-variants",)) == (new, ())
+
+    # A tail run and an end-of-value dash are removed.
+    assert repair_sentence("あ\u2013\u2013", ("strip-dash-variants",)) == (
+        "あ",
+        ("strip-dash-variants",),
+    )
+    assert repair_sentence("あ\u2500<br>い", ("strip-dash-variants",)) == (
+        "あ<br>い",
+        ("strip-dash-variants",),
+    )
+
+    # A mid-line dash (dialogue / quote) is kept.
+    assert repair_sentence("「\u2014\u2014本日は」", ("strip-dash-variants",)) == (
+        "「\u2014\u2014本日は」",
+        (),
+    )
+    assert repair_sentence("２つ下\u2013\u2013１６歳", ("strip-dash-variants",)) == (
+        "２つ下\u2013\u2013１６歳",
+        (),
+    )
+
+    # With the rule unlisted, the tail dash stays.
+    assert repair_sentence("あ\u2014<br>い", ()) == ("あ\u2014<br>い", ())
+
+
 def test_repair_strips_nbsp_entities_and_unicode_nbsp():
     # Non-breaking spaces (&nbsp; and \u00a0) dumped during web/subtitle mining
     # are noise: strip adjacent to Japanese/punctuation, convert to single space

@@ -490,6 +490,7 @@ REPAIR_RULES = (
     "strip-arrows",
     "join-speaker-lines",
     "strip-dash",
+    "strip-dash-variants",
     "strip-nbsp",
     "normalize-parens",
     "strip-inline-readings",
@@ -503,7 +504,16 @@ REPAIR_RULES = (
 #: furigana layer and must describe the sentence the card ends up with —
 #: Q-D15).
 _DASH_RE = re.compile("\u2015+")
-RUBY_EXCLUDED_RULES = frozenset({"strip-dash"})
+
+#: Line-tail dash variants: em dash (U+2014), en dash (U+2013) and box-drawing
+#: horizontal (U+2500) used as a continuation marker at the end of a subtitle
+#: line (owner census 2026-12-07: 128 such tails in the configured deck, plus
+#: 43 legitimate mid-line dashes that must stay). Only a run immediately before
+#: a line break or the end of the value is removed; a mid-line dash is kept.
+_DASH_VARIANT_TAIL_RE = re.compile(
+    "[\u2014\u2013\u2500]+(?=[ \t]*(?:<br\\s*/?>|\n|$))", re.IGNORECASE
+)
+RUBY_EXCLUDED_RULES = frozenset({"strip-dash", "strip-dash-variants"})
 
 _LATIN_NBSP_LATIN = re.compile(r"([A-Za-z0-9])(?:&nbsp;|\u00a0)+([A-Za-z0-9])", re.IGNORECASE)
 _NBSP_RE = re.compile(r"&nbsp;|\u00a0", re.IGNORECASE)
@@ -680,6 +690,10 @@ def repair_sentence(text: str, rules: Iterable[str]) -> tuple[str, tuple[str, ..
       cards' Sentences carry (owner report 2026-11-20); the strip is
       Sentence-field scoped — callers that repair the ruby exclude it
       (``RUBY_EXCLUDED_RULES``).
+    - ``strip-dash-variants`` — remove em/en dashes and box-drawing bars
+      (U+2014 / U+2013 / U+2500) only at line tails, where they are the same
+      continuation marker (owner census 2026-12-07); a mid-line dash is real
+      notation and stays. Like ``strip-dash`` it is Sentence-field scoped.
 
     ``<br>`` line breaks and spacing are otherwise deliberately NOT rewritten
     (owner decision 2026-11-15; ``flatten-div-blocks`` is the owner's
@@ -717,6 +731,11 @@ def repair_sentence(text: str, rules: Iterable[str]) -> tuple[str, tuple[str, ..
         stripped = _DASH_RE.sub("", s)
         if stripped != s:
             applied.append("strip-dash")
+            s = stripped
+    if "strip-dash-variants" in wanted:
+        stripped = _DASH_VARIANT_TAIL_RE.sub("", s)
+        if stripped != s:
+            applied.append("strip-dash-variants")
             s = stripped
     if "strip-nbsp" in wanted:
         stripped = _strip_nbsp(s)
