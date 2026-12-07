@@ -175,9 +175,11 @@ below, never as silent scope creep inside a coding session.
   (`plan._expression_repair_for`): rewrite the Expression to the furigana
   base when the furigana is well-formed, `reading_from_furigana` equals
   the normalized `reading` field, the base differs from the Expression,
-  contains kanji, and passes the word-like gate. Supports kanji completions
+  and passes the word-like gate. Supports kanji completions
   (ひと握り → 一握り) and inflection normalizations to dictionary headword
-  (倍にして → 倍にする, 決まってる → 決まる; owner decision 2026-11-18, closing Issue #5).
+  (倍にして → 倍にする, 決まってる → 決まる; owner decision 2026-11-18, closing Issue #5),
+  including kana-only inflected verbs when injected morphological tokenization
+  proves the dictionary lemma (くたばって → くたばる; note 1744752396377).
   Substitutions and kanji-dropping kana preferences stay refused; deferred while
   word-level writes are queued (F2 risk 4: the rewrite must not land in
   the same run as fills sourced from the old spelling's word group). On
@@ -555,6 +557,15 @@ below, never as silent scope creep inside a coding session.
   TEST_STRATEGY updated. `PLAN_VERSION` bumped 12→13. No collection edit.
   **Ring-3 verified live in Anki on the author's machine 2026-12-06**:
   user-confirmed “works”; marked verified.
+
+- **T45 — Kana-only inflected expression normalization.** Expression repair no
+  longer rejects a dictionary-form kana base solely because it contains no
+  kanji. A kana-only expression is rewritten only when injected offline
+  morphological tokenization proves its first verb token's lemma equals the
+  note's own `furigana` base; matching `reading`, word-like shape, and the
+  no-word-fill ordering guard still apply. Regression: note 1744752396377
+  くたばって → くたばる, plus unverified-inflection refusal; shipped on this
+  branch with `PLAN_VERSION` 13→14. No live collection edit.
 
 ## Backlog
 

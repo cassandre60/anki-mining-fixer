@@ -232,14 +232,18 @@ first, with the reason.
   seam and no hand-written kana→kanji table — the note itself is the oracle.
   Guards, each a reported reason instead of a guess: `reading_from_furigana(furigana)`
   must equal the note's normalized `reading` field (the furigana must describe *this*
-  word); for a spelling change the base must differ from the Expression, contain kanji
-  and be word-like (the Q-D3 gate); and the rewrite must be either a **kanji
-  completion** (the base's kanji set strictly extends the Expression's:
-  ひと握り → 一握り, とっておき → 取って置き) or an **inflection normalization to dictionary
-  lemma** (identical kanji set in identical order sharing the initial stem:
-  倍にして → 倍にする, 決まってる → 決まる). A kanji-dropping kana preference
-  (気付き → 気づき) or different-kanji substitution (美味い → 上手い) remains refused
-  and reported (`expression-repair-not-a-kanji-completion`), never written.
+  word); for a spelling change the base must differ from the Expression, be word-like
+  (the Q-D3 gate), and lead to either a **kanji completion** (the base's kanji set
+  strictly extends the Expression's and contains kanji: ひと握り → 一握り,
+  とっておき → 取って置き), an **inflection normalization to dictionary lemma with
+  kanji** (identical kanji set in identical order sharing the initial stem:
+  倍にして → 倍にする, 決まってる → 決まる), or a **kana-only inflected verb
+  normalization**. In the last class the base contains no kanji, but injected offline
+  morphological tokenization must prove that the expression's first verb token has
+  lemma equal to the base (くたばって → くたばる); no kana conjugation table or
+  dictionary guess is used. A kanji-dropping kana preference (気付き → 気づき) or
+  different-kanji substitution (美味い → 上手い) remains refused and reported
+  (`expression-repair-not-a-kanji-completion`), never written.
   Separately, a **markup-only** rewrite is approved when the raw `Expression`
   differs from its rendered plain form, the rendered spelling already equals
   the furigana base, no spelling change is owed, and

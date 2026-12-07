@@ -80,7 +80,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 13
+PLAN_VERSION = 14
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -1435,6 +1435,31 @@ def _furigana_write_for(
     )
 
 
+def _morphological_lemma_normalization(
+    expression: str,
+    base: str,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None,
+) -> bool:
+    """True when MeCab proves ``expression`` inflects to dictionary ``base``.
+
+    Kana-only verbs have no kanji stem for the spelling checks below. The
+    injected offline tokenizer is the oracle: its first verb token must carry
+    the expression's surface, and its lemma must equal ``base``. Pure.
+    """
+    if not expression or not base or expression == base or morph_tokenizer is None:
+        return False
+    try:
+        tokens = list(morph_tokenizer(expression))
+    except Exception:
+        return False
+    if not tokens or tokens[0].pos != "動詞":
+        return False
+    if "".join(token.surface for token in tokens) != expression:
+        return False
+    lemma = tokens[0].lemma.strip()
+    return bool(lemma) and kana_fold(norm_reading(lemma)) == kana_fold(norm_reading(base))
+
+
 def _completes_or_normalizes_expression(expression: str, base: str) -> tuple[bool, str]:
     """Check if base is a valid kanji completion or dictionary lemma normalization.
 
@@ -1469,6 +1494,7 @@ def _completes_or_normalizes_expression(expression: str, base: str) -> tuple[boo
 
 def _expression_repair_for(
     target: NoteRecord,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
 ) -> tuple[PlannedWrite | None, str | None, str | None]:
     """Rewrite a surface-form ``Expression`` to its recorded dictionary form.
 
@@ -1489,11 +1515,11 @@ def _expression_repair_for(
       must equal the note's normalized ``reading`` field: the furigana must
       describe *this* word, not another entry;
     - the base must differ from the Expression (the inert, common case),
-      contain kanji, be word-like (the Q-D3 gate) and be a valid kanji
-      completion or inflection normalization (``_completes_or_normalizes_expression``):
-      it may add missing kanji or normalize inflection endings, never drop
-      or substitute kanji — that is what refuses kana-preference (気付き → 気づき)
-      and homophone (美味い → 上手い) classes;
+      be word-like (the Q-D3 gate) and be a valid kanji completion or
+      inflection normalization. Kanji shapes use
+      ``_completes_or_normalizes_expression``; kana-only inflected verbs use
+      ``_morphological_lemma_normalization``. Kana-preference (気付き → 気づき)
+      and homophone (美味い → 上手い) classes remain refused;
     - the caller queues it only when no word-level write is queued for the
       note — those values come from the old spelling's word group and must
       not land in the same run as the rewrite (F2 risk 4).
@@ -1540,24 +1566,27 @@ def _expression_repair_for(
             "expression-repair-reading-mismatch",
             f"furigana base '{base}' does not read as the note's reading '{target.get('reading')}'",
         )
-    if not _KANJI_HINT_RE.search(base):
-        return (
-            None,
-            "expression-repair-no-kanji-form",
-            f"furigana base '{base}' has no kanji spelling to rewrite to",
-        )
     if not _expression_is_word_like(base):
         return (
             None,
             "expression-not-word-like",
             f"furigana base '{base}' is not word-like enough to become the Expression",
         )
-    valid, kind = _completes_or_normalizes_expression(expression, base)
-    if not valid:
+    if _KANJI_HINT_RE.search(base):
+        valid, kind = _completes_or_normalizes_expression(expression, base)
+        if not valid:
+            return (
+                None,
+                "expression-repair-not-a-kanji-completion",
+                f"furigana base '{base}' does not complete or normalize Expression '{expression}'",
+            )
+    elif _morphological_lemma_normalization(expression, base, morph_tokenizer):
+        kind = "normalization"
+    else:
         return (
             None,
-            "expression-repair-not-a-kanji-completion",
-            f"furigana base '{base}' does not complete or normalize Expression '{expression}'",
+            "expression-repair-no-kanji-form",
+            f"furigana base '{base}' has no kanji or verified kana lemma to rewrite to",
         )
     badges = (
         ("expression-repaired-from-furigana", "expression-normalized-to-lemma")
@@ -3410,7 +3439,7 @@ def build_plan(
         # run as them (F2 risk 4).
         if expression_tier and not any(w.field in word_fields for w in target_writes):
             repair_expr_write, repair_expr_reason, repair_expr_detail = _expression_repair_for(
-                target
+                target, morph_tokenizer
             )
             if repair_expr_write is not None:
                 target_writes.append(repair_expr_write)

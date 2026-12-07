@@ -2925,6 +2925,67 @@ def test_expression_repair_normalizes_an_inflected_dictionary_form():
     assert "expression-normalized-to-lemma" in rows_bai[0].badges
 
 
+def test_expression_repair_normalizes_a_kana_only_inflected_dictionary_form():
+    target = rec(
+        1744752396377,
+        {
+            **BASE,
+            "Expression": "くたばって",
+            "reading": "くたばる",
+            "furigana": "くたばる",
+            "Sentence": "そんなことで<b>くたばって</b><br>本当に満足か？",
+            "Sentence (furigana)": "そんなことでくたばって<br> 本当[ほんとう]に 満足[まんぞく]か？",
+            "Sentence Audio": "[sound:kutaba.mp3]",
+            "Picture": '<img src="kutaba.webp">',
+            "Source": "Hunter x Hunter (19).srt (18m51s)",
+        },
+    )
+
+    def morph_tokenizer(text: str):
+        if text == "くたばって":
+            return (
+                MorphToken(surface="くたばっ", pos="動詞", lemma="くたばる", reading="クタバッ"),
+                MorphToken(surface="て", pos="助詞", lemma="て", reading="テ"),
+            )
+        return ()
+
+    plan = build_plan(
+        [target],
+        EXPR_REPAIR_CFG,
+        scope_note_ids=[target.note_id],
+        morph_tokenizer=morph_tokenizer,
+    )
+    rows = expression_rows(plan)
+    assert len(rows) == 1
+    write = rows[0]
+    assert write.op == OP_REPAIR_EXPRESSION
+    assert write.old_value == "くたばって"
+    assert write.new_value == "くたばる"
+    assert write.default_checked
+    assert "expression-repaired-from-furigana" in write.badges
+    assert "expression-normalized-to-lemma" in write.badges
+
+
+def test_expression_repair_refuses_kana_only_inflection_without_morphological_proof():
+    target = rec(
+        1744752396377,
+        {
+            **BASE,
+            "Expression": "くたばって",
+            "reading": "くたばる",
+            "furigana": "くたばる",
+            "Sentence": "そんなことで<b>くたばって</b>",
+        },
+    )
+    plan = build_plan(
+        [target],
+        EXPR_REPAIR_CFG,
+        scope_note_ids=[target.note_id],
+        morph_tokenizer=lambda _text: (),
+    )
+    assert expression_rows(plan) == []
+
+
 def test_expression_repair_refuses_a_kana_preference_spelling():
     # The dictionary writes 気づき; the mined 気付き is a valid spelling, so
     # dropping kanji is not a completion — reported, never rewritten.
