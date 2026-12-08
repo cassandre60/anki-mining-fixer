@@ -458,3 +458,13 @@ Durable, verified facts. Append; do not duplicate. Prune when superseded.
   whitelist accepts `てる`; the rest are `助動詞`, `動詞`
   `れる/られる/せる/させる/得る`, `名詞` `さ/み/げ`. Issue #33, note 1737389630752 (演じる / `<b>演じてる</b>`).
   Verified by: read-only pure-planner repro + `tests/test_plan.py::test_bold_repair_already_correct_on_te_ru_progressive_is_noop`.
+- [2026-12-08, OpenCode] Reviewer front controls were too broad because every
+  `expand_sentence` row set `Status.front`. A complete, correctly bold card
+  can still receive an expansion that only inserts an interjection (`あっ `,
+  note 1732139564593) or a parenthesized reading (`(わり)`, note
+  1732043798162); those now stay answer-side. The front gate still fires when
+  the stored sentence lacks a correctly placed target or the expansion adds
+  material sentence text (truncated `無銭<b>飲食</b>で` counterexample).
+  Verified by: exact real-MeCab/scratch-collection reproductions for both
+  cards, the truncated counterexample, and `tests/test_reviewer_status.py`;
+  full suite 527 passed and CI green.
