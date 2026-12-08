@@ -23,6 +23,7 @@
   "batch_regenerate_furigana": true,
   "batch_repair_expression": true,
   "batch_bold_inflected": true,
+  "batch_bold_back_ruby": false,
   "min_sentence_len": 6,
   "scene_fill_fields": [
     "Sentence Audio",

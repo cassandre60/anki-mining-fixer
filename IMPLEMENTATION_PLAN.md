@@ -568,6 +568,14 @@ below, never as silent scope creep inside a coding session.
   branch with `PLAN_VERSION` 13→14. Agent made no live collection edit.
   **Owner tested 2026-12-07:** retested note 1744752396377; fixed, `Expression`
   is くたばる; marked verified.
+- **T50 — Back-side bold parity (issue #53, `PLAN_VERSION` 14→15).** The answer
+  side renders `Sentence (furigana)` and the template JS only re-bolds the
+  front, so on the ~11,770 notes whose `Sentence` has a `<b>` while the ruby
+  does not, the studied word is unbolded on the back. `normalize.bold_span_in_furigana`
+  mirrors the single sentence bold into the ruby (annotations included),
+  markup-only and guarded (Q-D18). Reuses `bold_cloze_word`; badge
+  `bold-added-to-back-ruby`; config `batch_bold_back_ruby`, **off by default**
+  for owner preview. Pinned in `tests/test_normalize.py` and `tests/test_plan.py`.
 
 ## Backlog
 

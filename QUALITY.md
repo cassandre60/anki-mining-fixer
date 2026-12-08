@@ -395,6 +395,26 @@ first, with the reason.
   `test_definition_trim_is_idempotent`, and
   `test_a_shell_definition_with_an_edge_break_is_cleared_once`.
 
+- **Q-D18 — Back-side bold parity is markup-only and opt-in.** The configured
+  note type renders `Sentence (furigana)` on the answer side, and its JS only
+  re-bolds the front (`.sentence-display`); since `cloze-body` is sparse, the
+  studied word is otherwise unbolded on the back. When
+  `batch_bold_back_ruby` is enabled, `normalize.bold_span_in_furigana` wraps the
+  sentence's single bolded term inside the ruby — including its `[reading]`
+  annotations — under these guards:
+  - the ruby already describes the sentence (`furigana_base_matches`) and the
+    Sentence has exactly one bold (zero or several → no write);
+  - the word occurs exactly once in the ruby's base text;
+  - a ruby carrying any other markup or HTML entity is left alone;
+  - the rewrite is markup-only (`strip_renderable(new) == strip_renderable(old)`)
+    and a ruby that already carries bold is a no-op (idempotent);
+  - a ruby protected as user-authored context (a base that does not match the
+    sentence, Q-D11) is never touched;
+  - skipped when another checked `Sentence (furigana)` write owns the field.
+  The write reuses the `bold_cloze_word` op (markup-only, Q-D3) with badge
+  `bold-added-to-back-ruby`, and ships **off by default** so it can be
+  previewed on a real deck before it is turned on.
+
 ## Correctness of decisions
 
 - **Q-C1 — Never guess.** Ambiguity becomes a visible `reason` or `warning`:

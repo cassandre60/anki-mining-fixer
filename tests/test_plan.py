@@ -4166,3 +4166,58 @@ def test_word_group_winners_are_computed_once_per_group(monkeypatch):
     assert calls == [3]  # one group, scanned once for both targets
     freq_rows = [w for w in result.writes if w.field == "Frequency"]
     assert {w.note_id for w in freq_rows} == {1, 2}
+
+
+# --- back-side bold parity (issue #53) --------------------------------------
+
+
+def _back_bold_card(nid=1, ruby="私[わたし]が 食[た]べる"):
+    return rec(
+        nid,
+        {
+            "Expression": "食べる",
+            "reading": "たべる",
+            "furigana": "食[た]べる",
+            "Sentence": "私が<b>食べる</b>",
+            "Sentence (furigana)": ruby,
+            "Sentence Audio": "[sound:a.mp3]",
+            "Picture": '<img src="a.jpg">',
+            "Source": "Show.mp4 (1m00s)",
+        },
+    )
+
+
+def test_back_ruby_bold_mirrors_the_front_bold_when_enabled():
+    cfg = {**CFG, "batch_bold_back_ruby": True}
+    plan = build_plan([_back_bold_card()], cfg, scope_note_ids=[1])
+    rows = [w for w in plan.writes if "bold-added-to-back-ruby" in w.badges]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.field == FURIGANA_FIELD
+    assert row.op == OP_BOLD_CLOZE_WORD
+    assert row.default_checked is True
+    assert row.new_value == "私[わたし]が <b>食[た]べる</b>"
+    # The base text is unchanged (markup-only): the ruby still describes the sentence.
+    assert furigana_base_matches(row.new_value, row.new_value)
+    assert strip_renderable(row.new_value) == strip_renderable("私[わたし]が 食[た]べる")
+
+
+def test_back_ruby_bold_is_off_by_default():
+    plan = build_plan([_back_bold_card()], CFG, scope_note_ids=[1])
+    assert not [w for w in plan.writes if "bold-added-to-back-ruby" in w.badges]
+
+
+def test_back_ruby_bold_is_idempotent_when_the_ruby_already_has_bold():
+    cfg = {**CFG, "batch_bold_back_ruby": True}
+    card = _back_bold_card(ruby="私[わたし]が <b>食[た]べる</b>")
+    plan = build_plan([card], cfg, scope_note_ids=[1])
+    assert not [w for w in plan.writes if "bold-added-to-back-ruby" in w.badges]
+
+
+def test_back_ruby_bold_protects_user_authored_ruby_context():
+    # The back carries a speaker hint the front omits (T27): the ruby does not
+    # describe the sentence, so no back bold is written.
+    cfg = {**CFG, "batch_bold_back_ruby": True}
+    card = _back_bold_card(ruby="（ 炭[たん] 治郎[じろう]）私[わたし]が 食[た]べる")
+    plan = build_plan([card], cfg, scope_note_ids=[1])
+    assert not [w for w in plan.writes if "bold-added-to-back-ruby" in w.badges]

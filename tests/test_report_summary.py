@@ -314,6 +314,7 @@ def test_all_known_badges_have_explanations():
         "bold-added-to-reading-form",
         "bold-added-to-kana-mix",
         "bold-added-to-inflected-form",
+        "bold-added-to-back-ruby",
         "bold-normalized-to-one",
         "bold-trimmed-punctuation",
         "bold-retargeted-to-cloze-word",

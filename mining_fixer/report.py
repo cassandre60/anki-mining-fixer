@@ -68,6 +68,7 @@ _BADGE_EXPLANATIONS: dict[str, str] = {
     "bold-added-to-reading-form": "Bold placed on the reading-derived form of the word",
     "bold-added-to-kana-mix": "Bold placed on a mixed-kana form of the word",
     "bold-added-to-inflected-form": "Bold placed on an inflected form found by MeCab",
+    "bold-added-to-back-ruby": "Bold mirrored onto the furigana sentence shown on the back",
     "bold-normalized-to-one": "Multiple bold runs in the sentence merged to one",
     "bold-trimmed-punctuation": "Punctuation moved outside the bold span",
     "bold-retargeted-to-cloze-word": "Parent's bold replaced with the child's tested word",

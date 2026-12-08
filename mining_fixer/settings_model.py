@@ -140,6 +140,13 @@ FRIENDLY_GROUPS: tuple[Group, ...] = (
                 "the unambiguous inflected occurrence.",
             ),
             Setting(
+                "batch_bold_back_ruby",
+                "Mirror the bold onto Sentence (furigana)",
+                "The answer side shows the furigana sentence; highlight the same "
+                "word there so it is bold on the back too (markup only). Off by "
+                "default — enable to preview it on your deck first.",
+            ),
+            Setting(
                 "batch_strip_inline_readings",
                 "Move inline subtitle readings into the ruby",
                 "Strip a show-specific reading such as 本町(ほんちゅう) from the "

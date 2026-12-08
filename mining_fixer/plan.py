@@ -49,6 +49,7 @@ from .normalize import (
     REPAIR_RULES,
     RUBY_EXCLUDED_RULES,
     MorphToken,
+    bold_span_in_furigana,
     detect_inline_readings,
     furigana_base,
     furigana_base_matches,
@@ -80,7 +81,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 14
+PLAN_VERSION = 15
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -3245,6 +3246,7 @@ def build_plan(
     furigana_tier = bool(cfg.get("batch_regenerate_furigana", False))
     expression_tier = bool(cfg.get("batch_repair_expression", True))
     bold_inflected = bool(cfg.get("batch_bold_inflected", True))
+    bold_back_ruby = bool(cfg.get("batch_bold_back_ruby", False))
     neighbour_set = frozenset(neighbour_note_ids) if neighbour_note_ids else frozenset()
     preferred_source_ids = (
         frozenset(r.note_id for r in scope if r.note_id not in neighbour_set)
@@ -3652,6 +3654,32 @@ def build_plan(
                     ]
 
         target_writes = _demote_completion_with_stale_ruby(target, target_writes)
+        # Back-side bold parity: the answer renders `Sentence (furigana)`, and
+        # the template JS only re-bolds the front, so mirror the Sentence's one
+        # bold term onto the ruby (markup-only) unless something else already
+        # owns the field this run.
+        if bold_back_ruby and not any(
+            w.field == FURIGANA_FIELD and w.default_checked for w in target_writes
+        ):
+            final_sentence = next(
+                (w.new_value for w in target_writes if w.field == "Sentence" and w.default_checked),
+                target.get("Sentence") or "",
+            )
+            current_ruby = target.get(FURIGANA_FIELD) or ""
+            if current_ruby.strip() and furigana_base_matches(current_ruby, final_sentence):
+                back_ruby = bold_span_in_furigana(current_ruby, final_sentence)
+                if back_ruby is not None and back_ruby != current_ruby:
+                    target_writes.append(
+                        PlannedWrite(
+                            note_id=target.note_id,
+                            field=FURIGANA_FIELD,
+                            op=OP_BOLD_CLOZE_WORD,
+                            old_value=current_ruby,
+                            new_value=back_ruby,
+                            default_checked=True,
+                            badges=("bold-added-to-back-ruby",),
+                        )
+                    )
         if (
             had_checked_expansion
             and not any(

@@ -42,6 +42,7 @@ __all__ = [
     "trim_definition_line_breaks",
     "furigana_base_matches",
     "furigana_format_matches",
+    "bold_span_in_furigana",
     "strip_furigana_annotation_space",
     "word_key",
     "strip_renderable",
@@ -396,6 +397,80 @@ def furigana_format_matches(ruby: str, sentence: str) -> bool:
         return [len(seg) for seg in text.split("\n")]
 
     return _segments(ruby) == _segments(sentence)
+
+
+_SENTENCE_BOLD_RE = re.compile(r"<b\b[^>]*>(.*?)</b>", re.IGNORECASE | re.DOTALL)
+
+
+def bold_span_in_furigana(furigana: str, sentence: str) -> str | None:
+    """Wrap the Sentence's single bolded term inside the matching furigana.
+
+    The configured note type renders ``Sentence (furigana)`` on the answer side,
+    and the template's JS only re-bolds the *front* (``.sentence-display``), so
+    the studied word is invisible on the back unless the ruby itself carries a
+    ``<b>``. This adds that bold around the ruby's own characters — including
+    the ``[reading]`` annotations that sit on them — and nothing else.
+
+    Returns the new ruby, or ``None`` when the change is not safe: no ruby, a
+    ruby that already carries bold (idempotent no-op), other HTML/entities in the
+    ruby, zero or several Sentence bolds, a ruby that does not describe the
+    sentence (:func:`furigana_base_matches`), or an ambiguous base occurrence.
+    The write is verified markup-only (``strip_renderable`` equality) before it
+    is returned. Pure.
+    """
+    ruby = furigana or ""
+    sentence = sentence or ""
+    if not ruby.strip() or not sentence.strip():
+        return None
+    lowered = ruby.lower()
+    if "<b" in lowered or "<strong" in lowered:
+        return None
+    if "<" in ruby or "&" in ruby:
+        return None
+    bolds = _SENTENCE_BOLD_RE.findall(sentence)
+    if len(bolds) != 1:
+        return None
+    word = _WHITESPACE_RE.sub("", strip_renderable(bolds[0]))
+    if not word:
+        return None
+
+    # Map each base character (annotation payloads and whitespace skipped) to
+    # its raw index, so the bold wraps exactly the ruby text the word covers.
+    raw_at: list[tuple[str, int]] = []
+    i = 0
+    n = len(ruby)
+    while i < n:
+        ch = ruby[i]
+        if ch == "[":
+            close = ruby.find("]", i)
+            if close == -1:
+                return None
+            i = close + 1
+            continue
+        if ch.isspace():
+            i += 1
+            continue
+        raw_at.append((ch, i))
+        i += 1
+    base = "".join(ch for ch, _ in raw_at)
+    if base.count(word) != 1:
+        return None
+    start = base.index(word)
+    raw_start = raw_at[start][1]
+    raw_end = raw_at[start + len(word) - 1][1] + 1
+    # A reading annotation directly after the word's last character belongs to
+    # that character (``食[た]べる`` → the 食's た), so keep it inside the bold.
+    while raw_end < n and ruby[raw_end] == "[":
+        close = ruby.find("]", raw_end)
+        if close == -1:
+            return None
+        raw_end = close + 1
+    new_ruby = ruby[:raw_start] + "<b>" + ruby[raw_start:raw_end] + "</b>" + ruby[raw_end:]
+    if strip_renderable(new_ruby) != strip_renderable(ruby):
+        return None
+    if not furigana_base_matches(new_ruby, sentence):
+        return None
+    return new_ruby
 
 
 #: Tags whose presence alone carries no information: a field holding only

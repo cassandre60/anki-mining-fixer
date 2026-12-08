@@ -433,6 +433,41 @@ def test_furigana_base_masks_speaker_brackets_on_the_sentence_side():
     assert furigana_base_matches(generated, "[TEL]もしもし")
 
 
+# --- bold_span_in_furigana (back-side bold parity) ---------------------------
+
+
+def test_bold_span_in_furigana_wraps_the_word_and_its_annotation():
+    from mining_fixer.normalize import bold_span_in_furigana
+
+    ruby = "私[わたし]が 食[た]べる"
+    new = bold_span_in_furigana(ruby, "私が<b>食べる</b>")
+    # The 食's [た] annotation is kept inside the bold.
+    assert new == "私[わたし]が <b>食[た]べる</b>"
+
+
+def test_bold_span_in_furigana_is_markup_only_for_a_plain_word():
+    from mining_fixer.normalize import bold_span_in_furigana
+
+    ruby = "あしたの朝刊の 見出[みだ]しは こうニャ"
+    new = bold_span_in_furigana(ruby, "あしたの朝刊の<b>見出し</b>は こうニャ")
+    assert new == "あしたの朝刊の <b>見出[みだ]し</b>は こうニャ"
+
+
+def test_bold_span_in_furigana_refuses_unsafe_shapes():
+    from mining_fixer.normalize import bold_span_in_furigana
+
+    # Already bold somewhere: idempotent no-op.
+    assert bold_span_in_furigana("<b>食[た]べる</b>", "<b>食べる</b>") is None
+    # No bold in the sentence.
+    assert bold_span_in_furigana("食[た]べる", "食べる") is None
+    # Two bolds: ambiguous.
+    assert bold_span_in_furigana("食[た]べる", "<b>食</b>べ<b>る</b>") is None
+    # The ruby does not describe the sentence (user-authored context).
+    assert bold_span_in_furigana("（ 炭[たん] 治郎[じろう]）食べる", "<b>食べる</b>") is None
+    # The word is not in the ruby at all.
+    assert bold_span_in_furigana("飲[の]む", "<b>食べる</b>") is None
+
+
 def test_furigana_base_rejects_a_mangled_generation():
     assert not furigana_base_matches("見[", "見出し")
     assert not furigana_base_matches("全然違うテキスト", "見出しはこうニャ！")
