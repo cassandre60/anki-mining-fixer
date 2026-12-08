@@ -574,6 +574,8 @@ below, never as silent scope creep inside a coding session.
   a mid-line dash stays. Sentence-field scoped like `strip-dash`, on by default
   in `config.json`, registered in `settings_model.RULE_LABELS`. Pinned in
   `tests/test_normalize.py` and `tests/test_plan.py`.
+  **Owner tested 2026-12-09:** works in Anki (trailing dash removed, mid-line
+  dashes kept); marked verified.
 
 ## Backlog
 
