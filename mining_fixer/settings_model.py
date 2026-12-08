@@ -179,7 +179,7 @@ FRIENDLY_GROUPS: tuple[Group, ...] = (
             Setting(
                 "notes_autocheck",
                 "Auto-check Notes fills",
-                "Notes and context rows arrive checked by default. Off is the shipped default.",
+                "Notes and context rows arrive checked by default (automatic mode).",
             ),
             Setting(
                 "replaces_autocheck",

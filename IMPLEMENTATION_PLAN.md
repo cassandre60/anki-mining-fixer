@@ -569,6 +569,17 @@ below, never as silent scope creep inside a coding session.
   **Owner tested 2026-12-07:** retested note 1744752396377; fixed, `Expression`
   is くたばる; marked verified.
 
+- **T52 — Every dimension ships on (owner decision 2026-12-08).** The owner is
+  the only user and wants one click, not per-run or per-setting toggles:
+  "everything should be on by default". The last off-by-default dimension,
+  `notes_autocheck` (Notes/context/Kanji Notes fills), now ships `true`, and
+  `plan`'s absent-key default matches. A guard test
+  (`test_every_fix_dimension_ships_enabled`) fails if any fix dimension ships
+  off, and (`test_every_repair_rule_ships_enabled`) fails if a repair rule is
+  missing from the shipped list. Config keys remain the escape hatch; genuine
+  ambiguity guards (divergent sources, ambiguous bold) still arrive unchecked
+  because they protect data, not preference.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in
