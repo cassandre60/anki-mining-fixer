@@ -32,6 +32,7 @@ UNDO_LABEL = "Mining Fixer: undo last run"
 SETTINGS_LABEL = "Mining Fixer: settings..."
 SELECTION_LABEL = "Mining Fixer: preview and apply on selection"
 BATCH_LABEL = "Mining Fixer: batch-fix selection…"
+DECK_BATCH_LABEL = "Mining Fixer: batch-fix entire deck…"
 REVIEWER_LABEL = "Mining Fixer: fix current card"
 DEFAULT_SHORTCUT_FIX = "Ctrl+Alt+F"
 
@@ -122,6 +123,40 @@ def _on_batch_selection(note_ids, browser=None) -> None:
     except Exception:
         print(f"Mining Fixer: batch failed\n{traceback.format_exc()}")
         showWarning("Mining Fixer: batch failed — see the debug console.")
+
+
+def _on_deck_batch() -> None:
+    """Open the batch dialog scoped to every note in the configured deck.
+
+    The whole-deck run otherwise needs an 18k-row Browser selection; this
+    reuses the verified batch dialog (counts preview, explicit Fix button,
+    undo log) with the deck's notes as the target set. Nothing is written
+    until the user presses Fix.
+    """
+    from aqt.utils import showInfo, showWarning
+
+    try:
+        from .batch_dialog import open_batch_dialog
+        from .collection_io import deck_records, load_config
+
+        col = mw.col if mw is not None else None
+        if col is None:
+            showWarning("Mining Fixer: open a profile first.")
+            return
+        cfg = load_config()
+        deck = str(cfg.get("deck_name") or "")
+        note_type = str(cfg.get("note_type_name") or "")
+        records = deck_records(col, deck, note_type)
+        if records is None:
+            showWarning(f"Mining Fixer: deck “{deck}” or note type “{note_type}” was not found.")
+            return
+        if not records:
+            showInfo(f"Mining Fixer: no notes in “{deck}” use note type “{note_type}”.")
+            return
+        open_batch_dialog([record.note_id for record in records], browser=None)
+    except Exception:
+        print(f"Mining Fixer: deck batch failed\n{traceback.format_exc()}")
+        showWarning("Mining Fixer: deck batch failed — see the debug console.")
 
 
 def _on_browser_context_menu(browser, menu) -> None:
@@ -938,6 +973,9 @@ def _add_menu_entries() -> None:
             undo_action = menu.addAction(UNDO_LABEL)
             if undo_action is not None:
                 undo_action.triggered.connect(lambda _checked=False: _on_undo())
+            deck_action = menu.addAction(DECK_BATCH_LABEL)
+            if deck_action is not None:
+                deck_action.triggered.connect(lambda _checked=False: _on_deck_batch())
             settings_action = menu.addAction(SETTINGS_LABEL)
             if settings_action is not None:
                 menu.insertSeparator(settings_action)

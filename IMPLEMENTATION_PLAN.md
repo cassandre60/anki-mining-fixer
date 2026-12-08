@@ -569,6 +569,14 @@ below, never as silent scope creep inside a coding session.
   **Owner tested 2026-12-07:** retested note 1744752396377; fixed, `Expression`
   is くたばる; marked verified.
 
+- **T51 — Whole-deck batch entry (issue #55).** `Tools → "Mining Fixer:
+  batch-fix entire deck…"` opens the existing batch dialog scoped to every note
+  of the configured deck (loaded via `collection_io.deck_records`), so a
+  whole-deck pass no longer needs an 18k-row Browser selection. It reuses the
+  verified dialog (counts preview, explicit Fix button, undo log); a missing
+  deck/note type or an empty deck is reported and stops. Menu wiring pinned in
+  `tests/test_addon_load.py`.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

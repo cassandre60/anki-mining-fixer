@@ -101,6 +101,7 @@ def test_entry_point_adds_the_tools_menu_entries(loaded_addon):
     assert MENU_LABELS == [
         "Mining Fixer: preview and apply…",
         "Mining Fixer: undo last run",
+        "Mining Fixer: batch-fix entire deck…",
         "Mining Fixer: settings...",
     ]
 
@@ -122,6 +123,7 @@ def test_menu_registration_is_idempotent(loaded_addon):
     assert MENU_LABELS == [
         loaded_addon.PREVIEW_LABEL,
         loaded_addon.UNDO_LABEL,
+        loaded_addon.DECK_BATCH_LABEL,
         loaded_addon.SETTINGS_LABEL,
     ]
 
@@ -138,6 +140,43 @@ def test_settings_action_opens_the_settings_window(loaded_addon, monkeypatch):
     menu = sys.modules["aqt"].mw.form.menuTools
     _action(menu, loaded_addon.SETTINGS_LABEL).fire()
     assert calls == [True]
+
+
+def test_deck_batch_action_opens_the_dialog_with_every_deck_note(loaded_addon, monkeypatch):
+    captured: dict[str, object] = {}
+    sys.modules["aqt"].mw.col = object()
+    collection = types.ModuleType("mining_fixer.collection_io")
+    collection.__dict__["load_config"] = lambda: {"deck_name": "D", "note_type_name": "N"}
+    collection.__dict__["deck_records"] = lambda col, deck, nt: [
+        types.SimpleNamespace(note_id=11),
+        types.SimpleNamespace(note_id=22),
+    ]
+    batch = types.ModuleType("mining_fixer.batch_dialog")
+    batch.__dict__["open_batch_dialog"] = lambda ids=None, browser=None: captured.update(
+        ids=ids, browser=browser
+    )
+    monkeypatch.setitem(sys.modules, "mining_fixer.collection_io", collection)
+    monkeypatch.setitem(sys.modules, "mining_fixer.batch_dialog", batch)
+    menu = sys.modules["aqt"].mw.form.menuTools
+    _action(menu, loaded_addon.DECK_BATCH_LABEL).fire()
+    assert captured["ids"] == [11, 22]
+    assert captured["browser"] is None
+
+
+def test_deck_batch_action_reports_a_missing_deck(loaded_addon, monkeypatch):
+    warned: list[str] = []
+    sys.modules["aqt"].mw.col = object()
+    sys.modules["aqt.utils"].__dict__["showWarning"] = lambda msg, *a, **k: warned.append(msg)
+    collection = types.ModuleType("mining_fixer.collection_io")
+    collection.__dict__["load_config"] = lambda: {"deck_name": "Gone", "note_type_name": "N"}
+    collection.__dict__["deck_records"] = lambda col, deck, nt: None
+    monkeypatch.setitem(sys.modules, "mining_fixer.collection_io", collection)
+    batch = types.ModuleType("mining_fixer.batch_dialog")
+    batch.__dict__["open_batch_dialog"] = lambda ids=None, browser=None: None
+    monkeypatch.setitem(sys.modules, "mining_fixer.batch_dialog", batch)
+    menu = sys.modules["aqt"].mw.form.menuTools
+    _action(menu, loaded_addon.DECK_BATCH_LABEL).fire()
+    assert warned and "Gone" in warned[0]
 
 
 def test_entry_point_survives_a_missing_main_window(monkeypatch):
@@ -198,6 +237,7 @@ def test_browser_context_menu_is_silent_without_a_selection(loaded_addon):
     assert MENU_LABELS == [
         loaded_addon.PREVIEW_LABEL,
         loaded_addon.UNDO_LABEL,
+        loaded_addon.DECK_BATCH_LABEL,
         loaded_addon.SETTINGS_LABEL,
     ]
 

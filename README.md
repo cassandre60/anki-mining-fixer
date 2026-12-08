@@ -183,6 +183,10 @@ installed; for a manual install, copy any installed add-on's and set
 
 - **Tools → "Mining Fixer: preview and apply…"** — plans the newest
   `preview_last_n` notes of the configured deck (default 30).
+- **Tools → "Mining Fixer: batch-fix entire deck…"** — opens the same batch
+  dialog scoped to every note of the configured deck, so a whole-deck pass does
+  not need an 18,000-row Browser selection. Nothing is written until you press
+  **Fix**.
 - **In the Browser: select notes → right-click → "Mining Fixer: preview
   and apply on selection"** — plans exactly the selected notes. Every note of
   the configured deck still serves as a *source*, so a selection of ten cards
