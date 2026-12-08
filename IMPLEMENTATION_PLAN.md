@@ -576,7 +576,13 @@ below, never as silent scope creep inside a coding session.
   as `word_present`, refuses short (< 4 char) pure-kana substring hits without
   token proof, and demotes sibling `recovered-sentence` media/source fills when
   the recovered sentence is demoted for `stale-fragment-furigana-risk`. Pinned
-  in `tests/test_plan.py`.
+  in `tests/test_plan.py` and by the captured real cards
+  (`tests/fixtures/real_cards.json.gz`, class `word_recovery_guards`:
+  石/力/着なさい + the siblings they were wrongly matched to;
+  `test_word_recovery_never_invents_a_scene_from_another_source`, which fails
+  on the pre-fix planner).
+  **Owner tested 2026-12-08:** the 石 / 力 / 着なさい cards are no longer
+  overwritten; marked verified.
 
 ## Backlog
 
