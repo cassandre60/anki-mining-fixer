@@ -2660,10 +2660,11 @@ def test_expansion_cleans_the_copied_sentence_in_the_same_write():
     ]
 
 
-def test_a_shell_definition_is_cleared_never_filled_from_sibling():
-    # Definitions are unique to each card (FIELD_NEVER_COPY): the add-on never
-    # copies definitions from sibling cards. An empty glossary shell is
-    # cleared (OP_STRIP_EMPTY_GLOSSARY), never filled from a sibling.
+def test_a_shell_definition_is_cleared_then_filled_on_the_next_pass():
+    # A shell renders as nothing but is not raw-empty, so the duplicate rule
+    # never overwrites it directly: strip_empty_glossary clears it first, and
+    # the Apply's next fixpoint pass fills the now-empty field from the
+    # duplicate. Both steps are approved writes.
     shell = '<div class="yomitan-glossary"><ol></ol></div>'
     good = '<div class="yomitan-glossary"><ol><li>いっぱく【一白】しろい着物</li></ol></div>'
     target = rec(
@@ -2688,7 +2689,7 @@ def test_a_shell_definition_is_cleared_never_filled_from_sibling():
     fills = [
         w for w in plan.writes if w.note_id == 1 and w.op == OP_FILL and w.field == "Definition"
     ]
-    assert fills == []  # Definition is NEVER copied from siblings
+    assert fills == []  # no direct overwrite of the non-empty shell
     clears = [
         w
         for w in plan.writes
@@ -2699,11 +2700,160 @@ def test_a_shell_definition_is_cleared_never_filled_from_sibling():
     assert clears[0].new_value == ""
     assert "cleared-empty-glossary" in clears[0].badges
 
-    # Idempotence: the card the plan leaves behind has nothing left to fix.
+    # Pass 2 (the same Apply): the field is raw-empty, so the duplicate fills it.
+    cleared = dict(target.fields)
+    cleared["Definition"] = ""
+    second = build_plan([rec(1, cleared), sibling], cfg, scope_note_ids=[1])
+    fills = [
+        w for w in second.writes if w.note_id == 1 and w.op == OP_FILL and w.field == "Definition"
+    ]
+    assert len(fills) == 1
+    assert fills[0].new_value == good
+    assert fills[0].source_note_id == 2
+
+    # Pass 3: the filled card has nothing left to write.
+    filled = dict(cleared)
+    filled["Definition"] = good
+    third = build_plan([rec(1, filled), sibling], cfg, scope_note_ids=[1])
+    assert not [w for w in third.writes if w.note_id == 1 and w.field == "Definition"]
+
+
+# --- duplicate definition fill (owner ask 2026-12-09) -----------------------
+
+DUPLICATE_DEFINITION = (
+    "人と人を結ぶ、人力を超えた不思議な力。"
+    '<div>「こうなったのも何かの<span style="font-weight: bold;">━</span>」</div>'
+    '<div>「ご<span style="font-weight: bold;">━</span>があったら、また会いましょう」</div>'
+)
+
+
+def duplicate_card(
+    nid: int,
+    definition: str,
+    *,
+    expr: str = "縁",
+    reading: str = "えん",
+    notetype_id: int = 1,
+    extended: str = "",
+) -> NoteRecord:
+    """A minimal same-word card for the duplicate-Definition rule."""
+    return NoteRecord(
+        note_id=nid,
+        notetype_id=notetype_id,
+        fields={
+            "Expression": expr,
+            "reading": reading,
+            "Definition": definition,
+            "Extended definition": extended,
+            "Sentence": "",
+            "Source": "",
+        },
+    )
+
+
+def _definition_rows(plan, note_id):
+    return [w for w in plan.writes if w.note_id == note_id and w.field == "Definition"]
+
+
+def test_an_empty_definition_is_filled_from_the_newest_duplicate():
+    older = duplicate_card(1_728_590_093_237, "<div>older gloss</div>")
+    newest = duplicate_card(
+        1_758_826_213_607,
+        DUPLICATE_DEFINITION,
+        extended="<div>donor extended gloss</div>",
+    )
+    # The captured card keeps a non-empty Extended definition while its plain
+    # Definition is blank; only the plain field may be filled.
+    target = duplicate_card(1_796_829_009_791, "", extended="<div>target extended gloss</div>")
+    plan = build_plan([target, older, newest], CFG, scope_note_ids=[target.note_id])
+    rows = _definition_rows(plan, target.note_id)
+    assert len(rows) == 1
+    write = rows[0]
+    assert write.op == OP_FILL
+    assert write.old_value == ""
+    assert write.new_value == DUPLICATE_DEFINITION
+    assert write.source_note_id == newest.note_id
+    assert write.default_checked is True
+    assert write.badges == (
+        "definition-from-newest-duplicate",
+        f"source-note:{newest.note_id}",
+    )
+    assert not [w for w in plan.writes if w.field == "Extended definition"]
+    # Donor cards are never targets, and snapshot order never changes the donor.
+    assert {w.note_id for w in plan.writes} == {target.note_id}
+    reordered = build_plan([newest, target, older], CFG, scope_note_ids=[target.note_id])
+    assert reordered.writes == plan.writes
+
+
+def test_a_non_empty_definition_is_never_overwritten_by_a_duplicate():
+    target = duplicate_card(1_796_829_009_791, "<div>hand-written gloss</div>")
+    newest = duplicate_card(1_758_826_213_607, DUPLICATE_DEFINITION)
+    plan = build_plan([target, newest], CFG, scope_note_ids=[target.note_id])
+    assert _definition_rows(plan, target.note_id) == []
+
+
+def test_extended_definition_is_never_copied_from_a_duplicate():
+    donor = duplicate_card(
+        1_758_826_213_607,
+        "<div>plain gloss</div>",
+        extended="<div>extended gloss</div>",
+    )
+    target = duplicate_card(1_796_829_009_791, "")
+    plan = build_plan([target, donor], CFG, scope_note_ids=[target.note_id])
+    rows = _definition_rows(plan, target.note_id)
+    assert len(rows) == 1
+    assert rows[0].new_value == "<div>plain gloss</div>"
+    assert not [w for w in plan.writes if w.field == "Extended definition"]
+
+
+def test_the_newest_duplicate_without_a_usable_definition_is_skipped():
+    newest = duplicate_card(1_796_829_009_791, "")
+    shell = duplicate_card(1_758_826_213_607, '<div class="yomitan-glossary"><ol></ol></div>')
+    older = duplicate_card(1_728_590_093_237, DUPLICATE_DEFINITION)
+    target = duplicate_card(1_796_829_009_792, "")
+    plan = build_plan([target, newest, shell, older], CFG, scope_note_ids=[target.note_id])
+    rows = _definition_rows(plan, target.note_id)
+    assert len(rows) == 1
+    assert rows[0].source_note_id == older.note_id
+    assert rows[0].new_value == DUPLICATE_DEFINITION
+
+
+def test_a_duplicate_of_another_note_type_is_not_a_donor():
+    foreign = duplicate_card(1_758_826_213_607, DUPLICATE_DEFINITION, notetype_id=2)
+    target = duplicate_card(1_796_829_009_791, "")
+    plan = build_plan([target, foreign], CFG, scope_note_ids=[target.note_id])
+    assert _definition_rows(plan, target.note_id) == []
+
+
+def test_a_same_expression_with_another_reading_is_not_a_duplicate():
+    foreign = duplicate_card(1_758_826_213_607, DUPLICATE_DEFINITION, reading="えにし")
+    target = duplicate_card(1_796_829_009_791, "")
+    plan = build_plan([target, foreign], CFG, scope_note_ids=[target.note_id])
+    assert _definition_rows(plan, target.note_id) == []
+
+
+def test_a_copied_definition_is_trimmed_and_the_next_pass_is_a_no_op():
+    donor = duplicate_card(1_758_826_213_607, "<br>" + DUPLICATE_DEFINITION + "<br>")
+    target = duplicate_card(1_796_829_009_791, "")
+    plan = build_plan([target, donor], CFG, scope_note_ids=[target.note_id])
+    rows = _definition_rows(plan, target.note_id)
+    assert len(rows) == 1
+    assert rows[0].new_value == DUPLICATE_DEFINITION
     applied = dict(target.fields)
-    applied["Definition"] = good
-    second = build_plan([rec(1, applied), sibling], cfg, scope_note_ids=[1])
-    assert not [w for w in second.writes if w.note_id == 1 and w.field == "Definition"]
+    applied["Definition"] = rows[0].new_value
+    again = build_plan([rec(target.note_id, applied), donor], CFG, scope_note_ids=[target.note_id])
+    assert not [w for w in again.writes if w.note_id == target.note_id and w.field == "Definition"]
+
+
+def test_the_duplicate_definition_fill_can_be_switched_off():
+    donor = duplicate_card(1_758_826_213_607, DUPLICATE_DEFINITION)
+    target = duplicate_card(1_796_829_009_791, "")
+    for cfg in (
+        {**CFG, "batch_copy_definition": False},
+        {**CFG, "never_copy_fields": ["Definition"]},
+    ):
+        plan = build_plan([target, donor], cfg, scope_note_ids=[target.note_id])
+        assert _definition_rows(plan, target.note_id) == []
 
 
 def test_a_shell_with_nothing_to_fill_is_cleared():

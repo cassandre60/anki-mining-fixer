@@ -116,6 +116,9 @@ _BADGE_EXPLANATIONS: dict[str, str] = {
     ),
     # Glossary
     "cleared-empty-glossary": "Empty definition shell cleared",
+    "definition-from-newest-duplicate": (
+        "Definition copied from the most recently mined duplicate card of this word"
+    ),
     "trimmed-definition-line-breaks": (
         "Leading/trailing line breaks removed from the Definition field"
     ),
@@ -519,6 +522,7 @@ _LABELS_BY_FIELD = {
     "Source": "timestamped source",
     "Sentence (furigana)": "furigana",
     "Expression": "expression",
+    "Definition": "definition",
 }
 
 
@@ -561,6 +565,7 @@ _FILL_LABELS = {
     "Translation": "translation",
     "Source": "source",
     "Expression": "expression",
+    "Definition": "definition",
     "reading": "reading",
     "furigana": "furigana",
     "Pitch Accent": "pitch accent",

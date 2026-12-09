@@ -76,7 +76,8 @@ or the answer is "pass it in".
 2. **`fieldconfig.py`** — what a field *is*: empty (`is_empty`), an asbplayer
    blob (`is_blob_source`), media references (`sound_files`, `image_files`),
    and `FIELD_NEVER_COPY` (`cloze-prefix/body/suffix` and
-   `Definition`/`Extended definition`).
+   `Definition`/`Extended definition`; the generic fill never copies these,
+   and plain `Definition` has one dedicated duplicate-fill path).
 3. **`matching.py`** — the two matchers. Scene: candidate = unenriched card,
    parent = enriched card whose normalized sentence contains it, searched
    inside a hard time window and ranked (exact → tightest → smallest gap),

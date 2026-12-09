@@ -18,6 +18,7 @@ from mining_fixer.applier import (
     run_after_editor_saved,
     run_log_records,
 )
+from mining_fixer.matching import NoteRecord
 from mining_fixer.plan import (
     OP_ADD_TAGS,
     OP_BOLD_CLOZE_WORD,
@@ -25,6 +26,7 @@ from mining_fixer.plan import (
     OP_FILL,
     Plan,
     PlannedWrite,
+    build_plan,
 )
 
 SENTENCE = "Sentence"
@@ -183,6 +185,36 @@ def test_undo_is_idempotent():
     undo = decide_undo(run_log_records(log), reader(already_back))
     assert undo.row_count() == 0
     assert undo.skipped == []
+
+
+def test_a_duplicate_definition_fill_is_written_and_undoable():
+    # The planner's fill row flows through the normal apply/undo path: the
+    # empty old value is logged, and undo restores the empty field.
+    def card(note_id, definition):
+        return NoteRecord(
+            note_id=note_id,
+            notetype_id=1,
+            fields={
+                "Expression": "縁",
+                "reading": "えん",
+                "Definition": definition,
+                "Extended definition": "",
+            },
+        )
+
+    target = card(3, "")
+    plan = build_plan([target, card(2, "gloss")], {}, scope_note_ids=[3])
+    row = next(w for w in plan.writes if w.field == "Definition")
+    assert (row.old_value, row.new_value, row.source_note_id) == ("", "gloss", 2)
+
+    decision = decide(plan, [(3, "Definition")], reader({3: state(target.fields)}))
+    assert [(w.field, w.old_value, w.new_value) for w in decision.field_writes] == [
+        ("Definition", "", "gloss")
+    ]
+    log = build_run_log(decision, {})
+    after = {3: state({**target.fields, "Definition": "gloss"})}
+    undo = decide_undo(run_log_records(log), reader(after))
+    assert [(w.field, w.new_value) for w in undo.field_writes] == [("Definition", "")]
 
 
 def test_run_log_round_trips_through_json():

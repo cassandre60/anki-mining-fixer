@@ -178,6 +178,7 @@ def test_every_fix_dimension_ships_enabled():
         "batch_repair_sentence",
         "batch_regenerate_furigana",
         "batch_repair_expression",
+        "batch_copy_definition",
         "batch_bold_inflected",
         "batch_strip_inline_readings",
         "translation_autocheck",

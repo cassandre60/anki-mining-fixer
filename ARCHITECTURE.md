@@ -166,14 +166,14 @@ the first write, chunked apply, post-write verification.
 - `NoteState`, `ApplyDecision` (`applier.py`) — the live values read back at
   apply time and the resulting writes/skips.
 
-`PLAN_VERSION` (currently **14**) is bumped whenever the plan's meaning changes;
+`PLAN_VERSION` (currently **15**) is bumped whenever the plan's meaning changes;
 it is recorded in every audit log so old and new plans are distinguishable.
 
 ## The ten ops
 
 | op | may write non-empty? | guard |
 |---|---|---|
-| `fill` | no | target field is empty (`old_value == ""`) and not in `FIELD_NEVER_COPY` / `never_copy_fields` |
+| `fill` | no | target field is empty (`old_value == ""`) and not in `FIELD_NEVER_COPY` / `never_copy_fields`; the one exception is plain `Definition`, filled only by the duplicate rule (Q-D18), which checks `never_copy_fields` itself |
 | `replace_source` | yes | old value is an asbplayer blob URL; the URL is kept in the run log |
 | `expand_sentence` | yes | the card is missing its `Sentence Audio`; the scene matcher proved its sentence is contained in the new one (so the fragment is kept, Q-D16); the cloze anchor occurs exactly once — or inside the card's own fragment; furigana ships in the same row, is regenerated in the same plan, or the row is unchecked |
 | `bold_cloze_word` | yes (markup / noise only) | `strip_renderable(new) == strip_renderable(cleaned_old)`; unique candidate word; a repeated occurrence bolds the first safe occurrence in reading order (Q-D3); exactly one bold in result |
@@ -201,8 +201,12 @@ overwrite content; a test asserts nothing else ever does.
   into agreement groups (`N-siblings-agree`), divergence is left for the user.
 - **Word.** Grouped by a key derived from `(Expression, reading, furigana)`
   (`normalize.word_key`). No reading-only matching: 氏/詩/師/死 all read し.
-  `Definition` and `Extended definition` belong to `FIELD_NEVER_COPY` and are
-  never copied between cards; empty Yomitan `<ol></ol>` shells in definition
+  Empty word-level fields are filled from the best sibling. `Definition` and
+  `Extended definition` are not part of that generic fill; `Extended
+  definition` is never copied. An empty plain `Definition` has one dedicated
+  path, `plan._duplicate_definition_write` (Q-D18): same note type and word
+  key, most recent duplicate by note id with an `eligible_source` value,
+  edge-trimmed, fill only. Empty Yomitan `<ol></ol>` shells in definition
   fields are cleared by `strip_empty_glossary`, and a leading/trailing line
   break in `Definition` is trimmed by `trim_definition_breaks` (markup-only).
 - **Scene key with inline readings.** A show-specific reading annotation
@@ -269,7 +273,8 @@ default; user edits live in `meta.json` and are merged over it by
 `note_type_name`, `window_days`, `preview_last_n`, `scene_auto_gap_hours`,
 `batch_expand_sentence`, `batch_replace_source`, `batch_scene_propagation`,
 `batch_repair_sentence`, `sentence_repair_rules`, `batch_regenerate_furigana`,
-`batch_repair_expression`, `batch_bold_inflected`, `batch_strip_inline_readings`,
+`batch_repair_expression`, `batch_copy_definition`, `batch_bold_inflected`,
+`batch_strip_inline_readings`,
 `fix_neighbours`, `min_sentence_len`, `scene_fill_fields`,
 `scene_replace_fields`, `scene_optin_fields`, `word_fill_fields`,
 `never_copy_fields`, `definition_fields`, `translation_autocheck`,

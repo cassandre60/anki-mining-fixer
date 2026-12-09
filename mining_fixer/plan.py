@@ -80,7 +80,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 14
+PLAN_VERSION = 15
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -105,6 +105,9 @@ OP_TRIM_DEFINITION_BREAKS = "trim_definition_breaks"
 #: The field the edge-break trim targets. Owner decision 2026-11-29: the plain
 #: `Definition` field only — `Extended definition` keeps its breaks.
 DEFINITION_BREAK_FIELD = "Definition"
+#: The only definition field a duplicate may fill (owner ask 2026-12-09).
+#: `Extended definition` is deliberately out of scope.
+DUPLICATE_DEFINITION_FIELD = "Definition"
 # The ruby layer this op rebuilds (the deck's own field name convention).
 FURIGANA_FIELD = "Sentence (furigana)"
 # Expression spelling repair (bulk-fix dimension 4, self-oracled variant):
@@ -2742,8 +2745,11 @@ def _word_writes_for(
     """Fill empty word-level fields from best siblings.
 
     Definitions (``Definition``, ``Extended definition``) belong to
-    :data:`FIELD_NEVER_COPY` and are never copied between cards.
-    ``winners`` is the group-wide per-field result computed once by
+    :data:`FIELD_NEVER_COPY` and are never copied by this generic fill:
+    ``Extended definition`` has no copy path at all, and the plain
+    ``Definition`` is filled only by
+    :func:`_duplicate_definition_write`, which has its own newest-duplicate
+    rule. ``winners`` is the group-wide per-field result computed once by
     :func:`matching.word_source_winners`; without it the group is rescanned
     for every target and field.
     """
@@ -2784,6 +2790,72 @@ def _word_writes_for(
             )
         )
     return writes
+
+
+def _duplicate_definition_write(
+    target: NoteRecord,
+    group: list[NoteRecord],
+    cfg: dict,
+) -> PlannedWrite | None:
+    """Fill an empty plain ``Definition`` from the newest same-word duplicate.
+
+    Duplicate mines of one word can disagree: a card mined before the
+    dictionary lookup landed has an empty ``Definition``, while another card
+    for the same word holds the gloss. Plain ``Definition`` therefore has
+    exactly one copy path, separate from the generic word fill:
+
+    - only a raw-empty ``Definition`` is filled (QUALITY Q-D1); a non-empty
+      value is never overwritten. An empty glossary shell is non-empty raw
+      and is cleared first by ``strip_empty_glossary`` (Q-D13), so the Apply's
+      next fixpoint pass fills the now-empty field;
+    - the donor is a *duplicate*: same note type and the same
+      ``(Expression, reading)`` word key. No scene, sentence or time window
+      is consulted;
+    - among donors with a usable ``Definition`` (``eligible_source`` rejects
+      junk and shells), the most recently mined one wins: note ids are
+      millisecond creation timestamps, so the highest id is the deterministic
+      "newest" choice;
+    - the copied value is edge-trimmed (:func:`trim_definition_line_breaks`),
+      so the next pass has no leftover trim to write (QUALITY Q-A2);
+    - ``Extended definition`` is never copied.
+
+    ``batch_copy_definition: false`` or ``Definition`` in
+    ``never_copy_fields`` switches the rule off.
+    """
+    if not bool(cfg.get("batch_copy_definition", True)):
+        return None
+    if DUPLICATE_DEFINITION_FIELD in frozenset(cfg.get("never_copy_fields", ())):
+        return None
+    if not is_empty(target.get(DUPLICATE_DEFINITION_FIELD)):
+        return None
+    for donor in sorted(group, key=lambda record: record.note_id, reverse=True):
+        if donor.note_id == target.note_id or donor.notetype_id != target.notetype_id:
+            continue
+        value = donor.get(DUPLICATE_DEFINITION_FIELD)
+        if not eligible_source(
+            DUPLICATE_DEFINITION_FIELD,
+            value,
+            expression=donor.get("Expression"),
+            reading=donor.get("reading"),
+        ):
+            continue
+        new_value = trim_definition_line_breaks(value)
+        if is_empty(new_value):
+            continue
+        return PlannedWrite(
+            note_id=target.note_id,
+            field=DUPLICATE_DEFINITION_FIELD,
+            op=OP_FILL,
+            old_value="",
+            new_value=new_value,
+            source_note_id=donor.note_id,
+            default_checked=True,
+            badges=(
+                "definition-from-newest-duplicate",
+                f"source-note:{donor.note_id}",
+            ),
+        )
+    return None
 
 
 def _self_reading_write(target: NoteRecord, cfg: dict) -> PlannedWrite | None:
@@ -3475,12 +3547,16 @@ def build_plan(
                     winners = word_source_winners(group, cfg.get("word_fill_fields", ()))
                     winners_by_key[key] = winners
                 target_writes.extend(_word_writes_for(target, group, cfg, winners))
+                duplicate_definition = _duplicate_definition_write(target, group, cfg)
+                if duplicate_definition is not None:
+                    target_writes.append(duplicate_definition)
         if not any(w.field == "reading" for w in target_writes):
             self_reading = _self_reading_write(target, cfg)
             if self_reading is not None:
                 target_writes.append(self_reading)
         # Empty-glossary shells (Yomitan `<ol></ol>`) render as nothing and are
-        # cleared; definitions are never copied from sibling cards.
+        # cleared; the plain Definition field itself is filled only by the
+        # duplicate rule above, never by the generic sibling fill.
         target_writes.extend(
             _empty_glossary_writes(
                 target, cfg, {w.field for w in target_writes if w.default_checked}

@@ -603,6 +603,26 @@ below, never as silent scope creep inside a coding session.
   ambiguity guards (divergent sources, ambiguous bold) still arrive unchecked
   because they protect data, not preference.
 
+- **T53 — Empty plain `Definition` from the newest duplicate (owner ask
+  2026-12-09, `PLAN_VERSION` 14→15).** The 縁 card (note 1796829009791) had an
+  empty `Definition` while its enriched duplicate 1758826213607 held the gloss
+  and the older 1728590093237 held a different one. The owner asked for the
+  most recent duplicate's definition. `plan._duplicate_definition_write` now
+  fills a raw-empty plain `Definition` from the newest same-note-type
+  `word_key` duplicate whose value passes `eligible_source`; scene, sentence,
+  date and scope are irrelevant to donor choice, the copied value is
+  edge-trimmed for one-Apply idempotence, and `Extended definition` is never
+  copied. A non-empty `Definition` (including a Yomitan shell) is never
+  overwritten; the shell-clear fixpoint fills it in the same Apply. Badges
+  `definition-from-newest-duplicate` + `source-note:<id>`; settings key
+  `batch_copy_definition` (default true), with `Definition` in
+  `never_copy_fields` as the second opt-out; shipped `never_copy_fields` now
+  keeps only `Extended definition`. QUALITY Q-D18 (Q-D1/Q-D8/Q-D13/Q-D16
+  amended); pinned in `tests/test_plan.py` (the captured 縁 example, donor
+  ordering, shell/junk skip, note-type/reading isolation, trimming,
+  idempotence, opt-outs), `tests/test_report_summary.py` (labels/badge) and
+  `tests/test_settings_model.py` (registry). No collection edit.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

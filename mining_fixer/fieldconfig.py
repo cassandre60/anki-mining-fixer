@@ -36,6 +36,9 @@ __all__ = [
 # never copied anywhere.
 FIELD_CLOZE = ("cloze-prefix", "cloze-body", "cloze-suffix")
 FIELD_DEFINITIONS = ("Definition", "Extended definition")
+# The generic scene/word fill never copies these. Plain `Definition` has one
+# dedicated copy path — `plan._duplicate_definition_write` (same word, newest
+# duplicate, empty target only); `Extended definition` is never copied.
 FIELD_NEVER_COPY = frozenset((*FIELD_CLOZE, *FIELD_DEFINITIONS))
 
 _PLACEHOLDERS = {

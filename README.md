@@ -99,6 +99,12 @@ and covered by tests, not just intended:
      `Definition` field is targeted, a break between two visible lines stays
      exactly as mined, and the rendered text is unchanged (verified per
      write).
+   - Empty plain definitions (`definition-from-newest-duplicate`): when a
+     card's `Definition` is blank, it is filled from the most recently mined
+     duplicate card of the same word (same note type, `Expression` and
+     reading) whose own `Definition` is usable. Older duplicates lose to a
+     newer one; junk or empty donors are skipped. `Extended definition` is
+     never copied, and a non-empty `Definition` is never overwritten.
    - Mis-mined sentences (`recovered-sentence`): when a card's sentence is
      the wrong subtitle block, the app finds the scene by the word itself —
      the same episode's cards that contain it, tightened to the right clip —
@@ -165,7 +171,10 @@ divergence needs manual review.
 deliberately no reading-only matching: 氏/詩/師/死 all read し. Empty
 word-level fields (`Pitch Accent`, `Frequency`, `Word Audio`, `furigana`,
 `reading`) are filled from the highest-provenance / highest-consensus sibling;
-`Definition` and `Extended definition` are unique per card and never copied.
+`Extended definition` is unique per card and never copied. A blank plain
+`Definition` is filled from the newest duplicate of the same word whose
+`Definition` is usable — older duplicates never win, and a non-empty value is
+never overwritten.
 
 ## Installing it in Anki
 
@@ -258,8 +267,9 @@ nothing left to do get the `auto-filled` tag; a half-fixed card does not.
   timestamped source (the URL stays in the run log), strips the
   line-end arrows and the stray line break after a speaker tag such as
   ``(荒木)`` (other line breaks and spacing stay exactly as mined), trims a
-  definition's stray leading/trailing line breaks and clears an empty
-  definition shell, removes a
+  definition's stray leading/trailing line breaks, clears an empty
+  definition shell, fills a blank `Definition` from the newest duplicate of
+  the same word, removes a
   subtitle's inline show-specific reading together with its ruby (see
   above), rebuilds `Sentence (furigana)` through the
   installed Japanese Support add-on — always from the sentence the run
@@ -269,7 +279,8 @@ nothing left to do get the `auto-filled` tag; a half-fixed card does not.
   off: `batch_expand_sentence`, `batch_replace_source`,
   `batch_scene_propagation`, `batch_repair_sentence` (with
   `sentence_repair_rules`), `batch_regenerate_furigana`,
-  `batch_repair_expression`, `batch_strip_inline_readings`,
+  `batch_repair_expression`, `batch_copy_definition`,
+  `batch_strip_inline_readings`,
   `translation_autocheck`, `notes_autocheck`, `replaces_autocheck`,
   `fix_neighbours` — **all default true** (automatic mode: every dimension on). Without the Japanese Support
   add-on the furigana step reports itself unavailable and writes nothing.
@@ -358,7 +369,7 @@ After auditing: delete the audit deck and the cloned note type.
 ## Development
 
 ```
-python3 -m pytest         # 518 tests with Anki; the Anki-only checks self-skip without it
+python3 -m pytest         # 547 tests with Anki; the Anki-only checks self-skip without it
 ruff check . && ruff format --check .
 ```
 

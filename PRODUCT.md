@@ -18,8 +18,9 @@ the mining run was interrupted it ends up missing some of:
 - `Sentence (furigana)`, `Sentence Audio`, `Picture`, the timestamped
   `Source` (still the asbplayer blob URL),
 - word-level fields (`Pitch Accent`, `Frequency`, `Word Audio`, `furigana`,
-  `reading` — `Definition` and `Extended definition` are unique per card and
-  never copied, though empty `<ol></ol>` glossary shells are cleared),
+  `reading` — `Extended definition` is unique per card and never copied; an
+  empty plain `Definition` is filled from the newest duplicate card of the
+  same word, and empty `<ol></ol>` glossary shells are cleared),
 - the **bold** term inside `Sentence` that marks the word being studied.
 
 Fixing these by hand costs minutes per card, and the information already
@@ -74,8 +75,9 @@ anything and without risking a field they have hand-edited.
   subtitle noise, furigana regeneration preserves sentence base text,
   `Expression` repair completes missing kanji from the card's own furigana
   with the prior spelling logged, empty glossary shells render as nothing,
-  a definition's edge line breaks are trimmed markup-only, and tags only
-  grow).
+  a definition's edge line breaks are trimmed markup-only,
+  an empty plain `Definition` is filled from the newest duplicate of the same
+  word and never overwrites a value, and tags only grow).
 - **Preview before apply.** Nothing is written until the user accepts rows.
   The one exception is the Reviewer control: clicking it *is* the acceptance.
   It appears only when actionable, names the writes and same-line neighbours

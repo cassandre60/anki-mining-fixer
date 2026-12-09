@@ -23,6 +23,7 @@
   ],
   "batch_regenerate_furigana": true,
   "batch_repair_expression": true,
+  "batch_copy_definition": true,
   "batch_bold_inflected": true,
   "min_sentence_len": 6,
   "scene_fill_fields": [
@@ -51,7 +52,6 @@
     "cloze-prefix",
     "cloze-body",
     "cloze-suffix",
-    "Definition",
     "Extended definition"
   ],
   "definition_fields": [

@@ -15,7 +15,8 @@ asserts the properties the author actually cares about:
    *and* the `Sentence (furigana)` ruby are checked, because the author
    found arrows still showing after the first field was cleaned.
 3. **A definition never keeps a junk-only shell** — empty glossary shells are
-   cleared, and definitions are never copied from sibling cards.
+   cleared, and an empty plain `Definition` may be filled only from the
+   newest duplicate of the same word (never `Extended definition`).
 4. **A clause-like `Expression` is never bolded** (the author's own invalid
    case), and every bold write stays markup-only.
 5. **Nothing is written to a card whose data is junk** — a dictionary entry
@@ -62,6 +63,7 @@ CFG = {
     "batch_repair_sentence": True,
     "sentence_repair_rules": ["strip-arrows", "strip-dash", "strip-nbsp"],
     "batch_regenerate_furigana": True,
+    "batch_copy_definition": True,
     "definition_fields": ["Definition", "Extended definition"],
     "scene_fill_fields": ["Sentence Audio", "Picture", "Sentence (furigana)", "Translation"],
     "scene_replace_fields": ["Source", "Sentence"],
@@ -77,7 +79,6 @@ CFG = {
         "cloze-prefix",
         "cloze-body",
         "cloze-suffix",
-        "Definition",
         "Extended definition",
     ],
     "replaces_autocheck": True,

@@ -13,11 +13,14 @@ first, with the reason.
   the note's own `furigana` field serves as a self-contained oracle
   (`reading_from_furigana`, badge `reading-derived-from-furigana`), filling
   `reading` with the derived kana reading without needing sibling cards.
-  `cloze-*` and `Definition` / `Extended
-  definition` belong to `FIELD_NEVER_COPY` and are never copied from sibling
-  cards; empty container markup in definition fields (`<ol></ol>`) is cleared
-  solely by `strip_empty_glossary` (Q-D13), and a leading/trailing line break
-  in `Definition` is trimmed solely by `trim_definition_breaks` (Q-D17).
+  `cloze-*` and `Extended definition` belong to `FIELD_NEVER_COPY` and are
+  never copied from sibling cards. Plain `Definition` is also in
+  `FIELD_NEVER_COPY` for the generic fill, with one dedicated exception: an
+  empty plain `Definition` may be filled from the newest duplicate of the same
+  word (Q-D18). Empty container markup in definition fields (`<ol></ol>`) is
+  cleared solely by `strip_empty_glossary` (Q-D13), and a leading/trailing
+  line break in `Definition` is trimmed solely by `trim_definition_breaks`
+  (Q-D17).
 - **Q-D2 — Nine approved non-empty writes, each information-preserving.**
   `replace_source` (blob URL is logged), `expand_sentence` (the card's mined
   fragment survives: the scene matcher proved it is contained in the new
@@ -103,7 +106,10 @@ first, with the reason.
 - **Q-D8 — Junk is never a source.** Doubled-reading pitch-accent artefacts,
   attribution-only values, `<hr>`-only fields and placeholder values are
   excluded across all scene and word fills (including word-anchored scene
-  recovery). Definitions are never copied at all (`FIELD_NEVER_COPY`).
+  recovery). Definitions are never copied by the generic paths
+  (`FIELD_NEVER_COPY`); the one exception is the empty-plain-`Definition`
+  duplicate fill (Q-D18), which also runs every donor through
+  `eligible_source`.
 - **Q-D9 — Media is verified on disk** before a media fill is offered; a
   missing file drops the row with a warning instead of writing a dead
   reference. A quoted `<img src>` is read whole
@@ -292,14 +298,18 @@ first, with the reason.
     fills the card's empty audio/picture/source in the same run (demoted
     together with the sentence if `stale-fragment-furigana-risk` fires).
 - **Q-D13 — Empty definition shells are cleared, never copied over.**
-  `Definition` and `Extended definition` belong to `FIELD_NEVER_COPY`: the
-  add-on never copies definitions from sibling cards. The
-  `strip_empty_glossary` op clears a definition field only when it holds
-  nothing but empty container markup (the Yomitan `<ol></ol>` shell) — the
-  rendered text is empty before and after, so nothing is lost, and a second
-  run is a no-op. Any media (`[sound:...]`, `<img>`, `[anki:...]`) or any
+  `Definition` and `Extended definition` belong to `FIELD_NEVER_COPY` for the
+  generic fill: the add-on never copies definitions from sibling cards as part
+  of scene or word completion. The `strip_empty_glossary` op clears a
+  definition field only when it holds nothing but empty container markup (the
+  Yomitan `<ol></ol>` shell) — the rendered text is empty before and after, so
+  nothing is lost, and a second run is a no-op. Any media (`[sound:...]`,
+  `<img>`, `[anki:...]`) or any
   visible character means no write: a real definition is never touched
-  (`normalize.is_empty_glossary_shell`, pure).
+  (`normalize.is_empty_glossary_shell`, pure). The shell is non-empty raw, so
+  the duplicate fill (Q-D18) never overwrites it; the Apply's fixpoint clears
+  the shell first and fills the now-empty plain `Definition` from the newest
+  duplicate in the same Apply.
 - **Q-D15 — A ruby always describes the sentence the card ends up with.** The
   ruby is *derived* from the sentence, so a `Sentence (furigana)` value that
   does not carry the final Sentence's characters
@@ -345,8 +355,10 @@ first, with the reason.
   corrected `Sentence (furigana)` ships only when its base matches the final
   sentence (`furigana_base_matches`) or the ruby tier rebuilds it in the
   same plan. A scene sibling's hand-corrected values are the scene's source
-  of truth for other same-scene cards; `Definition`, `Extended definition`
-  and `cloze-*` are still never copied; a target whose sentence is neither
+  of truth for other same-scene cards; `Extended definition` and `cloze-*`
+  are still never copied, and plain `Definition` is copied only by the
+  empty-duplicate rule (Q-D18), never as part of scene completion; a target
+  whose sentence is neither
   the old fragment nor contained in the corrected sentence, or that was
   itself hand-edited in a conflicting way, is skipped with a reason; one
   Apply is the whole fix and a second Apply writes nothing (Q-A2).
@@ -407,6 +419,46 @@ first, with the reason.
   `test_a_definition_with_only_internal_breaks_is_kept`,
   `test_definition_trim_is_idempotent`, and
   `test_a_shell_definition_with_an_edge_break_is_cleared_once`.
+- **Q-D18 — An empty plain `Definition` is filled from the newest duplicate.**
+  Owner ask 2026-12-09 (the 縁 card, note 1796829009791): duplicate mines of
+  one word can disagree — a card mined before Yomitan's definition landed has
+  an empty `Definition` while an earlier or later card of the same word holds
+  the gloss. The rule, implemented by
+  `plan._duplicate_definition_write`:
+  - only a raw-empty plain `Definition` is filled (`is_empty`); a non-empty
+    value, including an empty-glossary shell, is never overwritten. A shell is
+    cleared first by Q-D13, and the same Apply's fixpoint then fills the
+    now-empty field;
+  - the donor is a duplicate only when it has the same note type and the same
+    `word_key` (`Expression` + `reading`, with the existing `furigana`
+    fallback when `reading` is blank). Scene, sentence, mining date and the
+    donor's scope membership are not consulted;
+  - among eligible duplicates the most recently mined one wins: note ids are
+    millisecond creation timestamps, so the highest id is the deterministic
+    newest. A newer duplicate with an empty, junk-only or shell definition is
+    skipped in favour of the next newest usable one;
+  - every donor value passes `eligible_source` (Q-D8), and the copied value
+    is edge-trimmed with `trim_definition_line_breaks`, so the next pass has
+    no leftover trim (Q-A2);
+  - `Extended definition` is never copied by this rule or any other;
+  - only scoped target notes receive the fill; duplicate cards are never
+    written unless they are separate in-scope empty targets;
+  - `batch_copy_definition: false` (registered in Settings) or `Definition`
+    in `never_copy_fields` switches the rule off. The shipped
+    `never_copy_fields` keeps only `Extended definition`.
+  The Reviewer probe plans from a bounded note-id window (Q-P1), so a
+  duplicate outside that window is visible to the deck-wide Apply, not to the
+  Reviewer control. Verified by
+  `test_an_empty_definition_is_filled_from_the_newest_duplicate` (the 縁
+  example: 1758826213607 beats 1728590093237),
+  `test_a_non_empty_definition_is_never_overwritten_by_a_duplicate`,
+  `test_extended_definition_is_never_copied_from_a_duplicate`,
+  `test_the_newest_duplicate_without_a_usable_definition_is_skipped`,
+  `test_a_duplicate_of_another_note_type_is_not_a_donor`,
+  `test_a_same_expression_with_another_reading_is_not_a_duplicate`,
+  `test_a_copied_definition_is_trimmed_and_the_next_pass_is_a_no_op`,
+  `test_the_duplicate_definition_fill_can_be_switched_off`, and
+  `test_a_shell_definition_is_cleared_then_filled_on_the_next_pass`.
 
 ## Correctness of decisions
 

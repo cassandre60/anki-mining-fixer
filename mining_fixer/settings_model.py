@@ -135,6 +135,13 @@ FRIENDLY_GROUPS: tuple[Group, ...] = (
                 "records, only when that is a strict kanji completion.",
             ),
             Setting(
+                "batch_copy_definition",
+                "Fill an empty Definition from the newest duplicate",
+                "When a card's plain Definition is empty, copy it from the most "
+                "recent card mined for the same word. Extended definition is "
+                "never copied.",
+            ),
+            Setting(
                 "batch_bold_inflected",
                 "Bold an inflected form",
                 "When the sentence spells the word differently (読む → 読め), bold "

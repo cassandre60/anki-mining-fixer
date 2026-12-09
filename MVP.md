@@ -16,7 +16,8 @@ the collection never touched by anything the dialog did not show.
 | Capability | Where | Evidence |
 |---|---|---|
 | Scene completion (full sentence, furigana, audio, picture, timestamped source) | `matching.find_scene_parents`, `plan._scene_writes_for` | golden fixture, byte-exact |
-| Word backfill (`Pitch Accent`, `Frequency`, `Word Audio`, `furigana`, `reading`; definitions are never copied) | `matching.word_groups`, `plan._word_writes_for` | unit tests + real-collection run |
+| Word backfill (`Pitch Accent`, `Frequency`, `Word Audio`, `furigana`, `reading`; `Extended definition` is never copied) | `matching.word_groups`, `plan._word_writes_for` | unit tests + real-collection run |
+| Empty plain `Definition` filled from the newest duplicate of the same word (never overwrites, never `Extended definition`) | `plan._duplicate_definition_write` | `tests/test_plan.py` (縁 example, donor order, junk shells, opt-out); on by default |
 | Bold repair when `Sentence` has no bold term (cloze-body → Expression verbatim → surface form; clause-like Expressions refused, listening cards skipped) | `plan._bold_repair_for`, `plan._expression_is_word_like`, `plan.is_listening_front` | 鬱病 verified end to end; 2026-11-16 census classified 2,136 no-bold cards |
 | Subtitle-noise repair (`flatten-div-blocks`, `strip-arrows`, `join-speaker-lines`, `strip-inline-readings`; `<br>`/padding kept as mined) — on by default | `normalize.repair_sentence`, `plan._sentence_repair_write`, `batch.py` tier | `tests/test_normalize.py`, `test_plan.py`, `test_batch.py` |
 | Inline show-specific readings (`本町(ほんちゅう)`) stripped from `Sentence` and moved into the ruby as `本町[ほんちゅう]` — one atomic operation, on by default | `normalize.detect_inline_readings`, `normalize.override_furigana_reading`, `plan.build_plan` | `tests/test_normalize.py`, `test_plan.py`; 309/315 real inline-reading cards in the configured deck |
@@ -72,7 +73,7 @@ the collection never touched by anything the dialog did not show.
 ## Acceptance criteria (every release)
 
 - `ruff check .` and `ruff format --check .` clean; `python3 -m pytest` green
-  (518 tests with Anki installed).
+  (547 tests with Anki installed).
 - CI (`tests` workflow) green on the released commit.
 - The golden fixture test still reproduces the author's manual fix
   byte-for-byte on all five fields.

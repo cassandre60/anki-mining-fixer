@@ -25,6 +25,7 @@ from mining_fixer.report import (
     badge_explanation,
     change_lines,
     change_summary,
+    field_label,
     guard_reason,
     op_breakdown,
     plain_problem,
@@ -130,6 +131,21 @@ def test_bold_repairs_are_labelled_for_a_human():
     )
     assert "bold on the tested word" in text
     assert "bold_cloze_word" not in text
+
+
+def test_a_duplicate_definition_fill_is_labelled_for_a_human():
+    write = PlannedWrite(
+        note_id=7,
+        field="Definition",
+        op=OP_FILL,
+        old_value="",
+        new_value="人と人を結ぶ、不思議な力。",
+        source_note_id=9,
+        default_checked=True,
+        badges=("definition-from-newest-duplicate", "source-note:9"),
+    )
+    assert field_label(write) == "definition"
+    assert change_summary(write) == "definition: 人と人を結ぶ,不思議な力."
 
 
 def test_repair_rows_are_labelled_for_a_human():
@@ -351,6 +367,7 @@ def test_all_known_badges_have_explanations():
         "expression-normalized-to-lemma",
         # Glossary
         "cleared-empty-glossary",
+        "definition-from-newest-duplicate",
         "trimmed-definition-line-breaks",
         # Tags
         "tags-union-never-removes",
