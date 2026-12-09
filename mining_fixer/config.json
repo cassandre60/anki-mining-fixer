@@ -16,6 +16,7 @@
     "strip-arrows",
     "join-speaker-lines",
     "strip-dash",
+    "strip-dash-variants",
     "strip-nbsp",
     "normalize-parens",
     "strip-inline-readings"

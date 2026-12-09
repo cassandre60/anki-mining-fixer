@@ -367,6 +367,7 @@ def test_all_known_badges_have_explanations():
         "flatten-div-blocks",
         "join-speaker-lines",
         "strip-dash",
+        "strip-dash-variants",
         "strip-nbsp",
         "strip-inline-readings",
         "ruby-reading-overridden",

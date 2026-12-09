@@ -132,7 +132,12 @@ first, with the reason.
   **Sentence-field-only**: `plan._ruby_repair_rules` excludes `strip-dash`
   from every ruby ("Sentence (furigana)") call site, so the ruby and every
   other field keep the bar — "only inside the sentence field, not
-  everywhere". Added also: `strip-nbsp` (non-breaking spaces — `&nbsp;` and
+  everywhere". Added also: `strip-dash-variants` (em dash U+2014, en dash
+   U+2013 and box-drawing U+2500 used as the same line-tail continuation
+   marker — 128 such tails in the 2026-12-07 census; **tail-anchored only**,
+   so a mid-line dash such as `「——本日は」` stays as mined; owner report
+   2026-12-07, issue #51; Sentence-field scoped like `strip-dash`).
+   Added also: `strip-nbsp` (non-breaking spaces — `&nbsp;` and
   `\u00a0` — dumped during web/subtitle mining; converts to a single space
   between Latin/digit tokens, strips when adjacent to CJK or Japanese
   punctuation; unlike `strip-dash`, applies to both `Sentence` and its ruby

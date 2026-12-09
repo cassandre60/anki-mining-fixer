@@ -583,6 +583,14 @@ below, never as silent scope creep inside a coding session.
   on the pre-fix planner).
   **Owner tested 2026-12-08:** the 石 / 力 / 着なさい cards are no longer
   overwritten; marked verified.
+- **T49 — Line-tail dash variants (issue #51).** New `strip-dash-variants`
+  repair rule removes em dash (U+2014), en dash (U+2013) and box-drawing
+  (U+2500) runs at line tails — the same continuation marker as U+2015 — while
+  a mid-line dash stays. Sentence-field scoped like `strip-dash`, on by default
+  in `config.json`, registered in `settings_model.RULE_LABELS`. Pinned in
+  `tests/test_normalize.py` and `tests/test_plan.py`.
+  **Owner tested 2026-12-09:** works in Anki (trailing dash removed, mid-line
+  dashes kept); marked verified.
 
 ## Backlog
 
