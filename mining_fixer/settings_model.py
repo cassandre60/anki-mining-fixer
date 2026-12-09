@@ -63,6 +63,7 @@ RULE_LABELS: tuple[tuple[str, str], ...] = (
     ("strip-arrows", "Remove continuation arrows (➡ / →) at line tails"),
     ("join-speaker-lines", "Join a short speaker tag to its line"),
     ("strip-dash", "Remove the stray horizontal bar (―)"),
+    ("strip-dash-variants", "Remove line-tail em/en dashes (— / – / ─)"),
     ("strip-nbsp", "Remove &nbsp; / non-breaking spaces"),
     ("normalize-parens", "Rewrite speaker parentheses to Japanese style"),
     ("strip-inline-readings", "Move inline readings into the ruby"),

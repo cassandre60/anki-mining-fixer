@@ -132,7 +132,12 @@ first, with the reason.
   **Sentence-field-only**: `plan._ruby_repair_rules` excludes `strip-dash`
   from every ruby ("Sentence (furigana)") call site, so the ruby and every
   other field keep the bar — "only inside the sentence field, not
-  everywhere". Added also: `strip-nbsp` (non-breaking spaces — `&nbsp;` and
+  everywhere". Added also: `strip-dash-variants` (em dash U+2014, en dash
+   U+2013 and box-drawing U+2500 used as the same line-tail continuation
+   marker — 128 such tails in the 2026-12-07 census; **tail-anchored only**,
+   so a mid-line dash such as `「——本日は」` stays as mined; owner report
+   2026-12-07, issue #51; Sentence-field scoped like `strip-dash`).
+   Added also: `strip-nbsp` (non-breaking spaces — `&nbsp;` and
   `\u00a0` — dumped during web/subtitle mining; converts to a single space
   between Latin/digit tokens, strips when adjacent to CJK or Japanese
   punctuation; unlike `strip-dash`, applies to both `Sentence` and its ruby
@@ -261,23 +266,31 @@ first, with the reason.
   rewrite is previewed old → new and undone from the run log like every other write.
 
 - **Q-D14 — A mis-mined sentence is recovered by the word, never by the
-  episode's mood.** When a card is still missing its `Sentence Audio` (Q-D16)
-  and its own `Sentence` contains none of the word's spellings (the author's
-  類い希: the wrong subtitle block was mined), the scene is recovered by
-  anchoring on the **word**, with every guard from the author's own cards:
+  episode's mood.** When a card has a non-empty `Sentence`, is still missing
+  its `Sentence Audio` (Q-D16), and its own `Sentence` contains none of the
+  word's spellings (including the card's own `Expression` surface and
+  morphological lemmas, e.g. `着なさい` for `着る`) (the author's 類い希: the
+  wrong subtitle block was mined), the scene is recovered by anchoring on the
+  **word**, with every guard from the author's own cards:
+  - cards with an empty `Sentence` (kanji-only cards) never enter word-anchored
+    recovery;
   - the spelling candidates come from the note's own furigana — every mix of
     "kanji kept / kanji written in kana" (`類い希` → 類いまれ, たぐい希, …);
-  - the `Source` must name an episode, or — for a blob link — every matching
-    candidate card must agree on **one** identifiable episode;
+  - the `Source` must name an episode, or — strictly for a bare blob link
+    (`is_blob_source`, never empty sources or book/web URLs) inside `±window_days`
+    — every matching candidate card must agree on **one** identifiable episode;
   - each candidate must occur **exactly once** in a same-episode,
-    audio-bearing card's sentence;
+    audio-bearing card's sentence (short pure-kana candidates under 4 characters
+    require a kanji or exact morphological token match so substrings inside
+    unrelated words never fire);
   - at least **two** same-episode cards must match, and their sentences must
     be byte-identical or **nested** (the same block at different clips) — the
     tighter clip wins; a genuinely different scene is refused;
   - the write is checked (`recovered-sentence`, `word-in-sentence` badges),
     cleans both the recovered sentence and its paired ruby with the configured
     repair rules, checks `eligible_source` on every scene fill (Q-D8), and
-    fills the card's empty audio/picture/source in the same run.
+    fills the card's empty audio/picture/source in the same run (demoted
+    together with the sentence if `stale-fragment-furigana-risk` fires).
 - **Q-D13 — Empty definition shells are cleared, never copied over.**
   `Definition` and `Extended definition` belong to `FIELD_NEVER_COPY`: the
   add-on never copies definitions from sibling cards. The

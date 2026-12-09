@@ -568,6 +568,29 @@ below, never as silent scope creep inside a coding session.
   branch with `PLAN_VERSION` 13→14. Agent made no live collection edit.
   **Owner tested 2026-12-07:** retested note 1744752396377; fixed, `Expression`
   is くたばる; marked verified.
+- **T46 — Word-anchored scene recovery guards (issue #45).** Hardened
+  `_word_recovered_scene_writes` and `_demote_completion_with_stale_ruby`:
+  requires a non-empty `Sentence` (protects kanji-only cards), restricts
+  cross-episode search strictly to `is_blob_source` within `±window_days`
+  (blocks book/web URLs and empty sources), counts `Expression`/lemma matches
+  as `word_present`, refuses short (< 4 char) pure-kana substring hits without
+  token proof, and demotes sibling `recovered-sentence` media/source fills when
+  the recovered sentence is demoted for `stale-fragment-furigana-risk`. Pinned
+  in `tests/test_plan.py` and by the captured real cards
+  (`tests/fixtures/real_cards.json.gz`, class `word_recovery_guards`:
+  石/力/着なさい + the siblings they were wrongly matched to;
+  `test_word_recovery_never_invents_a_scene_from_another_source`, which fails
+  on the pre-fix planner).
+  **Owner tested 2026-12-08:** the 石 / 力 / 着なさい cards are no longer
+  overwritten; marked verified.
+- **T49 — Line-tail dash variants (issue #51).** New `strip-dash-variants`
+  repair rule removes em dash (U+2014), en dash (U+2013) and box-drawing
+  (U+2500) runs at line tails — the same continuation marker as U+2015 — while
+  a mid-line dash stays. Sentence-field scoped like `strip-dash`, on by default
+  in `config.json`, registered in `settings_model.RULE_LABELS`. Pinned in
+  `tests/test_normalize.py` and `tests/test_plan.py`.
+  **Owner tested 2026-12-09:** works in Anki (trailing dash removed, mid-line
+  dashes kept); marked verified.
 
 - **T52 — Every dimension ships on (owner decision 2026-12-08).** The owner is
   the only user and wants one click, not per-run or per-setting toggles:

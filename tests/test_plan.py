@@ -1797,6 +1797,164 @@ def test_word_recovery_refuses_two_different_scenes():
     )
 
 
+def test_word_recovery_skips_empty_sentence_kanji_cards():
+    target = rec(
+        1,
+        {
+            "Expression": "東京",
+            "reading": "とうきょう",
+            "furigana": "東京[とうきょう]",
+            "Sentence": "",
+            "Sentence Audio": "",
+            "Picture": "",
+            "Source": "",
+        },
+    )
+    a = rec(
+        2,
+        {
+            "Expression": "合格",
+            "Sentence": "来年東京で会いたい",
+            "Sentence Audio": "[sound:a.mp3]",
+            "Picture": '<img src="a.jpg">',
+            "Source": "Show.mp4 (1m00s)",
+        },
+    )
+    b = rec(
+        3,
+        {
+            "Expression": "来年",
+            "Sentence": "来年東京で会いたい",
+            "Sentence Audio": "[sound:b.mp3]",
+            "Picture": '<img src="b.jpg">',
+            "Source": "Show.mp4 (1m05s)",
+        },
+    )
+    plan = build_plan([target, a, b], CFG, scope_note_ids=[1])
+    assert not [w for w in plan.writes if "recovered-sentence" in w.badges]
+
+
+def test_word_recovery_never_crosses_non_blob_url_or_window():
+    # Book card (reader.ttsu.app) with inflected word 着なさい (furigana 着[き]る)
+    # must never recover an unrelated anime scene across time.
+    target = rec(
+        1_000_000_000,
+        {
+            "Expression": "着なさい",
+            "reading": "きる",
+            "furigana": "着[き]る",
+            "Sentence": "早く、そのマントを<b>着なさい</b>。",
+            "Sentence Audio": "",
+            "Picture": "",
+            "Source": '走れメロス | ッツ Ebook Reader<a href="https://reader.ttsu.app/b?id=2">link</a>',
+        },
+    )
+    a = rec(
+        1_000_000_000 + 5 * 86_400_000,
+        {
+            "Expression": "勝負",
+            "Sentence": "ここで着る服を決めて勝負する",
+            "Sentence Audio": "[sound:a.mp3]",
+            "Picture": '<img src="a.jpg">',
+            "Source": "Hunter.mkv (10m00s)",
+        },
+    )
+    b = rec(
+        1_000_000_000 + 5 * 86_400_000 + 1000,
+        {
+            "Expression": "決める",
+            "Sentence": "ここで着る服を決めて勝負する",
+            "Sentence Audio": "[sound:b.mp3]",
+            "Picture": '<img src="b.jpg">',
+            "Source": "Hunter.mkv (10m05s)",
+        },
+    )
+    plan = build_plan([target, a, b], CFG, scope_note_ids=[target.note_id])
+    assert not [w for w in plan.writes if "recovered-sentence" in w.badges]
+
+
+def test_word_recovery_refuses_short_kana_substring_inside_other_word():
+    # 刀 (かたな) must not match inside しかたない (仕方ない).
+    target = rec(
+        1,
+        {
+            "Expression": "刀",
+            "reading": "かたな",
+            "furigana": "刀[かたな]",
+            "Sentence": "この‐かたな【×刀】",
+            "Sentence Audio": "",
+            "Picture": "",
+            "Source": "Show.mp4 (1m00s)",
+        },
+    )
+    a = rec(
+        2,
+        {
+            "Expression": "プラン",
+            "Sentence": "しかたない プランBだ",
+            "Sentence Audio": "[sound:a.mp3]",
+            "Picture": '<img src="a.jpg">',
+            "Source": "Show.mp4 (2m00s)",
+        },
+    )
+    b = rec(
+        3,
+        {
+            "Expression": "次",
+            "Sentence": "しかたない プランBだ",
+            "Sentence Audio": "[sound:b.mp3]",
+            "Picture": '<img src="b.jpg">',
+            "Source": "Show.mp4 (2m05s)",
+        },
+    )
+    plan = build_plan([target, a, b], CFG, scope_note_ids=[1])
+    assert not [w for w in plan.writes if "recovered-sentence" in w.badges]
+
+
+def test_word_recovery_keeps_media_unchecked_when_sentence_demoted():
+    # When Sentence recovery is demoted (stale-fragment-furigana-risk),
+    # Picture / Sentence Audio / Source must not ship checked alone.
+    target = rec(
+        1,
+        {
+            "Expression": "類い希",
+            "reading": "たぐいまれ",
+            "furigana": "類[たぐ]い 希[まれ]",
+            "Sentence": "関係のない文です。",
+            "Sentence (furigana)": "関係[かんけい]のない 文[ぶん]です。",
+            "Sentence Audio": "",
+            "Picture": "",
+            "Source": "asbplayer blob:https://x",
+            "cloze-body": "類い希",
+        },
+    )
+    a = rec(
+        2,
+        {
+            "Expression": "造形",
+            "Sentence": "その立体造形に類いまれなる才能を持ち",
+            "Sentence Audio": "[sound:a.mp3]",
+            "Picture": '<img src="a.jpg">',
+            "Source": "Show.mp4 (15m10s)",
+        },
+    )
+    b = rec(
+        3,
+        {
+            "Expression": "才能",
+            "Sentence": "その立体造形に類いまれなる才能を持ち",
+            "Sentence Audio": "[sound:b.mp3]",
+            "Picture": '<img src="b.jpg">',
+            "Source": "Show.mp4 (15m15s)",
+        },
+    )
+    # Run without furigana_generator so Sentence recovery hits stale-fragment-furigana-risk
+    plan = build_plan([target, a, b], CFG, scope_note_ids=[1], furigana_generator=None)
+    recovered = [w for w in plan.writes if w.note_id == 1 and "recovered-sentence" in w.badges]
+    assert recovered
+    assert not any(w.default_checked for w in recovered)
+
+
 def test_a_short_fragment_still_finds_its_parent():
     # 親御-shaped: a five-character fragment. The length floor belongs to the
     # parent's scene sentence, not to the fragment.
@@ -2096,6 +2254,41 @@ def test_strip_dash_is_on_by_default_in_the_shipped_config():
         (Path(__file__).resolve().parent.parent / "mining_fixer" / "config.json").read_text()
     )
     assert "strip-dash" in cfg["sentence_repair_rules"]
+
+
+def test_line_tail_dash_variants_are_stripped_from_the_sentence_field_only():
+    # Em/en dashes and box-drawing bars at line tails are the same
+    # continuation noise; mid-line dashes and the ruby/Definition are untouched.
+    cfg = {**CFG, "sentence_repair_rules": ["strip-dash-variants"]}
+    sentence = "変顔だったら\u2014<br>司会者「\u2014\u2014本日は」"
+    target = rec(
+        1,
+        {
+            "Expression": "",
+            "reading": "",
+            "furigana": "",
+            "cloze-body": "",
+            "Sentence": sentence,
+            "Sentence (furigana)": "その\u2014はち",
+            "Definition": "定義\u2014 — keeps its dash",
+        },
+    )
+    plan = build_plan([target], cfg, scope_note_ids=[1])
+    writes = [w for w in plan.writes if w.op == OP_REPAIR_SENTENCE]
+    assert len(writes) == 1
+    write = writes[0]
+    assert write.field == "Sentence"
+    assert write.badges == ("strip-dash-variants",)
+    assert write.new_value == "変顔だったら<br>司会者「\u2014\u2014本日は」"
+    assert not any(w.field == FURIGANA_FIELD for w in plan.writes)
+    assert not any(w.field == "Definition" for w in plan.writes)
+
+
+def test_strip_dash_variants_is_on_by_default_in_the_shipped_config():
+    cfg = json.loads(
+        (Path(__file__).resolve().parent.parent / "mining_fixer" / "config.json").read_text()
+    )
+    assert "strip-dash-variants" in cfg["sentence_repair_rules"]
 
 
 def test_strip_nbsp_is_on_by_default_in_the_shipped_config():
