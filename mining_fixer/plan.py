@@ -1714,6 +1714,9 @@ def _word_recovered_scene_writes(
     episodes: dict[str, list[NoteRecord]],
     cfg: dict,
     cache: dict[int, str] | None = None,
+    *,
+    window_ms: int | None = None,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
 ) -> tuple[list[PlannedWrite], str | None]:
     """Recover a scene by the *word* when the card's own sentence is wrong.
 
@@ -1722,14 +1725,20 @@ def _word_recovered_scene_writes(
     the same episode mined elsewhere. Recovery therefore anchors on the word,
     not on the card's sentence:
 
-    - only when the card is still missing its ``Sentence Audio`` (QUALITY
-      Q-D16: a card that already owns its audio is a scene unit and is never
-      overwritten by another scene);
+    - only when the card has a non-empty ``Sentence`` (intentionally empty
+      kanji-only cards must never be converted into arbitrary scenes) and is
+      still missing its ``Sentence Audio`` (QUALITY Q-D16);
+    - when ``Source`` names no episode, only a bare blob link
+      (:func:`matching.is_blob_source`) falls back to cross-episode search,
+      bounded to ``±window_ms`` (QUALITY Q-C2) — never empty sources or
+      unrelated book/web URLs;
     - every spelling of the word from its own furigana is tried
       (:func:`matching.kana_spelling_candidates`), plus the cloze body and
       the reading;
     - each candidate must occur **exactly once** in a same-episode,
-      audio-bearing card's sentence;
+      audio-bearing card's sentence (short pure-kana candidates under 4
+      characters require a kanji or exact morphological token match so
+      substrings like ``かたな`` inside ``しかたない`` never fire);
     - at least **two** such cards must agree on the sentence byte-identically
       or by nested clipping — one card alone is never an automatic write.
 
@@ -1738,22 +1747,36 @@ def _word_recovered_scene_writes(
     """
     replace_fields = tuple(cfg.get("scene_replace_fields", DEFAULT_SCENE_REPLACE_FIELDS))
     never_copy = FIELD_NEVER_COPY | frozenset(cfg.get("never_copy_fields", ()))
+    sentence = target.get("Sentence") or ""
     if (
-        "Sentence" not in replace_fields
+        is_empty(sentence)
+        or "Sentence" not in replace_fields
         or "Sentence" in never_copy
         or not is_empty(target.get("Sentence Audio"))
     ):
         return [], "no-parent-that-fills"
 
+    effective_window = (
+        min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
+        if window_ms is None
+        else window_ms
+    )
     episode = _episode_key(target.get("Source"))
     if episode is not None:
         pools = episodes.get(episode, [])
+    elif is_blob_source(target.get("Source")):
+        # The target is an opaque blob link with no episode name: allow
+        # cross-episode recovery ONLY within the temporal window, and require
+        # every matched candidate to agree on ONE episode themselves (此の度).
+        pools = [
+            record
+            for group in episodes.values()
+            for record in group
+            if abs(record.note_id - target.note_id) <= effective_window
+        ]
     else:
-        # The target names no episode (a bare blob link). The candidates must
-        # still agree on ONE episode themselves — the same scene was mined
-        # into several cards of a single video — or the recovery is refused
-        # (author's 此の度: the 美術/受賞 block, all from Episode 7).
-        pools = [record for group in episodes.values() for record in group]
+        return [], "no-parent-that-fills"
+
     candidates: list[str] = []
     for cand in kana_spelling_candidates(
         target.get("Expression") or "", target.get("furigana") or ""
@@ -1768,19 +1791,33 @@ def _word_recovered_scene_writes(
         candidates.append(reading)
 
     # Recovery is only for a *mis-mine*: the card's own sentence must not
-    # already contain the word (or must be a dictionary-entry line, the
-    # author's 此の度 — この‐たび【×此の度】). Otherwise a completed card
-    # would be re-expanded on every run, and "run twice = no-op" breaks.
-    sentence = target.get("Sentence") or ""
+    # already contain the word (including the exact Expression surface, e.g.
+    # inflected 着なさい, or a morphological lemma match), or must be a
+    # dictionary-entry line (此の度 — この‐たび【×此の度】).
     looks_like_dictionary = bool(re.search(r"[【】]|‐|〔|⦅", sentence))
     # kana-fold both sides: the Expression may be written すぺくとらむ while
     # the sentence has スペクトラム — the word IS present, so the sentence is
     # not a mis-mine and must not be replaced by some other scene that merely
     # mentions it (author's 自閉症すぺくとらむ).
     folded_sentence = kana_fold(norm_sentence_match(sentence))
+    expr_plain = strip_renderable(target.get("Expression") or "").strip()
+    present_checks = list(candidates)
+    if expr_plain and expr_plain not in present_checks:
+        present_checks.append(expr_plain)
     word_present = any(
-        cand and kana_fold(norm_sentence_match(cand)) in folded_sentence for cand in candidates
+        cand and kana_fold(norm_sentence_match(cand)) in folded_sentence for cand in present_checks
     )
+    if not word_present and morph_tokenizer is not None and present_checks:
+        try:
+            tokens = morph_tokenizer(strip_renderable(sentence))
+        except Exception:
+            tokens = ()
+        lemmas = {
+            kana_fold(norm_sentence_match(tok.lemma)) for tok in tokens if getattr(tok, "lemma", "")
+        }
+        word_present = any(
+            kana_fold(norm_sentence_match(cand)) in lemmas for cand in present_checks if cand
+        )
     if not looks_like_dictionary and word_present:
         return [], "no-parent-that-fills"
 
@@ -1791,11 +1828,26 @@ def _word_recovered_scene_writes(
     for other in pools:
         if other.note_id == target.note_id:
             continue
-        sentence = other.get("Sentence") or ""
+        other_sentence = other.get("Sentence") or ""
         for cand in candidates:
-            if len(cand) < 2 or sentence.count(cand) != 1:
+            if len(cand) < 2 or other_sentence.count(cand) != 1:
                 continue
-            hits.setdefault(cand, []).append((other, sentence))
+            # Short pure-kana strings (< 4 chars, no kanji) easily appear inside
+            # unrelated words (かたな inside しかたない, なに inside みんなに).
+            if not _KANJI_HINT_RE.search(cand) and len(cand) < 4:
+                if morph_tokenizer is None:
+                    continue
+                try:
+                    other_tokens = morph_tokenizer(strip_renderable(other_sentence))
+                except Exception:
+                    continue
+                cand_folded = kana_fold(cand)
+                if not any(
+                    kana_fold(tok.surface) == cand_folded or kana_fold(tok.lemma) == cand_folded
+                    for tok in other_tokens
+                ):
+                    continue
+            hits.setdefault(cand, []).append((other, other_sentence))
             break
     if not hits:
         return [], "no-parent-that-fills"
@@ -3120,9 +3172,11 @@ def _demote_completion_with_stale_ruby(
     current = target.get(FURIGANA_FIELD) or ""
     if not current.strip() or furigana_base_matches(current, completion.new_value):
         return writes
+    is_recovered = "recovered-sentence" in completion.badges
     return [
         replace(w, default_checked=False, badges=(*w.badges, "stale-fragment-furigana-risk"))
         if w is completion
+        or (is_recovered and "recovered-sentence" in w.badges and w.default_checked)
         else w
         for w in writes
     ]
@@ -3373,7 +3427,12 @@ def build_plan(
             )
             if not scene_writes and reason == "no-parent-that-fills":
                 recovered, _recovered_reason = _word_recovered_scene_writes(
-                    target, episodes, cfg, cache=cache
+                    target,
+                    episodes,
+                    cfg,
+                    cache=cache,
+                    window_ms=window_ms,
+                    morph_tokenizer=morph_tokenizer,
                 )
                 if recovered:
                     scene_writes, reason = recovered, None

@@ -104,6 +104,10 @@ def load_cards() -> dict[str, list[NoteRecord]]:
 
 
 CARDS = load_cards()
+#: The word-recovery bug cards are captured to prove a *negative* (no write),
+#: so they are kept out of the deck-wide invariants below (which assume every
+#: captured card is cleanly fixable and has a Sentence).
+GUARD_CARDS = CARDS.pop("word_recovery_guards", [])
 ALL = [note for notes in CARDS.values() for note in notes]
 BY_ID = {note.note_id: note for note in ALL}
 
@@ -170,6 +174,38 @@ def test_every_captured_card_has_a_sentence_and_an_expression():
     for note in ALL:
         assert (note.get("Expression") or "").strip(), note.note_id
         assert (note.get("Sentence") or "").strip(), note.note_id
+
+
+def test_word_recovery_never_invents_a_scene_from_another_source():
+    # Author's 石 (radio article) and 力 (kanji article) carry an *empty*
+    # Sentence and a web Source; 着なさい is a 走れメロス ebook line. The old
+    # planner's "no episode -> search the whole deck" fallback replaced them
+    # with an unrelated anime line (Kakegurui / Naruto / Hunter x Hunter),
+    # because a single common word (石, the reading ちから, 着なさい) matched
+    # somewhere. None may be overwritten: the Source is a different scene, and
+    # there is no sentence to correct.
+    targets = [1724338673522, 1724338907510, 1739386451307]
+    records = list(ALL) + GUARD_CARDS
+    plan = plan_for(records, targets, furigana_generator=_fake_reading_engine)
+    overwritten = [
+        (w.note_id, w.new_value)
+        for w in plan.writes
+        if w.note_id in targets and w.field == "Sentence" and "recovered-sentence" in w.badges
+    ]
+    assert overwritten == []
+    # The captured siblings are the ones the bug matched; the fixture must
+    # really carry them or the negative above proves nothing.
+    assert {n.note_id for n in GUARD_CARDS} >= {
+        1744023606526,
+        1744023653052,
+        1744023690115,
+        1730585046167,
+        1730585133820,
+        1730585189480,
+        1742770274076,
+        1742770304077,
+        1742770408140,
+    }
 
 
 def test_a_second_run_over_the_real_cards_is_a_no_op():
