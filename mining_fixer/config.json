@@ -59,7 +59,7 @@
     "Extended definition"
   ],
   "translation_autocheck": true,
-  "notes_autocheck": false,
+  "notes_autocheck": true,
   "replaces_autocheck": true,
   "optout_tag": "no-autofill",
   "applied_tag": "auto-filled",

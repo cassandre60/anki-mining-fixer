@@ -270,7 +270,8 @@ nothing left to do get the `auto-filled` tag; a half-fixed card does not.
   `batch_scene_propagation`, `batch_repair_sentence` (with
   `sentence_repair_rules`), `batch_regenerate_furigana`,
   `batch_repair_expression`, `batch_strip_inline_readings`,
-  `fix_neighbours` — all default true. Without the Japanese Support
+  `translation_autocheck`, `notes_autocheck`, `replaces_autocheck`,
+  `fix_neighbours` — **all default true** (automatic mode: every dimension on). Without the Japanese Support
   add-on the furigana step reports itself unavailable and writes nothing.
   **Report…** opens the full one-page human-readable summary inside Anki
   (word, note, what changes, what was left alone) without touching your

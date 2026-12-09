@@ -2473,7 +2473,7 @@ def _scene_writes_for(
             continue
         default_checked = trusted
         if fname in optin_fields:
-            default_checked = trusted and bool(cfg.get("notes_autocheck", False))
+            default_checked = trusted and bool(cfg.get("notes_autocheck", True))
         elif fname == "Translation":
             default_checked = trusted and bool(cfg.get("translation_autocheck", True))
         # Sentence fields get the same cleanup as the expansion's copy: the

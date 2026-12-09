@@ -163,3 +163,31 @@ def test_build_config_preserves_unknown_keys_and_orders_rules():
 
 def test_rule_labels_cover_every_repair_rule():
     assert {key for key, _label in sm.RULE_LABELS} == set(REPAIR_RULES)
+
+
+def test_every_fix_dimension_ships_enabled():
+    # Owner decision (automatic mode): the only user wants one click, with
+    # every dimension on. A new dimension must ship enabled, not opt-in.
+    defaults = sm.packaged_defaults()
+    for key in (
+        "reviewer_control",
+        "fix_neighbours",
+        "batch_expand_sentence",
+        "batch_replace_source",
+        "batch_scene_propagation",
+        "batch_repair_sentence",
+        "batch_regenerate_furigana",
+        "batch_repair_expression",
+        "batch_bold_inflected",
+        "batch_strip_inline_readings",
+        "translation_autocheck",
+        "notes_autocheck",
+        "replaces_autocheck",
+    ):
+        assert defaults.get(key) is True, f"{key} must ship enabled"
+
+
+def test_every_repair_rule_ships_enabled():
+    # The shipped rule list is every rule the code knows: a new rule must not
+    # require the user to tick it.
+    assert set(sm.packaged_defaults()["sentence_repair_rules"]) == set(REPAIR_RULES)
