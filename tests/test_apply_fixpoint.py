@@ -438,7 +438,9 @@ def test_fixpoint_shares_one_media_checker_across_plan_and_verify(controller):
     decisions = [_Decision(0)]
     ci.build_batch_decision = lambda col, plan, rows, cfg, **kwargs: decisions.pop(0)
 
-    def apply_batch(col, decision, meta, *, take_backup=True, media_exists=None, notes=None):
+    def apply_batch(
+        col, decision, meta, *, take_backup=True, media_exists=None, notes=None, **kwargs
+    ):
         verified.append(media_exists)
         return ci.BatchResult(writes=decision.row_count(), modified=1, log_path=None)
 
@@ -541,3 +543,77 @@ def test_build_decision_caches_the_notes_it_read(controller):
     decision = ci.build_decision(Col(), plan, [(1, "Sentence")], {}, note_cache=cache)
     assert decision.row_count() == 1
     assert cache == {1: note}
+
+
+# --- progress + cancel (bulk-run UX) -----------------------------------------
+
+
+class _Progress:
+    """Tiny stand-in for ``MiningApplyProgress``: records updates, cancels on cue."""
+
+    def __init__(self, cancel_after_updates: int | None = None) -> None:
+        self.updates: list[tuple[str, int, int]] = []
+        self._cancel_after = cancel_after_updates
+
+    def update(self, label: str, value: int, maximum: int) -> None:
+        self.updates.append((label, value, maximum))
+
+    @property
+    def cancelled(self) -> bool:
+        return self._cancel_after is not None and len(self.updates) >= self._cancel_after
+
+
+def test_apply_batch_cancel_stops_between_chunks_and_keeps_written_rows(controller, monkeypatch):
+    ci = controller
+    from mining_fixer.applier import ApplyDecision, FieldWrite
+
+    decision = ApplyDecision(
+        field_writes=[FieldWrite(nid, "Sentence", "fill", "", "x") for nid in range(1, 251)]
+    )
+    monkeypatch.setattr(ci, "preflight_fields", lambda col, decision: [])
+    monkeypatch.setattr(ci, "write_run_log", lambda decision, meta: None)
+    written: list[int] = []
+
+    def apply_decision(col, subset, notes=None):
+        written.append(subset.row_count())
+        return subset.row_count()
+
+    monkeypatch.setattr(ci, "apply_decision", apply_decision)
+    progress = _Progress(cancel_after_updates=2)  # the initial update + the first chunk
+    result = ci.apply_batch(None, decision, {}, take_backup=False, progress=progress)
+    assert result.cancelled is True
+    assert written == [100]  # only the first 100-note chunk was written
+    assert result.writes == 100  # not the whole 250-row plan
+    assert len(progress.updates) == 2
+    assert progress.updates[1] == ("Fixing cards…", 100, 250)
+
+
+def test_fixpoint_stops_on_cancel_and_merges_the_partial_run(controller, tmp_path):
+    ci = controller
+    log = tmp_path / "run-1.json"
+    log.write_text('{"records": []}', encoding="utf-8")
+    applied: list[bool] = []
+
+    def apply_batch(col, decision, meta, *, take_backup=True, **kwargs):
+        applied.append(take_backup)
+        return ci.BatchResult(writes=1, modified=1, log_path=log, cancelled=True)
+
+    ci.apply_batch = apply_batch
+    tagged: list[bool] = []
+    ci._tag_finished_clean_notes = lambda *a, **k: tagged.append(True)
+    result = ci.apply_plan_to_fixpoint(
+        None, {}, [1], {}, first_decision=_Decision(5), take_backup=False
+    )
+    assert result.cancelled is True
+    assert len(applied) == 1  # stopped after the cancelling pass
+    assert result.log_path == log  # the partial run is still undoable
+    assert tagged == []  # a stale plan is never used to tag "finished"
+    assert result.problems == []  # no "press Apply again" residual on a cancel
+
+
+def test_progress_is_a_noop_without_anki(controller):
+    # The test stub's mw has no ``progress``; every call must be a guarded no-op.
+    progress = controller.MiningApplyProgress(None)
+    progress.update("x", 1, 2)
+    assert progress.cancelled is False
+    progress.finish()

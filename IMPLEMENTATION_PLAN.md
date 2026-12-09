@@ -603,6 +603,20 @@ below, never as silent scope creep inside a coding session.
   ambiguity guards (divergent sources, ambiguous bold) still arrive unchecked
   because they protect data, not preference.
 
+- **T53 — Progress bar + Cancel for bulk applies (owner ask 2026-12-09).**
+  A whole-deck Apply is ~23k writes across ~14k notes on the UI thread, so Anki
+  looked frozen with no feedback and no way to stop. `apply_batch` /
+  `apply_plan_to_fixpoint` now take an optional progress object
+  (`update(label, value, max)` + `cancelled`); `collection_io.MiningApplyProgress`
+  wraps Anki's `ProgressManager` (the only Qt touch) and the preview and batch
+  dialogs use it. Cancel stops between the 100-note chunks, and the partial run
+  is still exactly undoable (the log is written first and covers the whole
+  decision). QUALITY Q-A13. Pinned in `tests/test_apply_fixpoint.py`
+  (`test_apply_batch_cancel_stops_between_chunks_and_keeps_written_rows`,
+  `test_fixpoint_stops_on_cancel_and_merges_the_partial_run`,
+  `test_progress_is_a_noop_without_anki`). Ring 3 (live Anki progress/cancel)
+  is the owner's pass.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

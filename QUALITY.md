@@ -717,6 +717,28 @@ first, with the reason.
   - **The switch is explicit.** `reviewer_control` (default true) turns the
     whole control off: no render and no background probe.
 
+- **Q-A13 — A bulk Apply is cancellable, and a cancelled Apply is still
+  exact.** A synchronous bulk run on the UI thread shows Anki's own progress
+  bar (`collection_io.MiningApplyProgress`, the only Qt touch) and honors its
+  Cancel. The controller takes a tiny `update(label, value, max)` /
+  `cancelled` protocol, so the fixpoint stays headless-testable; with no Anki
+  (tests, headless tools) it is a no-op.
+  - **Cancel stops between chunks, never mid-note.** The chunk loop checks
+    `cancelled` after a whole 100-note chunk is written and verified, so a note
+    is never half-written.
+  - **The partial run is exactly reversible.** The run log is written before
+    the first write and covers the whole decision; `decide_undo` restores only
+    fields still holding the value this run wrote, so the unwritten tail is a
+    no-op on Undo. The cancelled Apply merges its per-pass logs into one
+    (`merge_run_logs`) exactly as a completed one does.
+  - **A cancelled run judges nothing.** It skips the residual "press Apply
+    again" check, the settled verification and the clean-run `auto-filled` tag,
+    because the final plan is stale once the user stops mid-run. `BatchResult`
+    reports `cancelled` (and the real written-row count, not the planned one),
+    so the dialog can say "stopped — Undo reverses the partial run".
+  - The cancellation is a user action, not a policy: writes already made are
+    those the user saw checked, and no new dimension is introduced.
+
 ## Performance & Latency
 
 - **Q-P1 — Sub-second single-card fix latency (the 1-second wall).**
