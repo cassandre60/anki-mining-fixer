@@ -446,7 +446,7 @@ def _update_control(
     the side where the click happened. Status prefetches leave it ``None`` and
     are injected on the question side only when ``Status.front`` says the
     card's own front is broken (QUALITY Q-A12); a back-only or neighbour-only
-    result stays cached for the answer and never touches the question.
+    result removes a stale control without rendering on the question.
     """
     if mw is None:
         return
@@ -455,11 +455,17 @@ def _update_control(
     if card is None or _card_note_id(card) != note_id:
         return
     side = getattr(reviewer, "state", None)
+    rendered_status = status
     if side == "answer":
         pass
     elif side == "question":
         if question is None and not status.front:
-            return
+            keep_current = note_id == _FIX_IN_FLIGHT or (
+                _FIXED_SLOT is not None and _FIXED_SLOT[0] == note_id and _FIXED_SLOT[1].front
+            )
+            if keep_current:
+                return
+            rendered_status = reviewer_status.clean(note_id)
         if question is False:
             return
     else:
@@ -468,7 +474,7 @@ def _update_control(
     if web is None or not hasattr(web, "eval"):
         return
     try:
-        web.eval(reviewer_status.render_update_js(note_id, status))
+        web.eval(reviewer_status.render_update_js(note_id, rendered_status))
     except Exception as exc:
         print(f"Mining Fixer: could not update the reviewer control: {exc}")
 

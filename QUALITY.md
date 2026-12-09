@@ -266,23 +266,31 @@ first, with the reason.
   rewrite is previewed old → new and undone from the run log like every other write.
 
 - **Q-D14 — A mis-mined sentence is recovered by the word, never by the
-  episode's mood.** When a card is still missing its `Sentence Audio` (Q-D16)
-  and its own `Sentence` contains none of the word's spellings (the author's
-  類い希: the wrong subtitle block was mined), the scene is recovered by
-  anchoring on the **word**, with every guard from the author's own cards:
+  episode's mood.** When a card has a non-empty `Sentence`, is still missing
+  its `Sentence Audio` (Q-D16), and its own `Sentence` contains none of the
+  word's spellings (including the card's own `Expression` surface and
+  morphological lemmas, e.g. `着なさい` for `着る`) (the author's 類い希: the
+  wrong subtitle block was mined), the scene is recovered by anchoring on the
+  **word**, with every guard from the author's own cards:
+  - cards with an empty `Sentence` (kanji-only cards) never enter word-anchored
+    recovery;
   - the spelling candidates come from the note's own furigana — every mix of
     "kanji kept / kanji written in kana" (`類い希` → 類いまれ, たぐい希, …);
-  - the `Source` must name an episode, or — for a blob link — every matching
-    candidate card must agree on **one** identifiable episode;
+  - the `Source` must name an episode, or — strictly for a bare blob link
+    (`is_blob_source`, never empty sources or book/web URLs) inside `±window_days`
+    — every matching candidate card must agree on **one** identifiable episode;
   - each candidate must occur **exactly once** in a same-episode,
-    audio-bearing card's sentence;
+    audio-bearing card's sentence (short pure-kana candidates under 4 characters
+    require a kanji or exact morphological token match so substrings inside
+    unrelated words never fire);
   - at least **two** same-episode cards must match, and their sentences must
     be byte-identical or **nested** (the same block at different clips) — the
     tighter clip wins; a genuinely different scene is refused;
   - the write is checked (`recovered-sentence`, `word-in-sentence` badges),
     cleans both the recovered sentence and its paired ruby with the configured
     repair rules, checks `eligible_source` on every scene fill (Q-D8), and
-    fills the card's empty audio/picture/source in the same run.
+    fills the card's empty audio/picture/source in the same run (demoted
+    together with the sentence if `stale-fragment-furigana-risk` fires).
 - **Q-D13 — Empty definition shells are cleared, never copied over.**
   `Definition` and `Extended definition` belong to `FIELD_NEVER_COPY`: the
   add-on never copies definitions from sibling cards. The
@@ -643,11 +651,13 @@ first, with the reason.
     word is missing, on the wrong word, or duplicated (a `bold_cloze_word` row
     adds, relocates or de-duplicates it; when the stored `Sentence` has no
     `<b>`, a complete cloze trio already supplies the bold, so that card stays
-    answer-side), a fragment sentence (`expand_sentence`), a blank front (`fill`
-    into `Sentence` while `Expression` is empty), or a headword the front shows
-    instead of a sentence (`repair_expression` while `Sentence` is empty). A
-    neighbour's repair, a back-only or cosmetic row, and a listening
-    (audio-only) front never set it. `Status.front` is that gate;
+    answer-side), a fragment sentence (`expand_sentence`) that changes sentence
+    *material*, not one that merely inserts nonessential interjections or
+    parenthesized readings into an already correctly bold Sentence, a blank
+    front (`fill` into `Sentence` while `Expression` is empty), or a headword
+    the front shows instead of a sentence (`repair_expression` while `Sentence`
+    is empty). A neighbour's repair, a back-only or cosmetic row, and a
+    listening (audio-only) front never set it. `Status.front` is that gate;
     `reviewer_status.should_show_on_question` combines it with the visible
     state.
   - **Visibility is the same on both sides.** The control appears only for
