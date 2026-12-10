@@ -641,6 +641,8 @@ below, never as silent scope creep inside a coding session.
   row can name a donor; the Browser/deck preview names them in the scope line
   and badges their rows `word-duplicate`, while the Reviewer path keeps the
   expansion off so a review click never writes another card of the word.
+  Owner-verified in Anki 2026-12-10: selecting a complete duplicate fixed its
+  blank sibling in the same Apply.
   QUALITY Q-D18 (Q-D1/Q-D8/Q-D13/Q-D16
   amended); pinned in `tests/test_plan.py` (the captured 縁 example, donor
   ordering, shell/junk skip, note-type/reading isolation, trimming,

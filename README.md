@@ -381,7 +381,7 @@ After auditing: delete the audit deck and the cloned note type.
 ## Development
 
 ```
-python3 -m pytest         # 555 tests with Anki; the Anki-only checks self-skip without it
+python3 -m pytest         # 559 tests with Anki; the Anki-only checks self-skip without it
 ruff check . && ruff format --check .
 ```
 

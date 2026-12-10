@@ -147,7 +147,9 @@ not have and must never be given.
   duplicate fixes the broken one; `tests/test_plan.py` pins the expansion and
   `tests/test_preview_scope.py` the Browser wiring (donor selection adds the
   target, `fix_neighbours` does not gate it, and the Reviewer path leaves it
-  out).
+  out). Owner-verified in a live Anki session, 2026-12-10: a Browser
+  selection on a complete duplicate fixed its blank sibling in the same
+  Apply.
   The settings registry gate (`test_every_fix_dimension_ships_enabled`) keeps
   the rule on by default, and `tests/test_applier.py` proves the row's empty
   old value reaches the run log and undo restores the blank field.
@@ -388,7 +390,7 @@ expected counts are:
 
 | Environment | Result |
 |---|---|
-| Author's machine (`python3 -m pytest`, Anki present) | **555 passed** |
+| Author's machine (`python3 -m pytest`, Anki present) | **559 passed** |
 | CI / a venv without Anki | **green — the Anki-only import checks self-skip** |
 
 Both are green; the difference is the Anki-only import checks (the dialog

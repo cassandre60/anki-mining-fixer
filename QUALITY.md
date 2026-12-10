@@ -457,7 +457,9 @@ first, with the reason.
   The Reviewer probe plans from a bounded note-id window (Q-P1) and keeps the
   duplicate expansion off: a click fixes the reviewed card and its scene,
   never another card of the word. The Browser/deck Apply is where the cascade
-  runs. Verified by
+  runs. Owner-verified in a live Anki session, 2026-12-10: selecting a
+  complete duplicate previewed and applied the fill to its blank sibling.
+  Verified by
   `test_an_empty_definition_is_filled_from_the_newest_duplicate` (the 縁
   example: 1758826213607 beats 1728590093237),
   `test_a_non_empty_definition_is_never_overwritten_by_a_duplicate`,
