@@ -291,8 +291,11 @@ nothing left to do get the `auto-filled` tag; a half-fixed card does not.
   `batch_repair_expression`, `batch_copy_definition`,
   `batch_strip_inline_readings`,
   `translation_autocheck`, `notes_autocheck`, `replaces_autocheck`,
-  `fix_neighbours` — **all default true** (automatic mode: every dimension on). Without the Japanese Support
-  add-on the furigana step reports itself unavailable and writes nothing.
+  `fix_neighbours` — **all default true** (automatic mode: every dimension on).
+  Without the Japanese Support add-on the furigana step reports itself
+  unavailable and writes nothing. A big run shows Anki's own **progress bar**
+  with a **Cancel**: cancelling stops between chunks, and Undo still reverses
+  exactly whatever was written.
   **Report…** opens the full one-page human-readable summary inside Anki
   (word, note, what changes, what was left alone) without touching your
   collection — **Save to file…** inside the viewer keeps a copy under

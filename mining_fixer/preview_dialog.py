@@ -43,6 +43,7 @@ from aqt.utils import showCritical, showInfo, tooltip
 from .applier import ApplyDecision, run_after_editor_saved, verify_writes
 from .batch import reason_text
 from .collection_io import (
+    MiningApplyProgress,
     Preview,
     apply_decision,
     apply_plan_to_fixpoint,
@@ -778,16 +779,21 @@ def _finish_apply(
         )
         return
     if cfg is not None and scope:
-        result = apply_plan_to_fixpoint(
-            col,
-            cfg,
-            scope,
-            meta,
-            first_decision=decision,
-            take_backup=False,
-            excluded_keys=excluded_keys,
-            initial_records=initial_records,
-        )
+        progress = MiningApplyProgress(parent)
+        try:
+            result = apply_plan_to_fixpoint(
+                col,
+                cfg,
+                scope,
+                meta,
+                first_decision=decision,
+                take_backup=False,
+                excluded_keys=excluded_keys,
+                initial_records=initial_records,
+                progress=progress,
+            )
+        finally:
+            progress.finish()
         writes = result.writes
         modified = result.modified
         log_path = result.log_path

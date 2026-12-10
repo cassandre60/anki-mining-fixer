@@ -603,7 +603,23 @@ below, never as silent scope creep inside a coding session.
   ambiguity guards (divergent sources, ambiguous bold) still arrive unchecked
   because they protect data, not preference.
 
-- **T53 — Empty plain `Definition` from the newest duplicate (owner ask
+- **T53 — Progress bar + Cancel for bulk applies (owner ask 2026-12-09).**
+  A whole-deck Apply is ~23k writes across ~14k notes on the UI thread, so Anki
+  looked frozen with no feedback and no way to stop. `apply_batch` /
+  `apply_plan_to_fixpoint` now take an optional progress object
+  (`update(label, value, max)` + `cancelled`); `collection_io.MiningApplyProgress`
+  wraps Anki's `ProgressManager` (the only Qt touch) and the preview and batch
+  dialogs use it, pumping the event loop each chunk so the dialog repaints and
+  Cancel registers. Cancel stops between the 100-note chunks, and the partial
+  run is still exactly undoable (the log is written first and covers the whole
+  decision). QUALITY Q-A13. Pinned in `tests/test_apply_fixpoint.py`
+  (`test_apply_batch_cancel_stops_between_chunks_and_keeps_written_rows`,
+  `test_fixpoint_stops_on_cancel_and_merges_the_partial_run`,
+  `test_progress_is_a_noop_without_anki`,
+  `test_progress_starts_a_bar_and_pumps_the_event_loop`). Owner approved
+  2026-12-10.
+
+- **T54 — Empty plain `Definition` from the newest duplicate (owner ask
   2026-12-09, `PLAN_VERSION` 14→15).** The 縁 card (note 1796829009791) had an
   empty `Definition` while its enriched duplicate 1758826213607 held the gloss
   and the older 1728590093237 held a different one. The owner asked for the
