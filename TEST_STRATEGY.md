@@ -138,9 +138,10 @@ not have and must never be given.
   older 1728590093237, a non-empty definition is never overwritten,
   `Extended definition` never copies, a newer shell/junk donor is skipped, a
   different note type or reading is not a duplicate, the copied value is
-  trimmed so the next plan is a no-op, both opt-outs
-  (`batch_copy_definition: false`, `Definition` in `never_copy_fields`) stop
-  the row, and the shell-clear → fill sequence converges in the same Apply.
+  trimmed so the next plan is a no-op, the GUI setting
+  (`batch_copy_definition: false`) stops the row, and a stale `Definition`
+  entry in `never_copy_fields` is ignored so an old config cannot disable it.
+  The shell-clear → fill sequence converges in the same Apply.
   The settings registry gate (`test_every_fix_dimension_ships_enabled`) keeps
   the rule on by default, and `tests/test_applier.py` proves the row's empty
   old value reaches the run log and undo restores the blank field.
@@ -381,7 +382,7 @@ expected counts are:
 
 | Environment | Result |
 |---|---|
-| Author's machine (`python3 -m pytest`, Anki present) | **547 passed** |
+| Author's machine (`python3 -m pytest`, Anki present) | **548 passed** |
 | CI / a venv without Anki | **green — the Anki-only import checks self-skip** |
 
 Both are green; the difference is the Anki-only import checks (the dialog

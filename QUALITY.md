@@ -443,8 +443,10 @@ first, with the reason.
   - `Extended definition` is never copied by this rule or any other;
   - only scoped target notes receive the fill; duplicate cards are never
     written unless they are separate in-scope empty targets;
-  - `batch_copy_definition: false` (registered in Settings) or `Definition`
-    in `never_copy_fields` switches the rule off. The shipped
+  - the only switch is the GUI setting `batch_copy_definition` (Settings →
+    Fixing, default on). A stale `Definition` entry in a legacy
+    `never_copy_fields` list is ignored, so an old user config can never
+    silently disable the shipped default. The shipped
     `never_copy_fields` keeps only `Extended definition`.
   The Reviewer probe plans from a bounded note-id window (Q-P1), so a
   duplicate outside that window is visible to the deck-wide Apply, not to the
@@ -457,7 +459,8 @@ first, with the reason.
   `test_a_duplicate_of_another_note_type_is_not_a_donor`,
   `test_a_same_expression_with_another_reading_is_not_a_duplicate`,
   `test_a_copied_definition_is_trimmed_and_the_next_pass_is_a_no_op`,
-  `test_the_duplicate_definition_fill_can_be_switched_off`, and
+  `test_the_duplicate_definition_fill_can_be_switched_off_in_settings`,
+  `test_a_stale_definition_entry_in_never_copy_fields_is_ignored`, and
   `test_a_shell_definition_is_cleared_then_filled_on_the_next_pass`.
 
 ## Correctness of decisions

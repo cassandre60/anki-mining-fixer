@@ -2819,12 +2819,11 @@ def _duplicate_definition_write(
       so the next pass has no leftover trim to write (QUALITY Q-A2);
     - ``Extended definition`` is never copied.
 
-    ``batch_copy_definition: false`` or ``Definition`` in
-    ``never_copy_fields`` switches the rule off.
+    ``batch_copy_definition: false`` (the GUI setting) switches the rule
+    off. A legacy ``Definition`` entry in ``never_copy_fields`` is ignored:
+    stale user config must never silently disable a shipped default.
     """
     if not bool(cfg.get("batch_copy_definition", True)):
-        return None
-    if DUPLICATE_DEFINITION_FIELD in frozenset(cfg.get("never_copy_fields", ())):
         return None
     if not is_empty(target.get(DUPLICATE_DEFINITION_FIELD)):
         return None

@@ -104,7 +104,8 @@ and covered by tests, not just intended:
      duplicate card of the same word (same note type, `Expression` and
      reading) whose own `Definition` is usable. Older duplicates lose to a
      newer one; junk or empty donors are skipped. `Extended definition` is
-     never copied, and a non-empty `Definition` is never overwritten.
+     never copied, and a non-empty `Definition` is never overwritten. On by
+     default; switch it off in **Settings → Fixing**.
    - Mis-mined sentences (`recovered-sentence`): when a card's sentence is
      the wrong subtitle block, the app finds the scene by the word itself —
      the same episode's cards that contain it, tightened to the right clip —
@@ -369,7 +370,7 @@ After auditing: delete the audit deck and the cloned note type.
 ## Development
 
 ```
-python3 -m pytest         # 547 tests with Anki; the Anki-only checks self-skip without it
+python3 -m pytest         # 548 tests with Anki; the Anki-only checks self-skip without it
 ruff check . && ruff format --check .
 ```
 

@@ -2845,15 +2845,26 @@ def test_a_copied_definition_is_trimmed_and_the_next_pass_is_a_no_op():
     assert not [w for w in again.writes if w.note_id == target.note_id and w.field == "Definition"]
 
 
-def test_the_duplicate_definition_fill_can_be_switched_off():
+def test_the_duplicate_definition_fill_can_be_switched_off_in_settings():
+    # The GUI setting is the only switch. Legacy config lists must not be able
+    # to turn a shipped default off behind the user's back.
     donor = duplicate_card(1_758_826_213_607, DUPLICATE_DEFINITION)
     target = duplicate_card(1_796_829_009_791, "")
-    for cfg in (
-        {**CFG, "batch_copy_definition": False},
-        {**CFG, "never_copy_fields": ["Definition"]},
-    ):
-        plan = build_plan([target, donor], cfg, scope_note_ids=[target.note_id])
-        assert _definition_rows(plan, target.note_id) == []
+    cfg = {**CFG, "batch_copy_definition": False}
+    plan = build_plan([target, donor], cfg, scope_note_ids=[target.note_id])
+    assert _definition_rows(plan, target.note_id) == []
+
+
+def test_a_stale_definition_entry_in_never_copy_fields_is_ignored():
+    # Before the GUI-only switch, an old user config could silently disable
+    # this dimension. The end user must never have to edit a text file.
+    donor = duplicate_card(1_758_826_213_607, DUPLICATE_DEFINITION)
+    target = duplicate_card(1_796_829_009_791, "")
+    cfg = {**CFG, "never_copy_fields": ["Definition"]}
+    plan = build_plan([target, donor], cfg, scope_note_ids=[target.note_id])
+    rows = _definition_rows(plan, target.note_id)
+    assert len(rows) == 1
+    assert rows[0].new_value == DUPLICATE_DEFINITION
 
 
 def test_a_shell_with_nothing_to_fill_is_cleared():

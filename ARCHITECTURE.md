@@ -173,7 +173,7 @@ it is recorded in every audit log so old and new plans are distinguishable.
 
 | op | may write non-empty? | guard |
 |---|---|---|
-| `fill` | no | target field is empty (`old_value == ""`) and not in `FIELD_NEVER_COPY` / `never_copy_fields`; the one exception is plain `Definition`, filled only by the duplicate rule (Q-D18), which checks `never_copy_fields` itself |
+| `fill` | no | target field is empty (`old_value == ""`) and not in `FIELD_NEVER_COPY` / `never_copy_fields`; the one exception is plain `Definition`, filled only by the duplicate rule (Q-D18), whose only switch is the GUI setting `batch_copy_definition` |
 | `replace_source` | yes | old value is an asbplayer blob URL; the URL is kept in the run log |
 | `expand_sentence` | yes | the card is missing its `Sentence Audio`; the scene matcher proved its sentence is contained in the new one (so the fragment is kept, Q-D16); the cloze anchor occurs exactly once — or inside the card's own fragment; furigana ships in the same row, is regenerated in the same plan, or the row is unchecked |
 | `bold_cloze_word` | yes (markup / noise only) | `strip_renderable(new) == strip_renderable(cleaned_old)`; unique candidate word; a repeated occurrence bolds the first safe occurrence in reading order (Q-D3); exactly one bold in result |

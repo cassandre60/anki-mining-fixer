@@ -614,10 +614,11 @@ below, never as silent scope creep inside a coding session.
   edge-trimmed for one-Apply idempotence, and `Extended definition` is never
   copied. A non-empty `Definition` (including a Yomitan shell) is never
   overwritten; the shell-clear fixpoint fills it in the same Apply. Badges
-  `definition-from-newest-duplicate` + `source-note:<id>`; settings key
-  `batch_copy_definition` (default true), with `Definition` in
-  `never_copy_fields` as the second opt-out; shipped `never_copy_fields` now
-  keeps only `Extended definition`. QUALITY Q-D18 (Q-D1/Q-D8/Q-D13/Q-D16
+  `definition-from-newest-duplicate` + `source-note:<id>`; the only switch is
+  the GUI setting `batch_copy_definition` (Settings → Fixing, default true).
+  A stale `Definition` entry in an old `never_copy_fields` config is ignored,
+  so no end user ever has to edit a text file to get the shipped default.
+  QUALITY Q-D18 (Q-D1/Q-D8/Q-D13/Q-D16
   amended); pinned in `tests/test_plan.py` (the captured 縁 example, donor
   ordering, shell/junk skip, note-type/reading isolation, trimming,
   idempotence, opt-outs), `tests/test_report_summary.py` (labels/badge) and
