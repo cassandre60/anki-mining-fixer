@@ -617,3 +617,34 @@ def test_progress_is_a_noop_without_anki(controller):
     progress.update("x", 1, 2)
     assert progress.cancelled is False
     progress.finish()
+
+
+def test_progress_starts_a_bar_and_pumps_the_event_loop(controller):
+    # Anki's ProgressManager.update does not pump events in this version, so a
+    # synchronous bulk run must do it or the dialog never repaints / the Cancel
+    # click is never delivered.
+    ci = controller
+    events: list[bool] = []
+    started: list[dict] = []
+
+    class _Manager:
+        def start(self, **kwargs):
+            started.append(kwargs)
+
+        def update(self, **kwargs):
+            pass
+
+        def want_cancel(self):
+            return False
+
+        def finish(self):
+            pass
+
+    mw = sys.modules["aqt"].mw
+    mw.progress = _Manager()
+    mw.app = types.SimpleNamespace(processEvents=lambda: events.append(True))
+    progress = ci.MiningApplyProgress(None)
+    progress.update("Fixing cards…", 1, 2)
+    assert started and started[0].get("label", "").startswith("Mining Fixer")
+    assert events == [True]  # the event loop was pumped after the update
+    progress.finish()

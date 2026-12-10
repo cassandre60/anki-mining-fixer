@@ -720,9 +720,12 @@ first, with the reason.
 - **Q-A13 — A bulk Apply is cancellable, and a cancelled Apply is still
   exact.** A synchronous bulk run on the UI thread shows Anki's own progress
   bar (`collection_io.MiningApplyProgress`, the only Qt touch) and honors its
-  Cancel. The controller takes a tiny `update(label, value, max)` /
-  `cancelled` protocol, so the fixpoint stays headless-testable; with no Anki
-  (tests, headless tools) it is a no-op.
+  Cancel. Because this Anki's `ProgressManager.update` does not pump the event
+  loop, the wrapper calls `mw.app.processEvents()` after each update so the
+  dialog repaints and the Cancel click is delivered (the dialog is
+  application-modal). The controller takes a tiny
+  `update(label, value, max)` / `cancelled` protocol, so the fixpoint stays
+  headless-testable; with no Anki (tests, headless tools) it is a no-op.
   - **Cancel stops between chunks, never mid-note.** The chunk loop checks
     `cancelled` after a whole 100-note chunk is written and verified, so a note
     is never half-written.

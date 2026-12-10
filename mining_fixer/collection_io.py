@@ -962,6 +962,14 @@ class MiningApplyProgress:
             return
         with contextlib.suppress(Exception):
             manager.update(label=label, value=value, max=maximum)
+        # Anki's ProgressManager in this version does not pump the event loop
+        # from update(), so a synchronous bulk write would leave the dialog
+        # unrepainted and drop the Cancel click. Pumping here (the run is on the
+        # UI thread and the dialog is application-modal) lets it paint and lets
+        # want_cancel() see the click at the next chunk boundary.
+        with contextlib.suppress(Exception):
+            if mw is not None and hasattr(mw, "app"):
+                mw.app.processEvents()
 
     @property
     def cancelled(self) -> bool:
