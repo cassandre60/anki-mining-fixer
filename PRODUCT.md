@@ -20,7 +20,8 @@ the mining run was interrupted it ends up missing some of:
 - word-level fields (`Pitch Accent`, `Frequency`, `Word Audio`, `furigana`,
   `reading` — `Extended definition` is unique per card and never copied; an
   empty plain `Definition` is filled from the newest duplicate card of the
-  same word, and empty `<ol></ol>` glossary shells are cleared),
+  same word — selecting any duplicate of the word fixes the broken one in the
+  same run — and empty `<ol></ol>` glossary shells are cleared),
 - the **bold** term inside `Sentence` that marks the word being studied.
 
 Fixing these by hand costs minutes per card, and the information already
@@ -77,7 +78,8 @@ anything and without risking a field they have hand-edited.
   with the prior spelling logged, empty glossary shells render as nothing,
   a definition's edge line breaks are trimmed markup-only,
   an empty plain `Definition` is filled from the newest duplicate of the same
-  word and never overwrites a value, and tags only grow).
+  word and never overwrites a value (a run started from any duplicate of the
+  word fixes the broken one too), and tags only grow).
 - **Preview before apply.** Nothing is written until the user accepts rows.
   The one exception is the Reviewer control: clicking it *is* the acceptance.
   It appears only when actionable, names the writes and same-line neighbours

@@ -618,10 +618,20 @@ below, never as silent scope creep inside a coding session.
   the GUI setting `batch_copy_definition` (Settings → Fixing, default true).
   A stale `Definition` entry in an old `never_copy_fields` config is ignored,
   so no end user ever has to edit a text file to get the shipped default.
+  Follow-up (owner report 2026-12-10): selecting a *duplicate* card must fix
+  the broken sibling too, not only selecting the broken card itself.
+  `plan.expand_scope_with_definition_duplicates` now adds the selection's
+  same-note-type duplicates whose `Definition` is raw-empty and whose rule
+  row can name a donor; the Browser/deck preview names them in the scope line
+  and badges their rows `word-duplicate`, while the Reviewer path keeps the
+  expansion off so a review click never writes another card of the word.
   QUALITY Q-D18 (Q-D1/Q-D8/Q-D13/Q-D16
   amended); pinned in `tests/test_plan.py` (the captured 縁 example, donor
   ordering, shell/junk skip, note-type/reading isolation, trimming,
-  idempotence, opt-outs), `tests/test_report_summary.py` (labels/badge) and
+  idempotence, opt-outs, scope expansion, badge),
+  `tests/test_preview_scope.py` (donor selection adds the target, the scene
+  checkbox is independent, the Reviewer path excludes it),
+  `tests/test_report_summary.py` (labels/badge) and
   `tests/test_settings_model.py` (registry). No collection edit.
 
 ## Backlog

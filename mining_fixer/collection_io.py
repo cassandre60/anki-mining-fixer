@@ -49,6 +49,7 @@ from .plan import (
     PlannedWrite,
     PreparedSources,
     build_plan,
+    expand_scope_with_definition_duplicates,
     expand_scope_with_neighbours,
     scope_from_selection,
 )
@@ -117,6 +118,10 @@ class Preview:
     #: subtitle line (B12 scope propagation). Their rows carry the
     #: ``scene-neighbour`` badge.
     neighbours: tuple[int, ...] = ()
+    #: Notes the run fixes only because they are another mined card of a
+    #: selected word whose empty ``Definition`` a duplicate can fill
+    #: (QUALITY Q-D18). Their rows carry the ``word-duplicate`` badge.
+    word_duplicates: tuple[int, ...] = ()
     #: The raw records this plan was built from (deck load or caller snapshot),
     #: before scope expansion and target additions; empty on error.
     source_records: tuple[NoteRecord, ...] = ()
@@ -422,6 +427,7 @@ def plan_preview(
     records: Sequence[NoteRecord] | None = None,
     *,
     expand_neighbours: bool = True,
+    expand_definition_duplicates: bool = True,
     media_checker: MediaExistenceChecker | None = None,
     sources: PreparedSources | None = None,
 ) -> Preview:
@@ -441,8 +447,17 @@ def plan_preview(
     scene block, and the audio-bearing parents of a selected fragment. A
     neighbour is badged ``scene-neighbour`` and named in the scope label, so
     the preview still shows every write before it happens (QUALITY Q-C4).
-    Later passes of one Apply re-plan the *same* scope with this switched off,
-    so the target set never drifts while the user is applying.
+
+    Unless ``expand_definition_duplicates`` is false, the target set also
+    grows to the selected cards' **same-word duplicates with an empty plain
+    ``Definition``** when another duplicate can fill it
+    (``plan.expand_scope_with_definition_duplicates``, QUALITY Q-D18). That
+    is why selecting any card of the word fixes its broken duplicate in the
+    same Apply; the added cards are badged ``word-duplicate`` and named in the
+    scope label. Both expansions are computed from the selection itself, so
+    they never chain into a second-order cascade. Later passes of one Apply
+    re-plan the *same* scope with both switched off, so the target set never
+    drifts while the user is applying.
 
     ``media_checker`` lets one Apply share a single media-existence cache
     across its re-plans; a standalone preview builds its own.
@@ -511,14 +526,28 @@ def plan_preview(
     if sources is None:
         sources = PreparedSources.build(records, cfg, checker.exists)
 
+    selection_scope = list(scope)
     neighbours: list[int] = []
+    word_duplicates: list[int] = []
     if expand_neighbours and bool(cfg.get("fix_neighbours", True)):
-        base = set(scope)
-        expanded = expand_scope_with_neighbours(records, cfg, scope, sources=sources)
-        neighbours = [nid for nid in expanded if nid not in base]
+        expanded = expand_scope_with_neighbours(records, cfg, selection_scope, sources=sources)
+        neighbours = [nid for nid in expanded if nid not in selection_scope]
         if neighbours:
-            scope = expanded
             scope_label += f" · {len(neighbours)} neighbour(s) added from the same subtitle line"
+    if expand_definition_duplicates:
+        expanded = expand_scope_with_definition_duplicates(
+            records, cfg, selection_scope, sources=sources
+        )
+        word_duplicates = [nid for nid in expanded if nid not in selection_scope]
+        if word_duplicates:
+            scope_label += (
+                f" · {len(word_duplicates)} same-word duplicate(s) added"
+                " to fill an empty Definition"
+            )
+    scope = list(selection_scope)
+    for note_id in (*neighbours, *word_duplicates):
+        if note_id not in scope:
+            scope.append(note_id)
 
     plan = build_plan(
         records,
@@ -528,6 +557,7 @@ def plan_preview(
         furigana_generator=japanese_support_furigana_generator(col),
         morph_tokenizer=japanese_support_morph_tokenizer(col),
         neighbour_note_ids=neighbours,
+        word_duplicate_note_ids=word_duplicates,
         sources=sources,
     )
     return Preview(
@@ -538,6 +568,7 @@ def plan_preview(
         excluded=tuple(excluded),
         missing=tuple(missing),
         neighbours=tuple(neighbours),
+        word_duplicates=tuple(word_duplicates),
         source_records=source_records,
         sources=sources,
     )
@@ -606,7 +637,9 @@ def plan_reviewer_preview(col, cfg: dict, note_id: int) -> Preview:
     This is deliberately narrower than the Tools preview: a source far outside
     the scene window (for example a word sibling mined months later) is not
     visible here. Green means "nothing left in this scene", not a deck-wide
-    claim (Q-A12).
+    claim (Q-A12). The same-word duplicate cascade is also left out: a click
+    must fix the reviewed card and its scene, never another card of the word,
+    so the duplicate expansion belongs to the Browser/deck Apply.
     """
     deck_name = str(cfg.get("deck_name") or "")
     note_type_name = str(cfg.get("note_type_name") or "")
@@ -618,7 +651,7 @@ def plan_reviewer_preview(col, cfg: dict, note_id: int) -> Preview:
     )
     if records is None:
         return Preview(error=f"Deck “{deck_name}” or note type “{note_type_name}” not found.")
-    return plan_preview(col, cfg, [note_id], records=records)
+    return plan_preview(col, cfg, [note_id], records=records, expand_definition_duplicates=False)
 
 
 def plan_reviewer_in_background(
@@ -1023,8 +1056,10 @@ def _replan(
 ):
     """Re-plan one pass against the live state, preferring the in-memory records.
 
-    Neighbour expansion is switched off: the target set was fixed when the user
-    opened the preview (QUALITY Q-C4), so a later pass must not grow it. The
+    Both scope expansions are switched off: the target set was fixed when the
+    user opened the preview (QUALITY Q-C4), so a later pass must not grow it.
+    That includes the same-word duplicate expansion (Q-D18), whose first pass
+    can empty a shell and would otherwise add new targets mid-Apply. The
     layered calls keep the controller usable with the plain
     ``plan_preview(col, cfg, scope_note_ids=...)`` signature.
 
@@ -1032,12 +1067,15 @@ def _replan(
     so re-planning does not re-stat the same files four times.
     """
     shared = {"media_checker": media_checker} if media_checker is not None else {}
+    fixed_scope = {"expand_neighbours": False, "expand_definition_duplicates": False}
     attempts: list[dict] = []
     if records_by_id is not None:
         values = list(records_by_id.values())
-        attempts.append({**shared, "records": values, "expand_neighbours": False})
+        attempts.append({**shared, "records": values, **fixed_scope})
+        # A plan_preview that predates the scope flags still gets the snapshot
+        # and cannot grow the scope (the duplicate expansion did not exist).
         attempts.append({**shared, "records": values})
-    attempts.append({**shared, "expand_neighbours": False})
+    attempts.append({**shared, **fixed_scope})
     attempts.append(dict(shared))
     for extra in attempts:
         try:

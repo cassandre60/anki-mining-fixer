@@ -117,7 +117,9 @@ class BatchDialog(QDialog):
         self.neighbour_box.setToolTip(
             "Cards sharing this scene's Sentence Audio (the same subtitle line), "
             "plus a selected fragment's scene parent, are fixed in the same run. "
-            "Unticked, only the selected cards are changed."
+            "Unticked, the same-line neighbours are left alone; same-word "
+            "duplicates with an empty Definition are still fixed unless the "
+            "setting is off."
         )
         self.neighbour_box.toggled.connect(self._on_scope_toggled)
         layout.addWidget(self.neighbour_box)

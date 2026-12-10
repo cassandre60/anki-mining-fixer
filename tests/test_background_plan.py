@@ -167,6 +167,7 @@ def test_reviewer_preview_reads_only_the_scene_window(controller, monkeypatch):
             planned_col=col,
             planned_scope=scope_note_ids,
             planned_records=records,
+            planned_kwargs=kwargs,
         )
         return "preview"
 
@@ -182,6 +183,9 @@ def test_reviewer_preview_reads_only_the_scene_window(controller, monkeypatch):
     assert seen["planned_records"] == ["near"]
     assert seen["planned_scope"] == [note_id]
     assert seen["planned_col"] == "collection"
+    # A reviewer click must not fix another card of the word (Q-D18 cascade
+    # belongs to the Browser/deck Apply).
+    assert seen["planned_kwargs"]["expand_definition_duplicates"] is False
 
     # The window stays capped at MAX_WINDOW_MS (14 days) however it is configured.
     cfg = {"deck_name": "Deck", "note_type_name": "Mining", "window_days": 99}

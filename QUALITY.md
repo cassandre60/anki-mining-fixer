@@ -441,16 +441,23 @@ first, with the reason.
     is edge-trimmed with `trim_definition_line_breaks`, so the next pass has
     no leftover trim (Q-A2);
   - `Extended definition` is never copied by this rule or any other;
-  - only scoped target notes receive the fill; duplicate cards are never
-    written unless they are separate in-scope empty targets;
+  - the donor is never written; the fill lands only on target notes. A target
+    is either selected or **added by scope expansion**
+    (`plan.expand_scope_with_definition_duplicates`): selecting any card of
+    the word adds its same-note-type duplicates whose `Definition` is
+    raw-empty and whose rule row can name a donor, so one Apply on any
+    duplicate fixes the broken one. The expansion is computed from the
+    selection itself (never from the added cards), named in the scope label,
+    and badges every row of the added card `word-duplicate`;
   - the only switch is the GUI setting `batch_copy_definition` (Settings →
     Fixing, default on). A stale `Definition` entry in a legacy
     `never_copy_fields` list is ignored, so an old user config can never
     silently disable the shipped default. The shipped
     `never_copy_fields` keeps only `Extended definition`.
-  The Reviewer probe plans from a bounded note-id window (Q-P1), so a
-  duplicate outside that window is visible to the deck-wide Apply, not to the
-  Reviewer control. Verified by
+  The Reviewer probe plans from a bounded note-id window (Q-P1) and keeps the
+  duplicate expansion off: a click fixes the reviewed card and its scene,
+  never another card of the word. The Browser/deck Apply is where the cascade
+  runs. Verified by
   `test_an_empty_definition_is_filled_from_the_newest_duplicate` (the 縁
   example: 1758826213607 beats 1728590093237),
   `test_a_non_empty_definition_is_never_overwritten_by_a_duplicate`,
@@ -460,8 +467,13 @@ first, with the reason.
   `test_a_same_expression_with_another_reading_is_not_a_duplicate`,
   `test_a_copied_definition_is_trimmed_and_the_next_pass_is_a_no_op`,
   `test_the_duplicate_definition_fill_can_be_switched_off_in_settings`,
-  `test_a_stale_definition_entry_in_never_copy_fields_is_ignored`, and
-  `test_a_shell_definition_is_cleared_then_filled_on_the_next_pass`.
+  `test_a_stale_definition_entry_in_never_copy_fields_is_ignored`,
+  `test_selecting_a_duplicate_adds_the_empty_definition_card_to_the_scope`,
+  `test_the_duplicate_scope_expansion_only_adds_cards_the_rule_would_fill`,
+  `test_the_duplicate_scope_expansion_is_off_with_the_settings_switch`,
+  `test_a_duplicate_added_by_scope_carries_the_word_duplicate_badge`,
+  `test_a_shell_definition_is_cleared_then_filled_on_the_next_pass`, and the
+  preview wiring in `tests/test_preview_scope.py`.
 
 ## Correctness of decisions
 
@@ -483,8 +495,9 @@ first, with the reason.
 - **Q-C5 — Opt-out is respected.** A note tagged `optout_tag` is never a
   target; it may still be a *source*, and is badged when used.
 - **Q-C6 — The Browser selection is the target set, never the source set.**
-  Only selected notes (and, with `fix_neighbours` on, their same-subtitle-line
-  neighbours — Q-C12) are written; every note of the configured deck remains
+  Only selected notes (and, with the default expansions, their
+  same-subtitle-line neighbours and same-word empty-`Definition` duplicates —
+  Q-C12/Q-D18) are written; every note of the configured deck remains
   eligible as a parent/word source. Duplicates are dropped, the user's order
   is preserved, foreign note types and ids that no longer resolve are
   reported rather than silently dropped.
@@ -568,7 +581,8 @@ first, with the reason.
   ("hide cards already fixed"). It is a hint, never a reason to skip
   planning: correctness stays value-based (Q-A2), and the whole deck is
   never re-scanned (Q-P1). `no-autofill` remains the permanent lock (Q-C5).
-- **Q-C12 — Scope may grow to the same subtitle line, and only that (B12).**
+- **Q-C12 — Scope may grow to the same subtitle line and the same-word
+  definition gap, and only those (B12, Q-D18).**
   With `fix_neighbours` on (the default) the target set is the selection plus
   its **same-line neighbours** inside `±window_days` (capped by
   `MAX_WINDOW_MS`, Q-C2):
@@ -579,12 +593,19 @@ first, with the reason.
   - the audio-bearing scene parent of a selected fragment, and that parent's
     own same-line siblings.
   Same-word and same-episode-only neighbours are deliberately **not**
-  included. `optout_tag` neighbours are never added (Q-C5). Propagated notes
-  are named in the scope label ("N neighbour(s) added from the same subtitle
-  line") and every one of their rows carries the `scene-neighbour` badge, so
-  nothing arrives unexplained (Q-C4). Later passes of one Apply re-plan the
-  *same* scope with the expansion off: the target set never drifts after the
-  preview was shown.
+  included *by the scene expansion*: a card of the same word is never added
+  merely for sharing the word. The one separate growth is
+  `plan.expand_scope_with_definition_duplicates` (Q-D18), which adds the
+  selection's same-note-type duplicates whose plain `Definition` is raw-empty
+  and whose rule row can name a donor. That expansion is computed from the
+  selection itself (never from the added cards) and is independent of
+  `fix_neighbours`. `optout_tag` cards are never added (Q-C5). Propagated
+  notes are named in the scope label ("N neighbour(s) added from the same
+  subtitle line" / "N same-word duplicate(s) added to fill an empty
+  Definition") and every one of their rows carries the `scene-neighbour` or
+  `word-duplicate` badge, so nothing arrives unexplained (Q-C4). Later passes
+  of one Apply re-plan the *same* scope with both expansions off: the target
+  set never drifts after the preview was shown.
 
 ## Apply behaviour
 

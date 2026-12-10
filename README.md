@@ -104,8 +104,11 @@ and covered by tests, not just intended:
      duplicate card of the same word (same note type, `Expression` and
      reading) whose own `Definition` is usable. Older duplicates lose to a
      newer one; junk or empty donors are skipped. `Extended definition` is
-     never copied, and a non-empty `Definition` is never overwritten. On by
-     default; switch it off in **Settings → Fixing**.
+     never copied, and a non-empty `Definition` is never overwritten.
+     Selecting any duplicate of the word also adds its blank siblings to the
+     same preview — they are badged `word-duplicate` and named in the scope
+     line, so one Apply on any duplicate fixes the broken one. On by default;
+     switch it off in **Settings → Fixing**.
    - Mis-mined sentences (`recovered-sentence`): when a card's sentence is
      the wrong subtitle block, the app finds the scene by the word itself —
      the same episode's cards that contain it, tightened to the right clip —
@@ -174,8 +177,9 @@ word-level fields (`Pitch Accent`, `Frequency`, `Word Audio`, `furigana`,
 `reading`) are filled from the highest-provenance / highest-consensus sibling;
 `Extended definition` is unique per card and never copied. A blank plain
 `Definition` is filled from the newest duplicate of the same word whose
-`Definition` is usable — older duplicates never win, and a non-empty value is
-never overwritten.
+`Definition` is usable — older duplicates never win, a non-empty value is
+never overwritten, and selecting any duplicate of the word fixes its blank
+siblings in the same preview.
 
 ## Installing it in Anki
 
@@ -207,6 +211,10 @@ installed; for a manual install, copy any installed add-on's and set
   the checkbox plans in the background (the window stays responsive), reuses
   the snapshot taken when the dialog opened, and keeps any rows you ticked or
   unticked by hand; toggling back to a state already planned is immediate.
+  The selection also pulls in its **same-word duplicates whose plain
+  `Definition` is blank** when a duplicate can fill them — selecting any card
+  of a word fixes its broken duplicate in the same run. Those notes are named
+  in the header and their rows are badged `word-duplicate`.
 
 Either entry opens the same dialog: one row per proposed change, in four
 columns — ✓, card, **what changes**, **safety**. The change column is an
@@ -370,7 +378,7 @@ After auditing: delete the audit deck and the cloned note type.
 ## Development
 
 ```
-python3 -m pytest         # 548 tests with Anki; the Anki-only checks self-skip without it
+python3 -m pytest         # 555 tests with Anki; the Anki-only checks self-skip without it
 ruff check . && ruff format --check .
 ```
 

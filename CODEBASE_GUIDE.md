@@ -144,6 +144,7 @@ or the answer is "pass it in".
 | change the dialog | `preview_dialog.py` (keep decisions out of it) |
 | change scope selection (Browser selection vs newest N) | `plan.scope_from_selection`, `collection_io.plan_preview`, `__init__` menu/context-menu wiring |
 | change what a target set grows to (same-line neighbours) | `plan.expand_scope_with_neighbours`, `collection_io.plan_preview` (`fix_neighbours`), the `NEIGHBOUR_LABEL` checkbox in both dialogs, `QUALITY.md` Q-C12 |
+| change what a target set grows to (same-word empty definitions) | `plan.expand_scope_with_definition_duplicates`, `collection_io.plan_preview` (`expand_definition_duplicates`), `QUALITY.md` Q-D18 |
 | change the dry-run package | `scripts/build_audit_package.py` |
 | add a user-facing setting | `config.json` + a `Setting(...)` in `settings_model.py` (or `ADVANCED_KEYS` for a structural list); the coverage test fails until it is registered |
 | add a new kind of setting widget | `settings_model.SUPPORTED_KINDS` + a `settings_dialog.py` branch (+ the kind test) |

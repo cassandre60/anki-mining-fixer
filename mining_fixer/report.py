@@ -146,6 +146,10 @@ _BADGE_EXPLANATIONS: dict[str, str] = {
     "ruby-reading-overridden": "Generated ruby reading overridden by an inline annotation",
     # Scope propagation (B12)
     "scene-neighbour": "Fixed because it was mined from the same subtitle line as a selected card",
+    # Same-word duplicate cascade (Q-D18)
+    "word-duplicate": (
+        "Fixed because it is another mined card of the same word with an empty Definition"
+    ),
     # Clean-run tagging (B12)
     "card-finished-clean": "The card has nothing left to fix — the run is finished with it",
 }

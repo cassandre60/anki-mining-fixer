@@ -293,6 +293,7 @@ def test_replan_keeps_the_scope_fixed_and_prefers_the_in_memory_records(controll
         records=None,
         *,
         expand_neighbours=True,
+        expand_definition_duplicates=True,
         media_checker=None,
     ):
         calls.append(
@@ -300,6 +301,7 @@ def test_replan_keeps_the_scope_fixed_and_prefers_the_in_memory_records(controll
                 "scope": list(scope_note_ids or []),
                 "records": records,
                 "expand_neighbours": expand_neighbours,
+                "expand_definition_duplicates": expand_definition_duplicates,
             }
         )
         return types.SimpleNamespace(plan=object(), error=None)
@@ -308,7 +310,12 @@ def test_replan_keeps_the_scope_fixed_and_prefers_the_in_memory_records(controll
     records = {1: types.SimpleNamespace(note_id=1)}
     ci._replan(None, {}, [1], records)
     assert calls == [
-        {"scope": [1], "records": [records[1]], "expand_neighbours": False},
+        {
+            "scope": [1],
+            "records": [records[1]],
+            "expand_neighbours": False,
+            "expand_definition_duplicates": False,
+        },
     ]
 
 

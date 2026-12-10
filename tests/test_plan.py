@@ -40,6 +40,7 @@ from mining_fixer.plan import (
     _furigana_write_for,
     _retarget_bold,
     build_plan,
+    expand_scope_with_definition_duplicates,
     expand_scope_with_neighbours,
     scope_from_selection,
 )
@@ -2735,6 +2736,7 @@ def duplicate_card(
     reading: str = "えん",
     notetype_id: int = 1,
     extended: str = "",
+    tags: frozenset[str] = frozenset(),
 ) -> NoteRecord:
     """A minimal same-word card for the duplicate-Definition rule."""
     return NoteRecord(
@@ -2748,6 +2750,7 @@ def duplicate_card(
             "Sentence": "",
             "Source": "",
         },
+        tags=tags,
     )
 
 
@@ -2865,6 +2868,78 @@ def test_a_stale_definition_entry_in_never_copy_fields_is_ignored():
     rows = _definition_rows(plan, target.note_id)
     assert len(rows) == 1
     assert rows[0].new_value == DUPLICATE_DEFINITION
+
+
+def test_selecting_a_duplicate_adds_the_empty_definition_card_to_the_scope():
+    # The owner's 縁 word: selecting either complete duplicate must fix the
+    # broken one in the same Apply, no second run on the broken card.
+    older = duplicate_card(1_728_590_093_237, "<div>older gloss</div>")
+    newest = duplicate_card(1_758_826_213_607, DUPLICATE_DEFINITION)
+    target = duplicate_card(1_796_829_009_791, "")
+    records = [target, older, newest]
+    expected = [older.note_id, target.note_id]
+    assert expand_scope_with_definition_duplicates(records, CFG, [older.note_id]) == expected
+    assert expand_scope_with_definition_duplicates(records, CFG, [newest.note_id]) == [
+        newest.note_id,
+        target.note_id,
+    ]
+    # Selecting the broken card adds nothing: it is already the target.
+    assert expand_scope_with_definition_duplicates(records, CFG, [target.note_id]) == [
+        target.note_id
+    ]
+
+
+def test_the_duplicate_scope_expansion_only_adds_cards_the_rule_would_fill():
+    donor = duplicate_card(1, DUPLICATE_DEFINITION)
+    addable = duplicate_card(2, "")
+    complete = duplicate_card(3, "<div>hand-written gloss</div>")
+    other_reading = duplicate_card(4, "", reading="えにし")
+    other_type = duplicate_card(5, "", notetype_id=2)
+    opted_out = duplicate_card(6, "", tags=frozenset({"no-autofill"}))
+    records = [donor, addable, complete, other_reading, other_type, opted_out]
+    assert expand_scope_with_definition_duplicates(records, CFG, [donor.note_id]) == [
+        donor.note_id,
+        addable.note_id,
+    ]
+    # A group with no usable definition has nothing to add.
+    empty = duplicate_card(7, "")
+    also_empty = duplicate_card(8, "")
+    assert expand_scope_with_definition_duplicates([empty, also_empty], CFG, [empty.note_id]) == [
+        empty.note_id
+    ]
+
+
+def test_the_duplicate_scope_expansion_is_off_with_the_settings_switch():
+    donor = duplicate_card(1_758_826_213_607, DUPLICATE_DEFINITION)
+    target = duplicate_card(1_796_829_009_791, "")
+    cfg = {**CFG, "batch_copy_definition": False}
+    assert expand_scope_with_definition_duplicates([target, donor], cfg, [donor.note_id]) == [
+        donor.note_id
+    ]
+
+
+def test_a_duplicate_added_by_scope_carries_the_word_duplicate_badge():
+    donor = duplicate_card(1_758_826_213_607, DUPLICATE_DEFINITION)
+    target = duplicate_card(1_796_829_009_791, "")
+    plan = build_plan(
+        [target, donor],
+        CFG,
+        scope_note_ids=[target.note_id],
+        word_duplicate_note_ids=[target.note_id],
+    )
+    rows = _definition_rows(plan, target.note_id)
+    assert len(rows) == 1
+    assert rows[0].badges == (
+        "definition-from-newest-duplicate",
+        f"source-note:{donor.note_id}",
+        "word-duplicate",
+    )
+    # A selected note is not badged as an added duplicate.
+    selected_plan = build_plan([target, donor], CFG, scope_note_ids=[target.note_id])
+    assert _definition_rows(selected_plan, target.note_id)[0].badges == (
+        "definition-from-newest-duplicate",
+        f"source-note:{donor.note_id}",
+    )
 
 
 def test_a_shell_with_nothing_to_fill_is_cleared():

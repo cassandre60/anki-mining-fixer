@@ -83,8 +83,16 @@ selection's **same-subtitle-line neighbours** with
 fragment, or a fragment's scene parent, inside `±window_days`) unless
 `fix_neighbours` is off or the dialog's checkbox is unticked; the added ids go
 to `build_plan(..., neighbour_note_ids=...)` for the `scene-neighbour` badge.
-Later passes of one Apply re-plan the same scope with the expansion off, so
-the target set never drifts after the preview (Q-C4).
+The target set also grows to the selection's **same-word duplicates with an
+empty plain `Definition`** that the duplicate rule can fill
+(`plan.expand_scope_with_definition_duplicates`, Q-D18); those ids go to
+`build_plan(..., word_duplicate_note_ids=...)` for the `word-duplicate` badge
+and are named in the scope label. That is what makes selecting any duplicate
+of a word fix its broken sibling in the same Apply. Both expansions are
+computed from the selection itself, never from each other, and the Reviewer
+path passes `expand_definition_duplicates=False` so a review click stays on
+its own card and scene. Later passes of one Apply re-plan the same scope with
+both expansions off, so the target set never drifts after the preview (Q-C4).
 
 **Reviewer control.** The answer side of a configured card gets a small
 control injected at render time (`gui_hooks.card_will_show`, kind
@@ -206,7 +214,9 @@ overwrite content; a test asserts nothing else ever does.
   definition` is never copied. An empty plain `Definition` has one dedicated
   path, `plan._duplicate_definition_write` (Q-D18): same note type and word
   key, most recent duplicate by note id with an `eligible_source` value,
-  edge-trimmed, fill only. Empty Yomitan `<ol></ol>` shells in definition
+  edge-trimmed, fill only. Selecting any card of the word adds its
+  raw-empty duplicates as targets (`expand_scope_with_definition_duplicates`),
+  so the broken duplicate is completed in the same Apply. Empty Yomitan `<ol></ol>` shells in definition
   fields are cleared by `strip_empty_glossary`, and a leading/trailing line
   break in `Definition` is trimmed by `trim_definition_breaks` (markup-only).
 - **Scene key with inline readings.** A show-specific reading annotation

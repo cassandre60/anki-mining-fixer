@@ -365,7 +365,9 @@ class PreviewDialog(QDialog):
         self.neighbour_box.setToolTip(
             "Also fixes the cards mined from the same subtitle line (they share "
             "this scene's Sentence Audio), and a selected fragment's scene "
-            "parent. Unticked, only the selected cards are changed."
+            "parent. Unticked, the same-line neighbours are left alone; "
+            "same-word duplicates with an empty Definition are still fixed "
+            "unless the setting is off."
         )
         self.neighbour_box.toggled.connect(self._on_scope_toggled)
 

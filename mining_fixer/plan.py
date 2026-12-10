@@ -3155,6 +3155,62 @@ def expand_scope_with_neighbours(
     return base_scope + sorted(added)
 
 
+def expand_scope_with_definition_duplicates(
+    records: Sequence[NoteRecord],
+    cfg: dict,
+    selected_ids: Iterable[int],
+    *,
+    sources: PreparedSources | None = None,
+) -> list[int]:
+    """Add the same-word duplicates whose empty ``Definition`` this run fills.
+
+    Q-D18 fills an empty ``Definition`` from the newest duplicate of the same
+    word, but only for a note that is a *target*. Selecting any card of the
+    word would otherwise leave its broken duplicate unfixed and need a second
+    run on that card — the cross-run cascade QUALITY Q-A2 forbids. So a
+    selection grows to the word's other cards of the same note type whose
+    ``Definition`` is raw-empty and for which :func:`_duplicate_definition_write`
+    can actually name a donor. Cards with a usable definition are never added;
+    neither are opted-out cards (Q-C5) or cards of another note type.
+
+    The choice is deterministic and independent of the selection: a card is
+    added when the rule would write it, never because it merely shares a word.
+    Order of ``selected_ids`` is preserved (deduplicated); added cards follow in
+    ascending ``note_id`` order, like :func:`expand_scope_with_neighbours`.
+    With ``batch_copy_definition`` off the selection is returned unchanged.
+    """
+    by_id = {r.note_id: r for r in records} if sources is None else sources.by_id
+    base_scope = list(dict.fromkeys(int(nid) for nid in selected_ids if int(nid) in by_id))
+    if not base_scope or not bool(cfg.get("batch_copy_definition", True)):
+        return base_scope
+    groups = word_groups(list(records)) if sources is None else sources.groups
+    optout = cfg.get("optout_tag", "no-autofill")
+    seen = set(base_scope)
+    added: set[int] = set()
+    for sid in base_scope:
+        selected = by_id[sid]
+        key = word_key(
+            selected.get("Expression"), selected.get("reading"), selected.get("furigana")
+        )
+        if key is None:
+            continue
+        group = groups.get(key)
+        if not group or len(group) < 2:
+            continue
+        for candidate in group:
+            nid = candidate.note_id
+            if nid in seen or nid in added:
+                continue
+            if candidate.notetype_id != selected.notetype_id:
+                continue
+            if optout in candidate.tags:
+                continue
+            if _duplicate_definition_write(candidate, group, cfg) is None:
+                continue
+            added.add(nid)
+    return base_scope + sorted(added)
+
+
 def scope_from_selection(
     selected: Sequence[int], available: Iterable[int]
 ) -> tuple[list[int], list[int]]:
@@ -3316,6 +3372,7 @@ def build_plan(
     furigana_generator=None,
     morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
     neighbour_note_ids: Iterable[int] | None = None,
+    word_duplicate_note_ids: Iterable[int] | None = None,
     sources: PreparedSources | None = None,
 ) -> Plan:
     """Build the full plan.
@@ -3327,6 +3384,12 @@ def build_plan(
     ``furigana_generator(sentence) -> furigana | None``: optional bridge to
     the installed Japanese Support add-on's reading engine (dimension 3;
     ``None`` makes the tier report itself unavailable instead of writing).
+
+    ``neighbour_note_ids`` and ``word_duplicate_note_ids`` are the targets a
+    caller added past its selection (see
+    :func:`expand_scope_with_neighbours` and
+    :func:`expand_scope_with_definition_duplicates`); their rows are badged
+    so the preview explains why a note outside the selection is written.
 
     ``sources``: prepared deck-wide structures (see
     :class:`PreparedSources`). Pass the same instance for every plan over one
@@ -3371,6 +3434,9 @@ def build_plan(
     expression_tier = bool(cfg.get("batch_repair_expression", True))
     bold_inflected = bool(cfg.get("batch_bold_inflected", True))
     neighbour_set = frozenset(neighbour_note_ids) if neighbour_note_ids else frozenset()
+    word_duplicate_set = (
+        frozenset(word_duplicate_note_ids) if word_duplicate_note_ids else frozenset()
+    )
     preferred_source_ids = (
         frozenset(r.note_id for r in scope if r.note_id not in neighbour_set)
         if scope_note_ids is not None and neighbour_set
@@ -3823,6 +3889,13 @@ def build_plan(
             target_writes = [
                 replace(w, badges=(*w.badges, "scene-neighbour"))
                 if "scene-neighbour" not in w.badges
+                else w
+                for w in target_writes
+            ]
+        if target.note_id in word_duplicate_set and target_writes:
+            target_writes = [
+                replace(w, badges=(*w.badges, "word-duplicate"))
+                if "word-duplicate" not in w.badges
                 else w
                 for w in target_writes
             ]
