@@ -54,6 +54,8 @@ from .plan import (
 )
 
 __all__ = [
+    "BatchResult",
+    "MiningApplyProgress",
     "Preview",
     "addon_name",
     "apply_decision",
@@ -909,10 +911,82 @@ class BatchResult:
     log_path: Path | None = None
     backup_created: bool | None = None
     problems: list[str] = field(default_factory=list)
+    #: The user pressed Cancel during the run. The pass stopped between
+    #: chunks: a partial but fully logged run (the log covers the whole
+    #: decision, and Undo restores only the values actually written).
+    cancelled: bool = False
 
     @property
     def ok(self) -> bool:
         return not self.problems
+
+
+class MiningApplyProgress:
+    """Anki's ProgressManager as the Apply's progress bar and Cancel button.
+
+    Synchronous bulk applies run on the UI thread, so Anki would look frozen
+    for a whole-deck run with no feedback. Anki's ``ProgressManager`` pumps
+    events while it is open, so wrapping the chunk loop in it keeps the window
+    alive and offers its own Cancel. This is the *only* place the Apply touches
+    Qt; the pure controller takes a tiny ``update``/``cancelled`` protocol, so
+    the fixpoint stays testable headless. Every call is guarded: with no Anki
+    (tests) it is a no-op and the run simply has no progress bar.
+    """
+
+    def __init__(self, parent=None) -> None:
+        self._parent = parent
+        self._started = False
+
+    @staticmethod
+    def _manager():
+        if mw is None:
+            return None
+        return getattr(mw, "progress", None)
+
+    def _ensure_started(self) -> None:
+        if self._started:
+            return
+        manager = self._manager()
+        if manager is None or not hasattr(manager, "start"):
+            return
+        try:
+            manager.start(label="Mining Fixer: fixing cards…", max=0, parent=self._parent)
+            self._started = True
+        except Exception:
+            self._started = False
+
+    def update(self, label: str, value: int, maximum: int) -> None:
+        self._ensure_started()
+        manager = self._manager()
+        if manager is None or not self._started or not hasattr(manager, "update"):
+            return
+        with contextlib.suppress(Exception):
+            manager.update(label=label, value=value, max=maximum)
+        # Anki's ProgressManager in this version does not pump the event loop
+        # from update(), so a synchronous bulk write would leave the dialog
+        # unrepainted and drop the Cancel click. Pumping here (the run is on the
+        # UI thread and the dialog is application-modal) lets it paint and lets
+        # want_cancel() see the click at the next chunk boundary.
+        with contextlib.suppress(Exception):
+            if mw is not None and hasattr(mw, "app"):
+                mw.app.processEvents()
+
+    @property
+    def cancelled(self) -> bool:
+        manager = self._manager()
+        if manager is None or not hasattr(manager, "want_cancel"):
+            return False
+        try:
+            return bool(manager.want_cancel())
+        except Exception:
+            return False
+
+    def finish(self) -> None:
+        manager = self._manager()
+        if self._started and manager is not None and hasattr(manager, "finish"):
+            with contextlib.suppress(Exception):
+                manager.finish()
+        self._started = False
 
 
 def _take_backup(col) -> tuple[bool | None, str | None]:
@@ -964,6 +1038,8 @@ def apply_batch(
     take_backup: bool = True,
     media_exists: Callable[[str], bool] | None = None,
     notes: Mapping[int, object] | None = None,
+    progress=None,
+    progress_label: str = "Fixing cards…",
 ) -> BatchResult:
     """Write a bulk decision: preflight, backup, log first, chunk, verify.
 
@@ -996,9 +1072,24 @@ def apply_batch(
             return result
     result.log_path = write_run_log(decision, meta)
     note_ids = decision.touched_notes
-    for start in range(0, len(note_ids), BATCH_CHUNK_NOTES):
+    total = len(note_ids)
+    if progress is not None:
+        progress.update(progress_label, 0, total)
+    written_rows = 0
+    for start in range(0, total, BATCH_CHUNK_NOTES):
         chunk = note_ids[start : start + BATCH_CHUNK_NOTES]
-        result.modified += apply_decision(col, decision_subset(decision, chunk), notes=notes)
+        subset = decision_subset(decision, chunk)
+        written_rows += subset.row_count()
+        result.modified += apply_decision(col, subset, notes=notes)
+        if progress is not None:
+            progress.update(progress_label, min(start + len(chunk), total), total)
+            if progress.cancelled:
+                # Stop between chunks: the run log (written above, covering the
+                # whole decision) still makes the partial run exactly reversible
+                # — undo only restores fields that hold the value this run wrote.
+                result.writes = written_rows
+                result.cancelled = True
+                return result
     result.problems.extend(
         verify_writes(
             decision,
@@ -1059,6 +1150,7 @@ def apply_plan_to_fixpoint(
     take_backup: bool = True,
     excluded_keys: AbstractSet[tuple[int, str]] = frozenset(),
     initial_records: Mapping[int, NoteRecord] | None = None,
+    progress=None,
 ) -> BatchResult:
     """One Apply is the whole fix (QUALITY Q-A2).
 
@@ -1091,11 +1183,13 @@ def apply_plan_to_fixpoint(
     # verification share it, so each referenced file is stat-ed at most once
     # (a media file cannot appear or vanish mid-Apply).
     media_checker = MediaExistenceChecker(_media_dir_of(col))
-    for _pass in range(MAX_APPLY_PASSES):
+    for pass_index in range(MAX_APPLY_PASSES):
         # Notes read while deciding this pass are current when it writes: no
         # write happens in between. Verification still re-reads on purpose.
         note_cache: dict[int, object] = {}
         if decision is None:
+            if progress is not None:
+                progress.update(f"Planning fixes — pass {pass_index + 1}", 0, 0)
             preview = _replan(col, cfg, scope, records_by_id, media_checker)
             if preview.plan is None or preview.error:
                 combined.problems.append(preview.error or "could not rebuild the plan")
@@ -1122,10 +1216,21 @@ def apply_plan_to_fixpoint(
             take_backup=not backed_up,
             media_exists=media_checker.exists,
             notes=note_cache,
+            progress=progress,
+            progress_label=f"Fixing cards — pass {pass_index + 1}/{MAX_APPLY_PASSES}",
         )
         backed_up = True  # at most one backup per Apply, before its first real pass
         combined.writes += result.writes
         combined.modified += result.modified
+        if result.cancelled:
+            # The user stopped the run. Keep the partial run's log so Undo
+            # reverses exactly what was written, and skip the residual check,
+            # the settled verification and the clean-run tag (the plan they
+            # would judge is stale).
+            if result.log_path is not None:
+                log_paths.append(result.log_path)
+            combined.cancelled = True
+            break
         if result.log_path is None:
             # The pass aborted before writing (a missing field, a failed
             # backup): its problems describe no written state, so keep them.
@@ -1154,6 +1259,15 @@ def apply_plan_to_fixpoint(
                 except Exception:
                     records_by_id.pop(nid, None)
         decision = None  # next pass plans again on the state this pass wrote
+    if combined.cancelled:
+        # A cancelled Apply leaves a partial but fully logged run. Merge the
+        # pass logs so one Undo reverses what was written, and stop here: the
+        # residual check, the settled verification and the clean-run tag would
+        # all judge a plan the cancel made stale.
+        merge_run_logs(log_paths)
+        if log_paths:
+            combined.log_path = log_paths[-1]
+        return combined
     if not cleared and not combined.problems:
         # The pass bound was hit while the last pass still wrote. Re-plan once
         # and say so; a silent residual would break Q-A2 without a trace.

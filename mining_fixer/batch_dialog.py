@@ -34,6 +34,7 @@ from aqt.utils import showCritical, showInfo, tooltip
 from .applier import ApplyDecision, run_after_editor_saved
 from .batch import BatchSelection, default_ops, select
 from .collection_io import (
+    MiningApplyProgress,
     Preview,
     apply_plan_to_fixpoint,
     build_batch_decision,
@@ -438,15 +439,20 @@ def _finish_batch(col, pending, browser=None, parent=None) -> None:
         initial_records = None
     # One Apply is the whole fix (QUALITY Q-A2): keep re-planning on the real
     # post-write state until a pass writes nothing, then report the total.
-    result = apply_plan_to_fixpoint(
-        col,
-        cfg,
-        scope,
-        meta,
-        first_decision=decision,
-        take_backup=False,
-        initial_records=initial_records,
-    )
+    progress = MiningApplyProgress(parent)
+    try:
+        result = apply_plan_to_fixpoint(
+            col,
+            cfg,
+            scope,
+            meta,
+            first_decision=decision,
+            take_backup=False,
+            initial_records=initial_records,
+            progress=progress,
+        )
+    finally:
+        progress.finish()
     if result.modified:
         notify_collection_changed(browser=browser)
     # ``writes`` counts planned rows; with no run log the pass aborted before
