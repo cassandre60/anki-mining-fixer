@@ -343,8 +343,8 @@ def _semantic_problems(
             problems.append(f"note {note_id} Sentence (furigana): ruby does not match the sentence")
     if media_exists is not None:
         refs: list[str] = []
-        for field in sorted(written_fields):
-            value = fields.get(field) or ""
+        for field_name in sorted(written_fields):
+            value = fields.get(field_name) or ""
             refs += sound_files(value)
             refs += image_files(value)
         missing = sorted({ref for ref in refs if not media_exists(ref)})
