@@ -481,3 +481,19 @@ Durable, verified facts. Append; do not duplicate. Prune when superseded.
   the front broken. Verified by: read-only bounded-window planner
   reproductions for both notes (`front=True` before, `front=False` after,
   answer-side `NEEDS` unchanged) and `tests/test_reviewer_status.py`.
+- [2026-12-12, OpenCode] Generalised that exemption from raw insert-only
+  diffs to preservation under normalization:
+  `_expansion_preserves_stored_sentence` requires the stored sentence's
+  containment key (whitespace folded away) to occur in the expansion's at a
+  sentence-boundary span, and rendered bold now also counts a complete
+  cloze trio (the template rebuilds it). Paren-width/`<br>`/spacing
+  rewrites therefore cannot manufacture a front defect; clause completions
+  (`…引き継ぐ形で` + `市議になった｡`, even past an inserted speaker tag),
+  a fragment at the expansion's end, and mid-clause occurrences
+  (`無銭飲食で` inside `…飲食店で無銭飲食で…`) still fail the span checks.
+  Verified by: `test_a_complete_sentence_with_reformatted_brackets_is_answer_side`,
+  `test_a_cloze_trio_rendered_bold_complete_sentence_is_answer_side`,
+  `test_a_clause_completion_still_marks_the_front_broken`, and
+  `test_complete_sentences_gaining_boundary_text_stay_answer_side` in
+  `tests/test_reviewer_status.py` (first two fail on the insert-only gate),
+  plus read-only bounded-window reproductions of both notes above.

@@ -32,7 +32,7 @@ from enum import Enum
 from .batch import BatchSelection, reason_text
 from .fieldconfig import is_empty
 from .matching import NoteRecord
-from .normalize import strip_renderable
+from .normalize import norm_sentence_match, strip_renderable
 from .plan import (
     OP_BOLD_CLOZE_WORD,
     OP_EXPAND_SENTENCE,
@@ -193,28 +193,89 @@ def _ends_at_sentence_boundary(sentence: str) -> bool:
     return bool(rendered) and rendered[-1] in _TERMINAL_END_CHARS
 
 
+#: Characters that mark a sentence-boundary span in a containment key
+#: (punctuation is already folded by `norm_sentence_match`). The end side
+#: accepts only terminal punctuation or a closing quote: an opening bracket
+#: after the stored text is inserted matter (a speaker tag completing a
+#: clause), not a boundary the stored sentence ends at.
+_TERMINAL_SPAN_CHARS = frozenset(".!?…」』")
+_OPENING_CHARS = frozenset("「『(")
+_WHITESPACE_RE = re.compile(r"\s+")
+
+
+def _containment_key(text: str) -> str:
+    """The scene-matching key with every whitespace difference folded away."""
+    return _WHITESPACE_RE.sub("", norm_sentence_match(text))
+
+
+def _expansion_preserves_stored_sentence(sentence: str, new_value: str) -> bool:
+    """True when `new_value` preserves the stored sentence at a boundary span.
+
+    The stored sentence's containment key must occur in the new value's,
+    starting at its start or after terminal punctuation (or itself starting
+    with an opening character) and ending at terminal punctuation.
+    Formatting-only rewrites — paren width, `<br>` rewraps, spacing — fold
+    away in the key, so they cannot manufacture a front defect. A clause
+    completion (`…引き継ぐ形で` + `市議になった｡`, with or without an
+    inserted speaker tag) fails the end check, as does a fragment sitting
+    at the new value's end; a mid-clause occurrence (`無銭飲食で` inside
+    `…飲食店で無銭飲食で逮捕されました`) fails the start check.
+    """
+    old_key = _containment_key(sentence)
+    if not old_key:
+        return False
+    new_key = _containment_key(new_value)
+    start = 0
+    while True:
+        pos = new_key.find(old_key, start)
+        if pos < 0:
+            return False
+        end = pos + len(old_key)
+        start_ok = (
+            pos == 0 or old_key[0] in _OPENING_CHARS or new_key[pos - 1] in _TERMINAL_SPAN_CHARS
+        )
+        end_ok = old_key[-1] in _TERMINAL_END_CHARS or (
+            end < len(new_key) and new_key[end] in _TERMINAL_SPAN_CHARS
+        )
+        if start_ok and end_ok:
+            return True
+        start = pos + 1
+
+
 def _nonessential_expansion_of_readable_front(target: NoteRecord, row: PlannedWrite) -> bool:
     """Whether `expand_sentence` only adds detail a readable front does not need.
 
     True only when the stored ``Sentence`` already renders one correctly placed
-    bold target (the planner's own ``_single_bold`` leaves it untouched) and
-    every change is the insertion of whitespace, a short interjection, or a
-    parenthesized kana reading. A truncated sentence that needs material text
-    still marks the front broken.
+    bold target — stored and left untouched by the planner's own
+    ``_single_bold``, or supplied by a complete cloze trio the template
+    rebuilds — and every change is the insertion of whitespace, markup, a
+    short interjection, or a parenthesized kana reading. A truncated
+    sentence that needs material text still marks the front broken.
 
-    Also true when the stored sentence already ends at a sentence boundary
-    and the expansion only inserts text around it — following scene lines, a
-    backchannel or speaker line, line breaks (notes 1739217195419 and
-    1792677735046). The stored front is complete and reviewable as mined;
-    the expansion is answer-side enrichment, not a fragment repair. An
-    expansion that rewrites stored text keeps the conservative verdict.
+    Also true when the expansion preserves the stored sentence at a
+    sentence-boundary span under normalization (see
+    ``_expansion_preserves_stored_sentence``), or when the stored sentence
+    already ends at a sentence boundary and the expansion only inserts
+    text around it — following scene lines, a backchannel or speaker line,
+    line breaks (notes 1739217195419 and 1792677735046). The stored front
+    is complete and reviewable as mined; the expansion is answer-side
+    enrichment, not a fragment repair. An expansion that does not preserve
+    the stored text keeps the conservative verdict.
     """
     sentence = target.get("Sentence")
-    if not sentence.strip() or not _FRONT_BOLD_RE.search(sentence):
+    if not sentence.strip():
         return False
     expression = target.get("Expression")
-    if _single_bold(sentence, expression, tuple(_placeable_bold_candidates(target))) != sentence:
+    if _FRONT_BOLD_RE.search(sentence):
+        if (
+            _single_bold(sentence, expression, tuple(_placeable_bold_candidates(target)))
+            != sentence
+        ):
+            return False
+    elif not _complete_cloze_trio(target):
         return False
+    if _expansion_preserves_stored_sentence(sentence, row.new_value):
+        return True
     matcher = SequenceMatcher(None, row.old_value, row.new_value)
     opcodes = matcher.get_opcodes()
     if (

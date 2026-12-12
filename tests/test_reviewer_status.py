@@ -283,6 +283,121 @@ def test_a_complete_sentence_rewritten_by_an_expansion_still_marks_the_front():
     assert rs.front_is_broken(target, [row])
 
 
+def test_a_complete_sentence_with_reformatted_brackets_is_answer_side():
+    # Same shape as note 1792677735046, plus a paren-width rewrite: the raw
+    # diff is no longer insert-only, but the stored sentence is preserved
+    # under normalization and already ends at a sentence boundary.
+    sentence = "(八代)妻のお父さんは その<b>地盤</b>を引き継ぐ形で市議になった｡"
+    target = record({"Expression": "地盤", "Sentence": sentence})
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value=(
+            "（八代）妻のお父さんは その<b>地盤</b>を引き継ぐ形で<br>市議になった｡"
+            "<br>そのタイミングで名前も変えたんだ｡"
+        ),
+    )
+    assert row.new_value != row.old_value
+    assert not rs.front_is_broken(target, [row])
+
+
+def test_a_cloze_trio_rendered_bold_complete_sentence_is_answer_side():
+    # No stored bold, but the template rebuilds it from a complete cloze
+    # trio, so the rendered front is already correctly bold.
+    sentence = "俺はすぐに深々とため息をつき、こめかみを指で押さえながら小さく首を振った。"
+    target = record(
+        {
+            "Expression": "こめかみ",
+            "Sentence": sentence,
+            "cloze-prefix": "俺はすぐに深々とため息をつき、",
+            "cloze-body": "こめかみ",
+            "cloze-suffix": "を指で押さえながら小さく首を振った。",
+        }
+    )
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value=sentence + "<br>倫太郎: 「そうか」<br>懐にしまった。",
+    )
+    assert not rs.front_is_broken(target, [row])
+
+
+def test_a_clause_completion_still_marks_the_front_broken():
+    # The stored sentence ends mid-clause (で); completing it is a repair,
+    # not enrichment, even though the expansion only appends text.
+    sentence = "その<b>地盤</b>を引き継ぐ形で"
+    target = record({"Expression": "地盤", "Sentence": sentence})
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value="その<b>地盤</b>を引き継ぐ形で市議になった｡",
+    )
+    assert rs.front_is_broken(target, [row])
+
+
+def test_a_fragment_at_the_end_of_an_expansion_still_marks_the_front():
+    # Prepending context does not complete a sentence-final fragment: the
+    # stored front still ends mid-clause, at the expansion's own end.
+    sentence = "その<b>地盤</b>を引き継ぐ形で"
+    target = record({"Expression": "地盤", "Sentence": sentence})
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value="前置きです｡<br>その<b>地盤</b>を引き継ぐ形で",
+    )
+    assert rs.front_is_broken(target, [row])
+
+
+def test_a_clause_completed_past_a_speaker_tag_still_marks_the_front():
+    # An inserted speaker tag after the fragment is not a sentence boundary:
+    # the following text completes the clause, so the front is broken.
+    sentence = "その<b>地盤</b>を引き継ぐ形で"
+    target = record({"Expression": "地盤", "Sentence": sentence})
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value="その<b>地盤</b>を引き継ぐ形で（八代）市議になった｡",
+    )
+    assert rs.front_is_broken(target, [row])
+
+
+def test_complete_sentences_gaining_boundary_text_stay_answer_side():
+    # Metamorphic sweep over the false-front class: a correctly bold,
+    # sentence-final front stays answer-side when surrounding scene text is
+    # added before/after it, in any formatting variant.
+    cases = [
+        (
+            "俺は<b>こめかみ</b>を指で押さえた。",
+            "前置きです。<br>俺は<b>こめかみ</b>を指で押さえた。",
+        ),
+        (
+            "俺は<b>こめかみ</b>を指で押さえた。",
+            "俺は<b>こめかみ</b>を指で<br>押さえた。<br>続きです。",
+        ),
+        (
+            "彼は<b>地盤</b>を築いた｡",
+            "彼は <b>地盤</b>を築いた｡<br>農村部にも築いた｡",
+        ),
+    ]
+    for old, new in cases:
+        expression = "こめかみ" if "こめかみ" in old else "地盤"
+        target = record({"Expression": expression, "Sentence": old})
+        row = PlannedWrite(
+            note_id=1, field="Sentence", op=OP_EXPAND_SENTENCE, old_value=old, new_value=new
+        )
+        assert not rs.front_is_broken(target, [row]), (old, new)
+
+
 def test_a_fragment_sentence_marks_the_front_broken():
     plan = Plan(writes=(w(1, "Sentence", OP_EXPAND_SENTENCE),))
     assert status_for(plan, target=record()).front is True
