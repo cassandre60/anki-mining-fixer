@@ -652,6 +652,23 @@ below, never as silent scope creep inside a coding session.
   `tests/test_report_summary.py` (labels/badge) and
   `tests/test_settings_model.py` (registry). No collection edit.
 
+- **T55 — Translation only for the sentence the card ends up with (owner
+  report 2026-12-12, `PLAN_VERSION` 15→16).** The 続き card
+  (note 1730490184572) kept its own three-line sentence and 5.3 s clip while
+  its scene parent carried a fourth line and a 7.9 s clip; the plan filled
+  the parent's whole `Translation`, translating a line the card does not
+  show. `plan._scene_writes_for` now drops the `Translation` fill unless
+  the effective scene keys correspond (matching normalization after the
+  configured repairs: paren/width style, punctuation, bold, breaks fold;
+  spoken words must match) or a checked expansion to that parent ships in
+  the same plan — no row at all, so preview, batch and Reviewer alike
+  leave the field blank, and the fixpoint fills it in the same Apply once
+  an expansion has landed. QUALITY Q-D19 (Q-D4/Q-C9 amended); pinned in
+  `tests/test_plan.py` (longer-parent and guarded-expansion no-row cases
+  fail pre-fix; checked-expansion and paren-style-perturbation cases still
+  fill). No collection edit made by the fix itself — the wrong value on
+  the reported card is cleared by undo, not by script.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

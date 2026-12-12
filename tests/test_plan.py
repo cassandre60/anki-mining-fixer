@@ -954,6 +954,71 @@ def test_translation_fill_and_notes_optin():
     assert by_field["Notes"].default_checked is False  # opt-in only
 
 
+def test_a_translation_is_not_filled_from_a_longer_parent_sentence_the_card_keeps():
+    # Owner report 2026-12-12 (続き, note 1730490184572): the card owns its
+    # scene audio, so its sentence is never expanded onto the longer
+    # parent's block — but the parent's translation (which also translates
+    # the parent's extra line) was filled anyway. No row at all: a
+    # translation that does not describe the card's sentence is not written
+    # checked, guarded, or at all (QUALITY Q-D19).
+    parent_f = dict(PARENT.fields)
+    parent_f["Translation"] = "Urgent. The doctor is examining a patient now. Next, please."
+    p = rec(PARENT.note_id, parent_f, tags=("asbplayer", "yomitan"))
+    child_f = dict(CHILD.fields)
+    child_f["Sentence Audio"] = " [sound:own_clip.webm] "
+    c = rec(CHILD.note_id, child_f, tags=("yomitan",))
+    plan = build_plan([p, c], CFG, scope_note_ids=[CHILD.note_id])
+    rows = [w for w in plan.writes if w.note_id == CHILD.note_id]
+    assert not [w for w in rows if w.field == "Sentence" and w.op == OP_EXPAND_SENTENCE]
+    assert not [w for w in rows if w.field == "Translation"]
+
+
+def test_a_translation_is_filled_for_a_true_neighbour_with_only_paren_style_perturbed():
+    # The same spoken sentence with only presentation perturbed — western
+    # `(ベル)` on the parent, Japanese `（ベル）` on this card: a true
+    # neighbour still gets the translation (owner, 2026-12-12). Raw string
+    # equality would refuse it; the scene matching key folds paren style.
+    parent_f = dict(PARENT.fields)
+    parent_f["Translation"] = "Urgent. The doctor is examining a patient now."
+    p = rec(PARENT.note_id, parent_f, tags=("asbplayer", "yomitan"))
+    child_f = dict(CHILD.fields)
+    child_f["Sentence"] = (
+        PARENT.fields["Sentence"]
+        .replace("(ベル)", "（ベル）")
+        .replace("(受付)", "（受付）")
+        .replace("(好美)", "（好美）")
+    )
+    assert child_f["Sentence"] != PARENT.fields["Sentence"]
+    child_f["Sentence Audio"] = " [sound:own_clip.webm] "
+    c = rec(CHILD.note_id, child_f, tags=("yomitan",))
+    plan = build_plan([p, c], CFG, scope_note_ids=[CHILD.note_id])
+    rows = [w for w in plan.writes if w.note_id == CHILD.note_id and w.field == "Translation"]
+    assert len(rows) == 1
+    assert rows[0].default_checked
+    assert rows[0].new_value == parent_f["Translation"]
+
+
+def test_a_translation_is_not_filled_when_the_sentence_expansion_is_guarded():
+    # The card is missing its scene audio, so the parent's sentence *would*
+    # make the translation correct — but the expansion is guarded
+    # (stale-fragment-furigana-risk: no parent ruby, no regeneration in this
+    # plan), so the card keeps its fragment and must not receive the
+    # parent's translation either (QUALITY Q-D19).
+    parent_f = dict(PARENT.fields)
+    parent_f["Translation"] = "Urgent. The doctor is examining a patient now."
+    parent_f["Sentence (furigana)"] = ""
+    p = rec(PARENT.note_id, parent_f, tags=("asbplayer", "yomitan"))
+    child_f = dict(CHILD.fields)
+    child_f["Sentence (furigana)"] = "先生は今 診察中ですので"
+    c = rec(CHILD.note_id, child_f, tags=("yomitan",))
+    plan = build_plan([p, c], CFG, scope_note_ids=[CHILD.note_id])
+    rows = [w for w in plan.writes if w.note_id == CHILD.note_id]
+    expansions = [w for w in rows if w.field == "Sentence" and w.op == OP_EXPAND_SENTENCE]
+    assert expansions and not expansions[0].default_checked
+    assert "stale-fragment-furigana-risk" in expansions[0].badges
+    assert not [w for w in rows if w.field == "Translation"]
+
+
 def test_retarget_bold_moves_bold_to_child_word():
     scene = "[TEL](ベル)<br><b>至急</b> 日野先生と話したいと｡<br>先生は今 診察中ですので➡"
     value, badge = _retarget_bold(scene, "至急", "診察")

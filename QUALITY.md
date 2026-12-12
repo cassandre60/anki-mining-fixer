@@ -93,9 +93,11 @@ first, with the reason.
   same parent; a furigana fill paired with a guarded expansion ships
   unchecked (`stale-fragment-furigana-risk`). This *text unit* is also the
   batch's atomic unit: a batch either rewrites the sentence together with its
-  ruby or leaves both alone. Audio, picture, translation and source do not
-  depend on the sentence text, so they remain independent fills even when the
-  sentence rewrite is not enabled.
+  ruby or leaves both alone. Audio, picture and source do not depend on the
+  sentence text, so they remain independent fills even when the sentence
+  rewrite is not enabled. `Translation` is the exception: it is text *of*
+  the sentence, so it follows the correspondence rule in Q-D19, not this
+  independence.
 - **Q-D5 — Tags only grow.** The tag write is a union with the live tag set:
   `new ⊇ live ⊇ old`. Reserved tags never propagate: `marked`, `leech`,
   `optout_tag` (`no-autofill`), `applied_tag` (`auto-filled`).
@@ -476,6 +478,42 @@ first, with the reason.
   `test_a_duplicate_added_by_scope_carries_the_word_duplicate_badge`,
   `test_a_shell_definition_is_cleared_then_filled_on_the_next_pass`, and the
   preview wiring in `tests/test_preview_scope.py`.
+- **Q-D19 — A translation is copied only for the sentence the card ends up
+  with.** Owner report 2026-12-12 (the 続き card, note 1730490184572): the
+  card owns its 5.3 s scene clip and its three-line `Sentence`, while its
+  scene parent's sentence and 7.9 s clip carry a fourth line; the parent's
+  whole `Translation` — including the translation of that extra line — was
+  filled anyway, because the plan treated translation as an independent
+  fill. It is not: a translation is text *of* a sentence. The rule,
+  implemented in `plan._scene_writes_for`:
+  - an empty `Translation` may be filled from the scene parent only when
+    the parent's sentence **corresponds** to the sentence the card ends up
+    with: either the two sentences are equal under the effective scene key
+    (`plan._effective_scene_key` — configured subtitle-noise repairs and
+    inline readings removed, then the matching normalization, so width and
+    parenthesis style (`(チセ)` vs `（チセ）`), punctuation style, bold
+    markup, line breaks and trailing noise fold away, while any difference
+    in spoken words does not), or a **checked** `expand_sentence` to that
+    parent ships in the same plan, making the parent's sentence the card's
+    sentence;
+  - otherwise there is **no `Translation` row at all** — not a demoted one:
+    a guarded or absent expansion, or a card keeping its own audio under
+    Q-D16, means the parent's translation would describe lines and audio
+    the card does not have, so it is never written by the preview, the
+    batch, or the Reviewer control. If the user applies the expansion
+    alone, the same Apply's fixpoint re-plans on the exact match and fills
+    the translation then (Q-A2);
+  - the word-anchored recovery (Q-D14) satisfies the rule by construction:
+    it writes the representative's sentence, checked, in the same plan, so
+    the representative's translation describes the recovered sentence;
+  - `Picture` and `Source` keep their Q-D4 independence; `Sentence Audio`
+    keeps its Q-D16 pairing with the expansion.
+  Verified by `test_translation_fill_and_notes_optin` (checked expansion —
+  corresponding), `test_a_translation_is_filled_for_a_true_neighbour_with_only_paren_style_perturbed`
+  (perturbed presentation still corresponds),
+  `test_a_translation_is_not_filled_from_a_longer_parent_sentence_the_card_keeps`
+  (own audio, longer parent) and
+  `test_a_translation_is_not_filled_when_the_sentence_expansion_is_guarded`.
 
 ## Correctness of decisions
 
@@ -530,8 +568,10 @@ first, with the reason.
     its arrows stripped and its furigana rebuilt.
   - **Text safety** (`cloze-anchor-not-unique`, `stale-fragment-furigana-risk`,
     `paired-with-expansion`) — exactly the text unit is dropped; the note's
-    independent scene fields (audio, picture, translation) are still
-    filled.
+    independent scene fields (audio, picture) are still filled. A
+    `Translation` whose sentence does not correspond (Q-D19) is dropped with
+    the text unit — at plan time there is no row for the batch to select —
+    never filled from a parent whose text the card will not carry.
   - A note with nothing safe to write is reported as *left alone* with a
     reason, never as a question. The preview report lists them all.
   - **The batch default includes both information-preserving replaces**

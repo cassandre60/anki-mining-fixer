@@ -25,8 +25,10 @@ trusting the source:
   as *left alone* with the reason. This is the wrong-source protection.
 - **Text safety** (`fragment-not-recoverable`, `cloze-anchor-not-unique`,
   `stale-fragment-furigana-risk`, `paired-with-expansion`) — the sentence
-  rewrite is unsafe, so exactly that text unit is dropped. The scene's audio,
-  picture and translation are independent of the text and are still written.
+  rewrite is unsafe, so exactly that text unit is dropped. The scene's audio
+  and picture are independent of the text and are still written; a
+  translation is text *of* the sentence, so non-corresponding rows are
+  dropped by the plan itself and never reach the batch (QUALITY Q-D19).
 
 The result is a bulk run that never needs a decision queue: it writes what is
 provably safe, leaves the rest untouched, and reports the leftovers with a
@@ -88,9 +90,11 @@ OPTIONAL_OPS = frozenset(
 )
 
 #: The text unit: a sentence and its ruby are atomic (QUALITY Q-D4). Audio,
-#: picture, translation and source do not depend on the sentence text, so
-#: they are independent fills and stay eligible when the sentence rewrite is
-#: not enabled.
+#: picture and source do not depend on the sentence text, so they are
+#: independent fills and stay eligible when the sentence rewrite is not
+#: enabled. A corresponding translation (QUALITY Q-D19) is likewise
+#: independent of the rewrite; a non-corresponding one is dropped at plan
+#: time, before the batch ever sees it.
 TEXT_FIELDS = frozenset({"Sentence", "Sentence (furigana)"})
 
 #: Guards about the *source*: they make every row of the note untrustworthy.

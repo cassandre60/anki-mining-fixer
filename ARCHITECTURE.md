@@ -157,7 +157,9 @@ before anything is decided: a policy of allowed ops (lossless by default;
 Sentence expansion and Source replacement are opt-in), *note* atomicity (any
 guarded row sends the whole note to the review shortlist) and *text-unit*
 atomicity (the sentence and its ruby are written together or not at all;
-scene audio, picture, translation and source are independent fills). The
+scene audio, picture and source are independent fills, while a
+non-corresponding `Translation` row is dropped at plan time and never
+reaches the batch at all — Q-D19). The
 dialog shows the resulting counts — filled notes, tag-only notes, untouched,
 review — and the run itself: preflight, undo log **before**
 the first write, chunked apply, post-write verification.
@@ -174,14 +176,14 @@ the first write, chunked apply, post-write verification.
 - `NoteState`, `ApplyDecision` (`applier.py`) — the live values read back at
   apply time and the resulting writes/skips.
 
-`PLAN_VERSION` (currently **15**) is bumped whenever the plan's meaning changes;
+`PLAN_VERSION` (currently **16**) is bumped whenever the plan's meaning changes;
 it is recorded in every audit log so old and new plans are distinguishable.
 
 ## The ten ops
 
 | op | may write non-empty? | guard |
 |---|---|---|
-| `fill` | no | target field is empty (`old_value == ""`) and not in `FIELD_NEVER_COPY` / `never_copy_fields`; the one exception is plain `Definition`, filled only by the duplicate rule (Q-D18), whose only switch is the GUI setting `batch_copy_definition` |
+| `fill` | no | target field is empty (`old_value == ""`) and not in `FIELD_NEVER_COPY` / `never_copy_fields`; the one exception is plain `Definition`, filled only by the duplicate rule (Q-D18), whose only switch is the GUI setting `batch_copy_definition`; a `Translation` fill additionally requires sentence correspondence (Q-D19) |
 | `replace_source` | yes | old value is an asbplayer blob URL; the URL is kept in the run log |
 | `expand_sentence` | yes | the card is missing its `Sentence Audio`; the scene matcher proved its sentence is contained in the new one (so the fragment is kept, Q-D16); the cloze anchor occurs exactly once — or inside the card's own fragment; furigana ships in the same row, is regenerated in the same plan, or the row is unchecked |
 | `bold_cloze_word` | yes (markup / noise only) | `strip_renderable(new) == strip_renderable(cleaned_old)`; unique candidate word; a repeated occurrence bolds the first safe occurrence in reading order (Q-D3); exactly one bold in result |

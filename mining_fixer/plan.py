@@ -80,7 +80,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 15
+PLAN_VERSION = 16
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -2453,6 +2453,23 @@ def _scene_writes_for(
     if parent_len > 2 * cand_len:
         context_badges.append("scene-block-parent")
 
+    # Translation correspondence (QUALITY Q-D19): a translation is text *of*
+    # a sentence, so it may fill only when the parent's sentence is the
+    # sentence the card ends up with. The comparison key is the effective
+    # scene key — configured subtitle-noise repairs and inline readings
+    # removed, then the matching normalization (width/paren style,
+    # punctuation, bold markup and line breaks folded) — so a true neighbour
+    # whose presentation is merely perturbed still matches, while any
+    # difference in spoken words does not. The other way to correspond is a
+    # checked expansion to this parent in the same plan (handled below);
+    # otherwise the Translation row is dropped, never written, never
+    # demoted: the fixpoint's next pass fills it once the sentences match.
+    _scene_keys: dict[int, str] = {}
+    _strip_inline = bool(cfg.get("batch_strip_inline_readings", True))
+    translation_matches = _effective_scene_key(
+        candidate, repair_rules, _strip_inline, _scene_keys
+    ) == _effective_scene_key(parent, repair_rules, _strip_inline, _scene_keys)
+
     # Fill ops: only truly empty fields, only values the parent actually has.
     for fname, value in fill_payload:
         if fname == "Source":
@@ -2537,6 +2554,10 @@ def _scene_writes_for(
         or "Sentence" not in replace_fields
         or "Sentence" in never_copy
     ):
+        # No expansion will ship, so a non-matching parent's translation
+        # would describe a sentence (and clip) this card does not have.
+        if not translation_matches:
+            writes = [w for w in writes if w.field != "Translation"]
         return writes, None
     # Remaining guards: the expansion anchor must be placeable (once, or
     # inside the card's own fragment), and a stale fragment ruby must not be
@@ -2714,12 +2735,19 @@ def _scene_writes_for(
     # Sentence expansion is guarded, neither the parent's whole-block clip nor
     # its full-scene ruby may land under the untouched fragment sentence —
     # playing a four-block clip under one block is exactly the mismatch Q-D16
-    # forbids (issues #15, #17). Picture, Translation and Source stay
-    # independent (Q-C9). The fills may originate from the generic fill loop,
+    # forbids (issues #15, #17). Picture and Source stay independent (Q-C9).
+    # Translation is not independent: it is text *of* the sentence, so when
+    # the sentences do not already correspond it ships only together with a
+    # checked expansion to this parent, and is dropped otherwise (Q-D19) —
+    # a guarded expansion left unchecked leaves the fragment sentence in
+    # place, and the parent's translation would describe lines the card
+    # does not show. The fills may originate from the generic fill loop,
     # so pair them here.
     expansion = next(
         (w for w in writes if w.field == "Sentence" and w.op == OP_EXPAND_SENTENCE), None
     )
+    if not translation_matches and (expansion is None or not expansion.default_checked):
+        writes = [w for w in writes if w.field != "Translation"]
     if expansion is not None and not expansion.default_checked:
         paired_fields = {FURIGANA_FIELD, "Sentence Audio"}
         writes = [

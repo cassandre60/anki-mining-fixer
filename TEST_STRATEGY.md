@@ -241,6 +241,14 @@ not have and must never be given.
   `scripts/scene_audit.py` (class C — the ruby does not match its sentence;
   0 with the reading engine; without it only the pre-existing stale rubies
   that need the in-Anki engine remain).
+- **Translation/sentence correspondence** (Q-D19) is pinned in
+  `tests/test_plan.py`: a longer parent whose sentence the card keeps (its
+  own audio, the owner's 続き shape) produces **no** `Translation` row, a
+  guarded expansion produces none either, while a checked expansion to the
+  parent (`test_translation_fill_and_notes_optin`) and a true neighbour
+  differing only by parenthesis style (`(ベル)` vs `（ベル）`) still fill.
+  The two no-row tests fail on the pre-fix plan, where the row was written
+  checked.
 - **Expression repair** (bulk-fix dimension 4, self-oracled variant, Q-D12)
   is pinned in `tests/test_normalize.py` (`furigana_base` extracts the
   dictionary form from inline ruby, unusable markup yields nothing,
