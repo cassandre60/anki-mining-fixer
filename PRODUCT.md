@@ -56,7 +56,10 @@ anything and without risking a field they have hand-edited.
    duplicated, the sentence is a material fragment or blank, or the front shows
    a headword instead of a sentence. An expansion that only adds nonessential
    interjections or parenthesized readings to an already correctly bold
-   sentence is answer-side. A neighbour's repair or a back-only fix
+   sentence is answer-side, as is an insert-only expansion of a correctly
+   bold sentence that already ends at a sentence boundary (extra scene
+   lines after it are enrichment, not a fragment repair). A neighbour's
+   repair or a back-only fix
    never interrupts the question. Nothing to fix, no source sibling, a guard,
    or a locked card shows no control at all. One click applies the same fix the
    dialogs apply; the control then stays as a green **Fixed ✓** on that side

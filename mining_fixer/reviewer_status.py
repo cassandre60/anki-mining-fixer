@@ -170,10 +170,27 @@ _INSERTED_READING_RE = re.compile(r"[\(（][ぁ-ゖァ-ヺー・ヽヾ]+[\)）]"
 
 
 def _nonessential_insertion(value: str) -> bool:
+    # Markup is presentation: an inserted `<br>` adds a line break, not text.
+    cleaned = strip_renderable(value).strip()
     value = value.strip()
     return (
-        not value or value in _INSERTED_INTERJECTIONS or bool(_INSERTED_READING_RE.fullmatch(value))
+        not cleaned
+        or value in _INSERTED_INTERJECTIONS
+        or cleaned in _INSERTED_INTERJECTIONS
+        or bool(_INSERTED_READING_RE.fullmatch(value))
+        or bool(_INSERTED_READING_RE.fullmatch(cleaned))
     )
+
+
+#: Terminal punctuation of a finished sentence, in rendered form
+#: (`strip_renderable` folds `。`/`！`/`？` onto `.`/`!`/`?`).
+_TERMINAL_END_CHARS = frozenset(".!?…。｡！？")
+
+
+def _ends_at_sentence_boundary(sentence: str) -> bool:
+    """True when the rendered sentence already ends at a sentence boundary."""
+    rendered = strip_renderable(sentence).strip().rstrip("」』）)]\"'”’")
+    return bool(rendered) and rendered[-1] in _TERMINAL_END_CHARS
 
 
 def _nonessential_expansion_of_readable_front(target: NoteRecord, row: PlannedWrite) -> bool:
@@ -184,6 +201,13 @@ def _nonessential_expansion_of_readable_front(target: NoteRecord, row: PlannedWr
     every change is the insertion of whitespace, a short interjection, or a
     parenthesized kana reading. A truncated sentence that needs material text
     still marks the front broken.
+
+    Also true when the stored sentence already ends at a sentence boundary
+    and the expansion only inserts text around it — following scene lines, a
+    backchannel or speaker line, line breaks (notes 1739217195419 and
+    1792677735046). The stored front is complete and reviewable as mined;
+    the expansion is answer-side enrichment, not a fragment repair. An
+    expansion that rewrites stored text keeps the conservative verdict.
     """
     sentence = target.get("Sentence")
     if not sentence.strip() or not _FRONT_BOLD_RE.search(sentence):
@@ -192,8 +216,15 @@ def _nonessential_expansion_of_readable_front(target: NoteRecord, row: PlannedWr
     if _single_bold(sentence, expression, tuple(_placeable_bold_candidates(target))) != sentence:
         return False
     matcher = SequenceMatcher(None, row.old_value, row.new_value)
+    opcodes = matcher.get_opcodes()
+    if (
+        _ends_at_sentence_boundary(sentence)
+        and any(tag != "equal" for tag, *_ in opcodes)
+        and all(tag in ("equal", "insert") for tag, *_ in opcodes)
+    ):
+        return True
     changed = False
-    for tag, _a1, _a2, b1, b2 in matcher.get_opcodes():
+    for tag, _a1, _a2, b1, b2 in opcodes:
         if tag == "equal":
             continue
         changed = True

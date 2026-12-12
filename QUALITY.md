@@ -731,7 +731,11 @@ first, with the reason.
     `<b>`, a complete cloze trio already supplies the bold, so that card stays
     answer-side), a fragment sentence (`expand_sentence`) that changes sentence
     *material*, not one that merely inserts nonessential interjections or
-    parenthesized readings into an already correctly bold Sentence, a blank
+    parenthesized readings into an already correctly bold Sentence, and not
+    an insert-only expansion of a correctly bold sentence that already ends
+    at a sentence boundary — following scene lines, a backchannel or speaker
+    line, and line breaks inserted around a complete sentence are
+    answer-side enrichment (notes 1739217195419, 1792677735046), a blank
     front (`fill` into `Sentence` while `Expression` is empty), or a headword
     the front shows instead of a sentence (`repair_expression` while `Sentence`
     is empty). A neighbour's repair, a back-only or cosmetic row, and a

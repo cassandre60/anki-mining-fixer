@@ -199,6 +199,90 @@ def test_a_truncated_correctly_bold_sentence_still_marks_the_front_broken():
     assert rs.front_is_broken(target, [row])
 
 
+def test_a_complete_sentence_with_trailing_scene_lines_is_answer_side():
+    # Note 1792677735046 (こめかみ): the stored front is one complete,
+    # correctly bold sentence; the expansion only appends the following
+    # scene lines. That is enrichment, not a fragment repair.
+    sentence = "俺はすぐに深々とため息をつき、<b>こめかみ</b>を指で押さえながら小さく首を振った。"
+    target = record({"Expression": "こめかみ", "Sentence": sentence})
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value=(
+            sentence
+            + "<br>倫太郎: 「そうか、それが運命石の扉の選択か」"
+            + "<br>別れの合い言葉を最後に、懐にしまった。"
+        ),
+        default_checked=True,
+    )
+    assert row.new_value != row.old_value
+    assert not rs.front_is_broken(target, [row])
+    status = status_for(Plan(writes=(row,)), target=target)
+    assert status.state is rs.State.NEEDS
+    assert status.front is False
+    assert rs.should_show_on_question(status) is False
+
+
+def test_a_complete_sentence_gaining_a_backchannel_line_is_answer_side():
+    # Note 1739217195419 (地盤): the stored front is a complete exchange; the
+    # expansion only inserts a backchannel/speaker line and line breaks.
+    sentence = (
+        "どうして 名前を変えたんですか？<br>"
+        "妻のお父さんは その<b>地盤</b>を引き継ぐ形で市議になった｡"
+    )
+    target = record({"Expression": "地盤", "Sentence": sentence})
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value=(
+            "どうして 名前を変えたんですか？<br>へぇ…｡<br>（八代）"
+            "妻のお父さんは その<b>地盤</b>を引き継ぐ形で<br>市議になった｡"
+        ),
+    )
+    assert row.new_value != row.old_value
+    assert not rs.front_is_broken(target, [row])
+
+
+def test_a_line_break_only_expansion_is_answer_side():
+    sentence = "（夜）なんだろう？この光<br><b>体</b>の中から力が湧いてくるみたいだ"
+    target = record(
+        {
+            "Expression": "体",
+            "Sentence": sentence,
+            "reading": "からだ",
+            "furigana": "体[からだ]",
+        }
+    )
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value=sentence.replace("この光<br>", "この光<br><br>", 1),
+    )
+    assert row.new_value != row.old_value
+    assert not rs.front_is_broken(target, [row])
+
+
+def test_a_complete_sentence_rewritten_by_an_expansion_still_marks_the_front():
+    # Conservative retention: only an insert-only expansion of a complete
+    # sentence is enrichment. One that rewrites stored text stays front-side.
+    sentence = "俺は<b>こめかみ</b>を指で押さえた。"
+    target = record({"Expression": "こめかみ", "Sentence": sentence})
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value="俺は<b>こめかみ</b>を指で押した。",
+    )
+    assert rs.front_is_broken(target, [row])
+
+
 def test_a_fragment_sentence_marks_the_front_broken():
     plan = Plan(writes=(w(1, "Sentence", OP_EXPAND_SENTENCE),))
     assert status_for(plan, target=record()).front is True

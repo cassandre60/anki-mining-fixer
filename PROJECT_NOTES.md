@@ -468,3 +468,16 @@ Durable, verified facts. Append; do not duplicate. Prune when superseded.
   Verified by: exact real-MeCab/scratch-collection reproductions for both
   cards, the truncated counterexample, and `tests/test_reviewer_status.py`;
   full suite 527 passed and CI green.
+- [2026-12-12, OpenCode] The front gate still over-fired on insert-only
+  expansions of already-complete sentences: note 1739217195419 (地盤) gains
+  only a backchannel/speaker line (`へぇ…｡（八代）`) and `<br>` rewraps, and
+  note 1792677735046 (こめかみ) gains only the following scene lines after a
+  complete sentence — both correctly bold and sentence-final, so the button
+  appeared on the question side. `_nonessential_expansion_of_readable_front`
+  now also exempts an insert-only expansion of a correctly bold sentence
+  that ends at a sentence boundary, and `_nonessential_insertion` strips
+  markup (a `<br>`-only insert is presentation). A truncated sentence
+  (`無銭<b>飲食</b>で`) and an expansion that rewrites stored text still mark
+  the front broken. Verified by: read-only bounded-window planner
+  reproductions for both notes (`front=True` before, `front=False` after,
+  answer-side `NEEDS` unchanged) and `tests/test_reviewer_status.py`.
