@@ -398,6 +398,72 @@ def test_complete_sentences_gaining_boundary_text_stay_answer_side():
         assert not rs.front_is_broken(target, [row]), (old, new)
 
 
+def test_a_speaker_tag_prepend_is_answer_side():
+    # Note 1747138594429 (踏みにじる): the stored front is a complete
+    # multi-line utterance ending in んだ (no terminal punctuation, the
+    # subtitle norm); the expansion only prepends the speaker tag.
+    sentence = (
+        "あの村の連中は<br>全員 頭がおかしい<br>土足で他人の人生を<br><b>踏みにじる</b>もんなんだ"
+    )
+    target = record({"Expression": "踏みにじる", "Sentence": sentence})
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value="（釘崎）" + sentence,
+    )
+    assert not rs.front_is_broken(target, [row])
+
+
+def test_a_stage_direction_insertion_is_answer_side():
+    sentence = "（夜）なんだろう？この光<br><b>体</b>の中から力が湧いてくるみたいだ"
+    target = record(
+        {
+            "Expression": "体",
+            "Sentence": sentence,
+            "reading": "からだ",
+            "furigana": "体[からだ]",
+        }
+    )
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value=sentence.replace("（夜）", "（夜）(ドアが開く音)", 1),
+    )
+    assert not rs.front_is_broken(target, [row])
+
+
+def test_a_finite_ending_at_the_expansion_end_is_answer_side():
+    sentence = "土足で他人の人生を<br><b>踏みにじる</b>もんなんだ"
+    target = record({"Expression": "踏みにじる", "Sentence": sentence})
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value="前置きです｡<br>" + sentence,
+    )
+    assert not rs.front_is_broken(target, [row])
+
+
+def test_an_object_fragment_at_the_expansion_end_still_marks_the_front():
+    # Ending in を (an object awaiting its verb) is a fragment even at the
+    # expansion's end with a boundary before it.
+    sentence = "<b>土足</b>で他人の人生を"
+    target = record({"Expression": "土足", "Sentence": sentence})
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value="前置きです｡<br>" + sentence,
+    )
+    assert rs.front_is_broken(target, [row])
+
+
 def test_a_fragment_sentence_marks_the_front_broken():
     plan = Plan(writes=(w(1, "Sentence", OP_EXPAND_SENTENCE),))
     assert status_for(plan, target=record()).front is True

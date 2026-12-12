@@ -497,3 +497,15 @@ Durable, verified facts. Append; do not duplicate. Prune when superseded.
   `test_complete_sentences_gaining_boundary_text_stay_answer_side` in
   `tests/test_reviewer_status.py` (first two fail on the insert-only gate),
   plus read-only bounded-window reproductions of both notes above.
+- [2026-12-12, OpenCode] Note 1747138594429 (踏みにじる) still drew the
+  front button: its expansion only prepends the speaker tag `（釘崎）` to a
+  complete multi-line front ending `…もんなんだ` (subtitle style, no
+  terminal punctuation). Parenthesized/bracketed insertions (speaker tags,
+  stage directions, readings) are now nonessential; the preserved-span
+  start accepts a preceding `)`; the span end at the new value's end
+  accepts finite endings while `てでをにはがとへ` remain fragment markers.
+  Verified by: `test_a_speaker_tag_prepend_is_answer_side`,
+  `test_a_stage_direction_insertion_is_answer_side`,
+  `test_a_finite_ending_at_the_expansion_end_is_answer_side`, retention
+  `test_an_object_fragment_at_the_expansion_end_still_marks_the_front`, and
+  a read-only bounded-window reproduction (`front=True` → `False`).

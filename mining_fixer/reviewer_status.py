@@ -167,6 +167,11 @@ def should_show_on_question(status: Status) -> bool:
 _FRONT_BOLD_RE = re.compile(r"<(?:b(?:\s|>)|strong\b)", re.IGNORECASE)
 _INSERTED_INTERJECTIONS = frozenset({"あ", "あっ", "え", "えっ", "うん", "はい"})
 _INSERTED_READING_RE = re.compile(r"[\(（][ぁ-ゖァ-ヺー・ヽヾ]+[\)）]")
+#: A parenthesized or bracketed insertion is attribution/presentation — a
+#: speaker tag (`（釘崎）`), a stage direction (`(ドアが開く音)`), a reading —
+#: never sentence material the stored front is missing. `strip_renderable`
+#: NFKC-folds fullwidth round brackets, so one width suffices here.
+_INSERTED_BRACKETED_RE = re.compile(r"(?:\([^()]*\)|【[^【】]*】)")
 
 
 def _nonessential_insertion(value: str) -> bool:
@@ -179,6 +184,7 @@ def _nonessential_insertion(value: str) -> bool:
         or cleaned in _INSERTED_INTERJECTIONS
         or bool(_INSERTED_READING_RE.fullmatch(value))
         or bool(_INSERTED_READING_RE.fullmatch(cleaned))
+        or bool(_INSERTED_BRACKETED_RE.fullmatch(cleaned))
     )
 
 
@@ -199,7 +205,15 @@ def _ends_at_sentence_boundary(sentence: str) -> bool:
 #: after the stored text is inserted matter (a speaker tag completing a
 #: clause), not a boundary the stored sentence ends at.
 _TERMINAL_SPAN_CHARS = frozenset(".!?…」』")
+#: What may precede the stored span: terminal punctuation, a closing quote,
+#: or the `)` that ends a speaker tag / stage direction.
+_START_PRECEDING_CHARS = frozenset(".!?…」』)")
 _OPENING_CHARS = frozenset("「『(")
+#: Endings that cannot finish a sentence — continuative て/で and the
+#: particles still awaiting their complement (を/に/は/が/と/へ). A stored
+#: sentence ending in one of these at the expansion's end is a fragment,
+#: however it starts; finite endings (んだ, だ, ぞ…) are complete dialog.
+_CONTINUATIVE_END_CHARS = frozenset("てでをにはがとへ")
 _WHITESPACE_RE = re.compile(r"\s+")
 
 
@@ -212,14 +226,17 @@ def _expansion_preserves_stored_sentence(sentence: str, new_value: str) -> bool:
     """True when `new_value` preserves the stored sentence at a boundary span.
 
     The stored sentence's containment key must occur in the new value's,
-    starting at its start or after terminal punctuation (or itself starting
-    with an opening character) and ending at terminal punctuation.
-    Formatting-only rewrites — paren width, `<br>` rewraps, spacing — fold
-    away in the key, so they cannot manufacture a front defect. A clause
-    completion (`…引き継ぐ形で` + `市議になった｡`, with or without an
-    inserted speaker tag) fails the end check, as does a fragment sitting
-    at the new value's end; a mid-clause occurrence (`無銭飲食で` inside
-    `…飲食店で無銭飲食で逮捕されました`) fails the start check.
+    starting at its start, after terminal punctuation, or after the `)`
+    ending a speaker tag (or itself starting with an opening character),
+    and ending at terminal punctuation — or at the new value's end with a
+    finite (non-continuative) ending, the subtitle norm (`…もんなんだ`,
+    note 1747138594429). Formatting-only rewrites — paren width, `<br>`
+    rewraps, spacing — fold away in the key, so they cannot manufacture a
+    front defect. A clause completion (`…引き継ぐ形で` + `市議になった｡`,
+    with or without an inserted speaker tag) fails the end check, as does
+    a fragment sitting at the new value's end; a mid-clause occurrence
+    (`無銭飲食で` inside `…飲食店で無銭飲食で逮捕されました`) fails the
+    start check.
     """
     old_key = _containment_key(sentence)
     if not old_key:
@@ -232,10 +249,12 @@ def _expansion_preserves_stored_sentence(sentence: str, new_value: str) -> bool:
             return False
         end = pos + len(old_key)
         start_ok = (
-            pos == 0 or old_key[0] in _OPENING_CHARS or new_key[pos - 1] in _TERMINAL_SPAN_CHARS
+            pos == 0 or old_key[0] in _OPENING_CHARS or new_key[pos - 1] in _START_PRECEDING_CHARS
         )
-        end_ok = old_key[-1] in _TERMINAL_END_CHARS or (
-            end < len(new_key) and new_key[end] in _TERMINAL_SPAN_CHARS
+        end_ok = (
+            old_key[-1] in _TERMINAL_END_CHARS
+            or (end < len(new_key) and new_key[end] in _TERMINAL_SPAN_CHARS)
+            or (end == len(new_key) and old_key[-1] not in _CONTINUATIVE_END_CHARS)
         )
         if start_ok and end_ok:
             return True
@@ -249,7 +268,8 @@ def _nonessential_expansion_of_readable_front(target: NoteRecord, row: PlannedWr
     bold target — stored and left untouched by the planner's own
     ``_single_bold``, or supplied by a complete cloze trio the template
     rebuilds — and every change is the insertion of whitespace, markup, a
-    short interjection, or a parenthesized kana reading. A truncated
+    short interjection, or a parenthesized span (reading, speaker tag,
+    stage direction). A truncated
     sentence that needs material text still marks the front broken.
 
     Also true when the expansion preserves the stored sentence at a
@@ -257,7 +277,8 @@ def _nonessential_expansion_of_readable_front(target: NoteRecord, row: PlannedWr
     ``_expansion_preserves_stored_sentence``), or when the stored sentence
     already ends at a sentence boundary and the expansion only inserts
     text around it — following scene lines, a backchannel or speaker line,
-    line breaks (notes 1739217195419 and 1792677735046). The stored front
+    line breaks (notes 1739217195419, 1792677735046, 1747138594429). The
+    stored front
     is complete and reviewable as mined; the expansion is answer-side
     enrichment, not a fragment repair. An expansion that does not preserve
     the stored text keeps the conservative verdict.
