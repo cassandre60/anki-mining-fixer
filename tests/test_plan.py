@@ -4879,6 +4879,27 @@ def test_detection_flags_each_issue_category():
     assert report.total == 14
 
 
+def test_blank_definition_covered_by_extended_definition_is_not_flagged():
+    # Owner report 2026-12-14 (本隊 card 1741723927908): plain Definition is
+    # blank but Extended definition carries the gloss, and the template
+    # defaults the primary definition to Extended when plain is empty — the
+    # card displays its gloss either way, so blank-definition is a false
+    # positive there. A shell-only Extended renders nothing and still flags.
+    from mining_fixer.plan import detect_issues
+
+    covered = _detect_card(
+        15, Definition="", **{"Extended definition": "<div>中心となる部隊。</div>"}
+    )
+    shell_extended = _detect_card(
+        16,
+        Definition="",
+        **{"Extended definition": '<div class="yomitan-glossary"><ol></ol></div>'},
+    )
+    report = detect_issues([covered, shell_extended], DETECT_CFG)
+    assert 15 not in report.flags_by_note
+    assert "blank-definition" in report.flags_by_note[16]
+
+
 def test_detection_never_misses_a_card_the_solver_writes():
     # Q-C13 superset pin: the golden child (scene completion + bold +
     # furigana all solver-writable from its own fields' symptoms) must be

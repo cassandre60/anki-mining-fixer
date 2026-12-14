@@ -691,7 +691,12 @@ first, with the reason.
   the headline count and the Fix button) and INFORMATIONAL ones
   (empty word fields, blank definition, blob source, word-audio scene:
   real gaps, fixable only when a sibling/source carries the value —
-  shown, never counted as issues). Actionable checks mirror the
+  shown, never counted as issues). A blank plain `Definition` whose
+  `Extended definition` carries a gloss is not flagged at all: the
+  template defaults the primary definition to `Extended definition`
+  when plain is empty, so the card displays its gloss either way
+  (owner report 2026-12-14, 本隊 card 1741723927908; the Q-D18 duplicate
+  fill remains a solver-side write). Actionable checks mirror the
   solver's own guards where pure: protected user-authored ruby context
   (Q-D11) is not a mismatch, inflected bolds sharing the word's stem
   are not bold issues, and expression flags cover only the shapes the

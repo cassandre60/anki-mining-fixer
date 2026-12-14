@@ -3627,7 +3627,13 @@ def detect_issues(
         definition = record.get(DUPLICATE_DEFINITION_FIELD) or ""
         if definition and trim_definition_line_breaks(definition) != definition:
             found.add("definition-breaks")
-        if is_empty(definition):
+        # A blank plain Definition is a gap only when Extended definition
+        # renders nothing either: the template defaults the primary
+        # definition to Extended when plain is empty (owner report
+        # 2026-12-14, 本隊 card), so an Extended-carried gloss already
+        # displays. The Q-D18 duplicate fill stays solver-side.
+        extended = record.get("Extended definition") or ""
+        if is_empty(definition) and (is_empty(extended) or is_empty_glossary_shell(extended)):
             found.add("blank-definition")
         if found:
             flags_by_note[record.note_id] = tuple(c for c in DETECTION_CATEGORIES if c in found)
