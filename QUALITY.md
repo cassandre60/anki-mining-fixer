@@ -530,15 +530,21 @@ first, with the reason.
 - **Q-C3 — Determinism.** The same records and config produce the same writes,
   in the same order (`(note_id, field, op)`); `PLAN_VERSION` is bumped when
   plan meaning changes.
-- **Q-C4 — The preview is the truth.** What the dialog shows is exactly what
-  the applier writes: `build_plan` output is the only input to both.
+- **Q-C4 — The preview is the truth (per-row dialog); the batch preview
+  detects.** The per-row preview dialog shows exactly what the applier
+  writes: `build_plan` output is the only input to both. The batch dialog
+  is the deliberate exception (owner decision 2026-12-14, Q-C13): its
+  preview only *detects* issues, and the exact plan is built at Fix time —
+  the apply report, not the detection counts, is the exact record there.
 - **Q-C5 — Opt-out is respected.** A note tagged `optout_tag` is never a
   target; it may still be a *source*, and is badged when used.
 - **Q-C6 — The Browser selection is the target set, never the source set.**
   Only selected notes (and, with the default expansions, their
   same-subtitle-line neighbours and same-word empty-`Definition` duplicates —
-  Q-C12/Q-D18) are written; every note of the configured deck remains
-  eligible as a parent/word source. Duplicates are dropped, the user's order
+  Q-C12/Q-D18) are written; notes of the configured deck remain eligible
+  as parent/word sources within the bounded read (Q-P1 item 8: time bands
+  around the selection plus targeted word-mate fetches; scene sources are
+  exact by Q-C2). Duplicates are dropped, the user's order
   is preserved, foreign note types and ids that no longer resolve are
   reported rather than silently dropped.
 - **Q-C7 — A scene source is only trusted when it is unambiguous and close.**
@@ -648,6 +654,26 @@ first, with the reason.
   `word-duplicate` badge, so nothing arrives unexplained (Q-C4). Later passes
   of one Apply re-plan the *same* scope with both expansions off: the target
   set never drifts after the preview was shown.
+- **Q-C13 — Batch preview detects; solving fires only on agree (owner
+  decision 2026-12-14).** Opening the batch dialog runs
+  `plan.detect_issues` over the selected notes' own fields only — pure,
+  engine-free checks (empty fields, blob sources, bold state, sentence
+  noise, inline readings, ruby/expression mismatch against the card's
+  own oracles, definition shells/breaks/blanks). It never scene-matches,
+  picks word winners, or calls the reading/morphology engines: the
+  expensive solving runs only when the user presses Fix, under the
+  progress bar, and the apply report is the exact outcome.
+  Detection is a **superset** over self-evident, solver-writable
+  conditions: it may flag cards the solver then leaves alone or
+  protects (user-authored ruby context, morph-only-correct bolds,
+  plain-text rubies, refused expression shapes), but it must not miss a
+  card whose own fields show a condition the solver can write.
+  Cross-card-only conditions (a fragment under borrowed audio, tag-only
+  unions) are discovered at solve time; detection never gates the solve
+  scope — Fix always plans the whole selection. Opted-out notes are
+  counted, never flagged. Measured: whole-deck detection is a ~1s pure
+  pass at 17.7k synthetic cards (vs ~8s engine-free full plan, ~20s on
+  the author's deck with engines), plus the selected-records read.
 
 ## Apply behaviour
 
@@ -965,6 +991,18 @@ first, with the reason.
      no-ops for the candidate branches, and selected parents are still
      collected via the parent index), measured 0.37s at 7,900/8,000
      selected on the same dense synthetic deck.
+     Scoped plans also *read* boundedly (owner decision 2026-12-14):
+     `plan_preview` with a selection loads ±2 time bands around the
+     selection span (`deck_records_between`, the reviewer's shape) plus
+     targeted word-mate fetches (`deck_records_matching_expressions`,
+     ≤300 distinct expressions — a SQL LIKE superset the solver's exact
+     checks then filter), instead of the whole deck for a handful of
+     cards. Scene semantics are exact (the band covers the ±window
+     search space twice over, for neighbours' parents); the residual
+     edge is a word-mate whose stored Expression splits the word with
+     markup, which the substring fetch can miss (reviewer-class
+     limitation, accepted). A whole-deck selection's span covers
+     everything anyway.
   9. **Engine results are cached per plan, keyed by their exact input:**
      the furigana generator (`japanese_support_furigana_generator`) and the
      morphological tokenizer (`japanese_support_morph_tokenizer`) memoize

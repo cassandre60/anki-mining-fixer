@@ -159,18 +159,21 @@ guarded row sends the whole note to the review shortlist) and *text-unit*
 atomicity (the sentence and its ruby are written together or not at all;
 scene audio, picture and source are independent fills, while a
 non-corresponding `Translation` row is dropped at plan time and never
-reaches the batch at all — Q-D19). The
-dialog shows the resulting counts — filled notes, tag-only notes, untouched,
-review — and the run itself: preflight, undo log **before**
-the first write, chunked apply, post-write verification. Planning is
-background work with progress: `build_plan(progress=...)` reports
-`(label, done, total)` every 200 targets, `plan_preview_in_background`
-forwards it from the worker thread (enqueue-only), and the batch/preview
-dialogs poll it onto their status label (phase labels included); the
-furigana/morphology engines are consulted only for cards that can
-actually receive a write (Q-P1 items 7–8), a selection covering the
-whole deck skips both scope expansions, and near-whole selections scan
-only unselected candidates.
+reaches the batch at all — Q-D19). The batch dialog does **not** solve on
+open (Q-C13): it runs the pure, engine-free `plan.detect_issues` over the
+selected notes only (loaded by id) and shows detected-issue counts; the
+full plan is built only when the user presses Fix, then reduced by
+`batch.select` and applied: preflight, undo log **before** the first
+write, chunked apply, post-write verification. Solving is background work
+with progress: `build_plan(progress=...)` reports `(label, done, total)`
+every 200 targets, `plan_preview_in_background` forwards it from the
+worker thread (enqueue-only), and the batch/preview dialogs poll it onto
+their status label (phase labels included); the furigana/morphology
+engines are consulted only for cards that can actually receive a write
+(Q-P1 items 7–8), a selection covering the whole deck skips both scope
+expansions, near-whole selections scan only unselected candidates, and
+scoped plans read bounded sources (time bands around the selection plus
+targeted word-mate fetches — Q-P1 item 8) instead of the whole deck.
 
 ## Data model
 

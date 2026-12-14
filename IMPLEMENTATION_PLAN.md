@@ -733,6 +733,38 @@ below, never as silent scope creep inside a coding session.
   `tests/test_plan.py` (deferral, inline reuse — all fail pre-fix). No
   collection edit.
 
+- **T58 — Detection-first batch preview; bounded scoped reads (owner
+  decisions 2026-12-14).** Two coupled changes. (1) The batch dialog no
+  longer solves on open: it runs the new pure, engine-free
+  `plan.detect_issues` over the selected notes only (loaded by id via
+  `collection_io.records_by_ids`, chunked) and shows detected-issue
+  counts by category; pressing Fix builds the full plan under the
+  progress bar (`_finish_batch` now plans then applies, bounded sources,
+  planning progress forwarded to `MiningApplyProgress`). Detection is a
+  superset over self-evident solver-writable conditions (own-fields
+  checks only; cross-card-only conditions — shared-audio fragments,
+  tag-only unions — surface at solve time and detection never gates the
+  solve scope). Measured: ~1.1s pure detection at 17.7k synthetic cards
+  vs ~8.1s engine-free full plan (~20s real with engines). QUALITY
+  Q-C4 amended (batch exception), new Q-C13 superset contract. The
+  per-row preview dialog is unchanged (exact plan, Q-C4) but inherits
+  bounded reads. (2) `plan_preview` with a selection now reads boundedly
+  (`_bounded_scope_records`): ±2 time bands around the selection span
+  (`deck_records_between`, the reviewer's shape — scene semantics exact
+  by Q-C2) plus targeted word-mate fetches by Expression substring
+  (`deck_records_matching_expressions`, LIKE-escaped, ≤300 distinct
+  expressions) so a few selected cards no longer load/index the whole
+  deck; residual edge: a mate whose stored Expression splits the word
+  with markup can be missed by the substring fetch (accepted,
+  reviewer-class). Whole-deck selections span everything anyway.
+  Pinned in `tests/test_plan.py` (every category, superset fixture,
+  progress) and `tests/test_background_plan.py` (chunked loaders, LIKE
+  escaping, excluded/missing accounting, bounded integration: in-band
+  parent + far mate fetched, unrelated ancient note never loaded). The
+  batch window's clickable detection rows reuse the Q-A14 wiring
+  unchanged. No collection edit; live pass is the owner's next dry run
+  (detection counts will differ from the old solved counts by design).
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

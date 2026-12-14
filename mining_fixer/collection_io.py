@@ -45,10 +45,12 @@ from .matching import DAY_MS, MAX_WINDOW_MS, NoteRecord
 from .normalize import MorphToken
 from .plan import (
     OP_ADD_TAGS,
+    DetectionReport,
     Plan,
     PlannedWrite,
     PreparedSources,
     build_plan,
+    detect_issues,
     expand_scope_with_definition_duplicates,
     expand_scope_with_neighbours,
     scope_from_selection,
@@ -56,6 +58,7 @@ from .plan import (
 
 __all__ = [
     "BatchResult",
+    "DetectionPreview",
     "MiningApplyProgress",
     "Preview",
     "addon_name",
@@ -64,6 +67,9 @@ __all__ = [
     "build_decision",
     "deck_records",
     "deck_records_between",
+    "deck_records_matching_expressions",
+    "detect_preview",
+    "detect_preview_in_background",
     "latest_run_log",
     "load_config",
     "media_exists",
@@ -74,7 +80,9 @@ __all__ = [
     "plan_reviewer_in_background",
     "plan_reviewer_preview",
     "read_state",
+    "records_by_ids",
     "restore_from_log",
+    "write_detection_report",
     "write_run_log",
 ]
 
@@ -132,6 +140,22 @@ class Preview:
     #: the same snapshot again (the Reviewer, one card at a time) passes this
     #: back in instead of paying the full derivation per card.
     sources: PreparedSources | None = None
+    error: str | None = None
+
+
+@dataclass
+class DetectionPreview:
+    """Detection-only preview for the batch dialog (QUALITY Q-C13).
+
+    ``report`` flags issues on the selected notes' own fields; solving
+    (the full plan) runs only when the user agrees to Fix.
+    """
+
+    report: DetectionReport | None = None
+    records_by_id: dict[int, NoteRecord] = field(default_factory=dict)
+    scope_label: str = ""
+    excluded: int = 0
+    missing: int = 0
     error: str | None = None
 
 
@@ -206,6 +230,114 @@ def deck_records_between(
         int(high_note_id),
     )
     return _records_for_rows(col, note_type_id, rows)
+
+
+def records_by_ids(
+    col,
+    note_ids: Iterable[int],
+    progress: Callable[[str, int, int], None] | None = None,
+) -> list[NoteRecord]:
+    """Records for exactly these note ids, any note type, chunked by 500.
+
+    The detection preview reads only the selection (QUALITY Q-C13):
+    selected notes of another note type are returned too so the caller
+    can report them as excluded; ids that no longer exist are simply
+    absent. Field order is resolved per note type from the live models.
+    """
+    ids = list(dict.fromkeys(int(n) for n in note_ids))
+    total = len(ids)
+    grouped: dict[int, list[tuple[int, int, str, str, int]]] = {}
+    for start in range(0, total, 500):
+        chunk = ids[start : start + 500]
+        placeholders = ",".join("?" * len(chunk))
+        sql = (
+            f"select n.id, n.mid, n.flds, n.tags, n.mod from notes n where n.id in ({placeholders})"
+        )
+        rows = col.db.execute(sql, *chunk)
+        for row in rows:
+            grouped.setdefault(int(row[1]), []).append(row)
+        if progress is not None:
+            progress("Reading selection", min(start + len(chunk), total), total)
+    out: list[NoteRecord] = []
+    for mid, mid_rows in grouped.items():
+        try:
+            out.extend(_records_for_rows(col, mid, mid_rows))
+        except Exception:
+            continue  # note type deleted since the Browser rendered
+    return out
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def deck_records_matching_expressions(
+    col,
+    deck_name: str,
+    note_type_name: str,
+    expressions: Iterable[str],
+) -> list[NoteRecord] | None:
+    """Deck records whose packed fields contain any of ``expressions``.
+
+    A targeted superset fetch (one SQL query): every returned record is
+    then subject to the solver's exact checks, so substring false
+    positives are harmless — only recall matters, and a true word-mate
+    always carries its Expression text verbatim somewhere in ``flds``
+    (residual edge: markup splitting the word in the stored field).
+    Returns ``None`` when the deck or note type does not exist.
+    """
+    deck_id = col.decks.id_for_name(deck_name)
+    note_type_id = col.models.id_for_name(note_type_name)
+    if deck_id is None or note_type_id is None:
+        return None
+    wanted = [e for e in dict.fromkeys(expressions) if e]
+    if not wanted:
+        return []
+    terms = " or ".join("n.flds like ? escape '\\'" for _ in wanted)
+    rows = col.db.execute(
+        "select distinct n.id, n.mid, n.flds, n.tags, n.mod from cards c "
+        f"join notes n on n.id=c.nid where c.did=? and n.mid=? and ({terms})",
+        deck_id,
+        note_type_id,
+        *[f"%{_escape_like(e)}%" for e in wanted],
+    )
+    return _records_for_rows(col, note_type_id, rows)
+
+
+def _bounded_scope_records(
+    col,
+    cfg: dict,
+    deck_name: str,
+    note_type_name: str,
+    scope_note_ids: Iterable[int],
+) -> list[NoteRecord] | None:
+    """Records a scoped plan needs: time bands around the selection plus
+    targeted word-mates (QUALITY Q-P1 item 8, Q-C13).
+
+    Scene sources are hard-capped to ±``window_days`` (Q-C2), so reading
+    ±2 bands around the selection span covers them and their neighbours'
+    parent search exactly — the reviewer's proven shape. Word siblings
+    can be mined at any time, so for small selections their records are
+    fetched by Expression substring instead of loading the whole deck;
+    a whole-deck selection's span covers everything anyway and the
+    fetch is skipped. Returns ``None`` when the deck/note type is missing.
+    """
+    window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
+    margin = REVIEWER_WINDOW_FACTOR * window_ms
+    ids = [int(n) for n in scope_note_ids]
+    loaded = deck_records_between(
+        col, deck_name, note_type_name, min(ids) - margin, max(ids) + margin
+    )
+    if loaded is None:
+        return None
+    wanted = set(ids)
+    expressions = {expr for r in loaded if r.note_id in wanted and (expr := r.get("Expression"))}
+    if 0 < len(expressions) <= 300:
+        mates = deck_records_matching_expressions(col, deck_name, note_type_name, expressions)
+        if mates:
+            present = {r.note_id for r in loaded}
+            loaded.extend(m for m in mates if m.note_id not in present)
+    return loaded
 
 
 def _media_dir_of(col) -> str | None:
@@ -462,11 +594,14 @@ def plan_preview(
     """Build the plan for a Browser selection, or for the newest notes.
 
     With ``scope_note_ids`` (the notes selected in the Browser) only those
-    notes are *targets* — but every note of the configured deck stays
-    available as a source, so a selection still finds its scene parent or word
-    sibling. Selected notes from another note type are reported, not silently
-    dropped, and selected notes outside the configured deck are loaded as
-    targets too.
+    notes are *targets*. Sources come from a bounded read: the time bands
+    around the selection (scene sources are window-capped, Q-C2, so this
+    is exact for the scene dimension) plus targeted word-mate fetches for
+    small selections (Q-P1 item 8) — a few selected cards no longer load
+    the whole deck. A whole-deck selection's span covers everything
+    anyway. Selected notes from another note type are reported, not
+    silently dropped, and selected notes outside the configured deck are
+    loaded as targets too.
 
     Unless ``expand_neighbours`` is false or ``fix_neighbours`` is off, the
     target set grows to the selected cards' **same-subtitle-line neighbours**
@@ -500,14 +635,29 @@ def plan_preview(
     if records is None:
         if progress is not None:
             progress("Reading deck", 0, 1)
-        loaded = deck_records(col, deck_name, note_type_name)
-        if loaded is None:
-            return Preview(error=f"Deck “{deck_name}” or note type “{note_type_name}” not found.")
-        if not loaded:
-            return Preview(
-                error=f"No notes in deck “{deck_name}” use note type “{note_type_name}”."
-            )
-        records = loaded
+        if scope_note_ids:
+            # Scoped plan: read only the time bands around the selection
+            # plus targeted word-mates, not the whole deck (Q-P1 item 8).
+            # Scene semantics are exact (sources are window-capped, Q-C2);
+            # an empty result is not an error here — selected notes from
+            # other decks are appended by the scope resolution below.
+            loaded = _bounded_scope_records(col, cfg, deck_name, note_type_name, scope_note_ids)
+            if loaded is None:
+                return Preview(
+                    error=f"Deck “{deck_name}” or note type “{note_type_name}” not found."
+                )
+            records = loaded
+        else:
+            loaded = deck_records(col, deck_name, note_type_name)
+            if loaded is None:
+                return Preview(
+                    error=f"Deck “{deck_name}” or note type “{note_type_name}” not found."
+                )
+            if not loaded:
+                return Preview(
+                    error=f"No notes in deck “{deck_name}” use note type “{note_type_name}”."
+                )
+            records = loaded
         if progress is not None:
             progress("Reading deck", 1, 1)
     else:
@@ -660,6 +810,82 @@ def plan_preview_in_background(
         return True
     except Exception as exc:
         print(f"Mining Fixer: background planning unavailable: {exc}")
+        return False
+
+
+def detect_preview(
+    col,
+    cfg: dict,
+    scope_note_ids,
+    progress: Callable[[str, int, int], None] | None = None,
+) -> DetectionPreview:
+    """Detect issues on the selected notes only (batch dialog preview).
+
+    Reads exactly the selected records (chunked by id) and runs the pure,
+    engine-free :func:`plan.detect_issues` over them — no deck index, no
+    scene matching, no solving (QUALITY Q-C13). Selected notes of another
+    note type are counted as excluded; ids that no longer exist as missing.
+    """
+    note_type_name = str(cfg.get("note_type_name") or "")
+    note_type_id = col.models.id_for_name(note_type_name)
+    if note_type_id is None:
+        return DetectionPreview(error=f"Note type “{note_type_name}” not found.")
+    ids = list(dict.fromkeys(int(n) for n in (scope_note_ids or [])))
+    records = records_by_ids(col, ids, progress=progress)
+    targets: list[NoteRecord] = []
+    by_id: dict[int, NoteRecord] = {}
+    excluded = 0
+    for record in records:
+        if record.notetype_id == note_type_id:
+            targets.append(record)
+            by_id[record.note_id] = record
+        else:
+            excluded += 1
+    missing = len(ids) - len(records)
+    noun = "note" if len(targets) == 1 else "notes"
+    scope_label = f"selection ({len(targets)} {noun})"
+    if excluded:
+        scope_label += f" · {excluded} selected note(s) use a different note type"
+    if missing:
+        scope_label += f" · {missing} selected note(s) no longer exist"
+    report = detect_issues(targets, cfg, progress=progress)
+    return DetectionPreview(
+        report=report,
+        records_by_id=by_id,
+        scope_label=scope_label,
+        excluded=excluded,
+        missing=missing,
+    )
+
+
+def detect_preview_in_background(
+    parent,
+    cfg: dict,
+    scope_note_ids,
+    on_success: Callable[[DetectionPreview], None],
+    on_failure: Callable[[Exception], None],
+    *,
+    progress: Callable[[str, int, int], None] | None = None,
+) -> bool:
+    """Run :func:`detect_preview` off the UI thread; ``False`` when unavailable.
+
+    Same ``QueryOp`` contract as :func:`plan_preview_in_background`:
+    ``progress`` may be invoked from the worker thread and must be
+    thread-safe without touching Qt.
+    """
+    try:
+        from aqt.operations import QueryOp
+
+        if mw is None or getattr(mw, "col", None) is None:
+            return False
+        QueryOp(
+            parent=parent,
+            op=lambda col: detect_preview(col, cfg, scope_note_ids, progress=progress),
+            success=on_success,
+        ).failure(on_failure).run_in_background()
+        return True
+    except Exception as exc:
+        print(f"Mining Fixer: background detection unavailable: {exc}")
         return False
 
 
@@ -1534,4 +1760,12 @@ def write_dry_run(plan: Plan, records_by_id: dict[int, NoteRecord], selection, m
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     path = dry_run_folder() / f"batch-{stamp}.md"
     path.write_text(render_batch_summary(plan, records_by_id, selection, meta), encoding="utf-8")
+    return path
+
+
+def write_detection_report(text: str) -> Path:
+    """Write the batch dialog's detection summary for the record."""
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    path = dry_run_folder() / f"detection-{stamp}.md"
+    path.write_text(text, encoding="utf-8")
     return path

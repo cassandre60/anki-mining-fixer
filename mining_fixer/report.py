@@ -13,6 +13,7 @@ from .fieldconfig import image_files, sound_files
 from .matching import NoteRecord
 from .normalize import strip_renderable
 from .plan import (
+    DETECTION_CATEGORIES,
     OP_ADD_TAGS,
     OP_BOLD_CLOZE_WORD,
     OP_EXPAND_SENTENCE,
@@ -23,11 +24,13 @@ from .plan import (
     OP_REPLACE_SOURCE,
     OP_STRIP_EMPTY_GLOSSARY,
     OP_TRIM_DEFINITION_BREAKS,
+    DetectionReport,
     Plan,
     PlannedWrite,
 )
 
 __all__ = [
+    "DETECTION_LABELS",
     "GLANCE_LIMIT",
     "OP_LABELS",
     "OP_NOUNS",
@@ -37,11 +40,15 @@ __all__ = [
     "change_lines",
     "change_lines_with_notes",
     "change_summary",
+    "detection_breakdown",
+    "detection_lines",
+    "detection_lines_with_notes",
     "field_label",
     "guard_reason",
     "op_breakdown",
     "plain_problem",
     "render_batch_summary",
+    "render_detection_summary",
     "render_markdown",
     "safety_label",
 ]
@@ -462,6 +469,117 @@ def change_lines_with_notes(
             )
         )
     return entries
+
+
+#: Plain-language labels for detection categories (``plan.DETECTION_CATEGORIES``).
+DETECTION_LABELS = {
+    "missing-scene-field": "missing scene fields",
+    "blob-or-missing-source": "blob/missing source",
+    "word-audio-scene": "word audio in scene field",
+    "empty-word-field": "empty word fields",
+    "bold": "bold missing or wrong",
+    "sentence-noise": "sentence cleanup needed",
+    "inline-reading": "inline readings",
+    "ruby-mismatch": "furigana mismatch",
+    "expression-mismatch": "expression spelling",
+    "definition-shell": "empty definition shells",
+    "definition-breaks": "definition edge breaks",
+    "blank-definition": "blank definition",
+}
+
+
+def detection_breakdown(report: DetectionReport) -> str:
+    """Detected issues by category, in human words, detection order."""
+    parts = []
+    for category in DETECTION_CATEGORIES:
+        count = report.category_counts.get(category, 0)
+        if count:
+            parts.append(f"{count} {DETECTION_LABELS.get(category, category)}")
+    return " · ".join(parts)
+
+
+def detection_lines(
+    report: DetectionReport,
+    records: dict[int, NoteRecord],
+    limit: int = GLANCE_LIMIT,
+) -> list[str]:
+    """The glimpse lines of :func:`detection_lines_with_notes`, without the ids."""
+    return [line for _note_id, line in detection_lines_with_notes(report, records, limit)]
+
+
+def detection_lines_with_notes(
+    report: DetectionReport,
+    records: dict[int, NoteRecord],
+    limit: int = GLANCE_LIMIT,
+) -> list[tuple[int | None, str]]:
+    """One glimpse line per flagged note: the word and its detected issues.
+
+    Same shape as :func:`change_lines_with_notes` so the batch window's
+    click-to-open wiring is identical for detection rows.
+    """
+    entries: list[tuple[int | None, str]] = []
+    for note_id, flags in list(report.flags_by_note.items())[:limit]:
+        record = records.get(note_id)
+        word = record.get("Expression") if record is not None else ""
+        labels = " · ".join(DETECTION_LABELS.get(flag, flag) for flag in flags)
+        prefix = word if word else f"note {note_id}"
+        entries.append((note_id, f"{prefix} — detected: {labels}"))
+    if len(report.flags_by_note) > limit:
+        remaining = len(report.flags_by_note) - limit
+        entries.append((None, f"… and {remaining} more note(s) — the report has the full list"))
+    return entries
+
+
+def render_detection_summary(
+    report: DetectionReport,
+    records: dict[int, NoteRecord],
+    meta: dict,
+    limit: int = 200,
+) -> str:
+    """One readable page: issues detected per card, before any solving.
+
+    Detection is deliberately a superset (QUALITY Q-C13): on Fix the full
+    plan runs and its report gives the exact outcome per card.
+    """
+    lines: list[str] = []
+    lines.append("# Mining Fixer — detected issues (nothing was changed)")
+    lines.append("")
+    lines.append(f"- selected: {meta.get('scope', report.total)} note(s)")
+    breakdown = detection_breakdown(report)
+    lines.append(
+        f"- with detected issues: {report.cards_with_issues} note(s)"
+        + (f" — {breakdown}" if breakdown else "")
+    )
+    clean = report.total - report.cards_with_issues - report.opted_out
+    if clean:
+        lines.append(f"- no detected issues: {clean} note(s)")
+    if report.opted_out:
+        lines.append(f"- opted out (never touched): {report.opted_out} note(s)")
+    lines.append("")
+    lines.append(
+        "Detection only: pressing Fix runs the full plan (scene matching, word"
+        " fills, reading engine) and its report gives the exact outcome per"
+        " card. Some detected issues turn out unfixable then — no scene"
+        " parent, disagreeing sources — and are reported there."
+    )
+    lines.append("")
+    lines.append("## Cards with detected issues")
+    lines.append("")
+    if not report.flags_by_note:
+        lines.append("Nothing.")
+    else:
+        lines.append("| word | note | detected |")
+        lines.append("|---|---|---|")
+        for note_id, flags in list(report.flags_by_note.items())[:limit]:
+            record = records.get(note_id)
+            word = record.get("Expression") if record is not None else ""
+            labels = " · ".join(DETECTION_LABELS.get(flag, flag) for flag in flags)
+            lines.append(f"| {word or '—'} | {note_id} | {labels} |")
+        if len(report.flags_by_note) > limit:
+            lines.append("")
+            lines.append(f"(showing the first {limit} of {len(report.flags_by_note)} notes)")
+    lines.append("")
+    return "\n".join(lines) + "\n"
 
 
 def _plain(value: str, limit: int = 160) -> str:

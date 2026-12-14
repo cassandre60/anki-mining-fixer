@@ -342,3 +342,198 @@ def test_morph_tokenizer_is_cached_per_text(controller, monkeypatch):
     tokenize("empty")
     tokenize("empty")
     assert seen == ["走る", "見る", "empty", "empty"]
+
+
+# --- targeted loaders + bounded scoped reads (Q-C13/Q-P1 item 8) ----------
+
+_FIELD_NAMES = [
+    "Expression",
+    "reading",
+    "furigana",
+    "Sentence",
+    "Sentence (furigana)",
+    "Sentence Audio",
+    "Word Audio",
+    "Pitch Accent",
+    "Frequency",
+    "Picture",
+    "Source",
+    "Translation",
+    "Definition",
+    "Extended definition",
+    "Notes",
+    "context",
+    "Kanji Notes",
+    "cloze-prefix",
+    "cloze-body",
+    "cloze-suffix",
+]
+
+
+def _row(
+    note_id: int,
+    fields: dict[str, str] | None = None,
+    mid: int = 42,
+    tags: str = "mining",
+):
+    fields = fields or {}
+    values = [fields.get(name, "") for name in _FIELD_NAMES]
+    return (note_id, mid, "\x1f".join(values), tags, 1)
+
+
+class _ScopedCollection:
+    """Fake collection answering between/like/in queries from canned rows."""
+
+    def __init__(self, rows):
+        self.rows = {r[0]: r for r in rows}
+        self.calls: list[tuple[str, tuple]] = []
+        self.decks = types.SimpleNamespace(id_for_name=lambda name: 7 if name == "Deck" else None)
+        self.models = types.SimpleNamespace(
+            id_for_name=lambda name: 42 if name == "Mining" else None,
+            get=lambda mid: {"flds": [{"name": n} for n in _FIELD_NAMES]},
+        )
+        self.db = types.SimpleNamespace(execute=self._execute)
+
+    def _execute(self, sql, *args):
+        self.calls.append((sql, args))
+        if "between" in sql:
+            _did, mid, lo, hi = args
+            return [r for r in self.rows.values() if mid == r[1] and lo <= r[0] <= hi]
+        if "like" in sql:
+            _did, mid, *patterns = args
+            out = []
+            for r in self.rows.values():
+                if r[1] != mid:
+                    continue
+                for pattern in patterns:
+                    needle = (
+                        pattern[1:-1].replace("\\%", "%").replace("\\_", "_").replace("\\\\", "\\")
+                    )
+                    if needle in r[2]:
+                        out.append(r)
+                        break
+            return out
+        if " in (" in sql:
+            return [self.rows[i] for i in args if i in self.rows]
+        raise AssertionError(f"unexpected SQL: {sql}")
+
+
+def test_records_by_ids_chunks_and_groups_by_note_type(controller):
+    ci = controller
+    rows = [_row(i, {"Expression": f"語{i}"}, mid=42 if i % 2 else 9) for i in range(1, 503)]
+    col = _ScopedCollection(rows)
+    progress: list[tuple[str, int, int]] = []
+    records = ci.records_by_ids(
+        col,
+        list(range(1, 503)),
+        progress=lambda label, done, total: progress.append((label, done, total)),
+    )
+    assert len(records) == 502
+    assert len(col.calls) == 2  # 500 + 2 chunked IN queries
+    assert progress[-1] == ("Reading selection", 502, 502)
+    by_id = {r.note_id: r for r in records}
+    assert by_id[7].get("Expression") == "語7"
+    assert by_id[8].notetype_id == 9
+
+
+def test_deck_records_matching_expressions_escapes_like(controller):
+    ci = controller
+    col = _ScopedCollection([_row(1, {"Expression": "引き%引"})])
+    records = ci.deck_records_matching_expressions(col, "Deck", "Mining", ["引き%引"])
+    assert [r.note_id for r in records] == [1]
+    sql, args = col.calls[-1]
+    assert "escape" in sql.lower()
+    assert "%引き\\%引%" in args  # the % in the expression is escaped, not a wildcard
+    assert ci.deck_records_matching_expressions(col, "NoDeck", "Mining", ["x"]) is None
+
+
+def test_detect_preview_counts_excluded_and_missing(controller):
+    ci = controller
+    col = _ScopedCollection(
+        [
+            _row(1, {"Expression": "走る", "Pitch Accent": ""}),
+            _row(2, {"Expression": "走る"}, mid=9),
+        ]
+    )
+    cfg = {"note_type_name": "Mining", "word_fill_fields": ["Pitch Accent"]}
+    preview = ci.detect_preview(col, cfg, [1, 2, 999])
+    assert preview.error is None
+    assert preview.report is not None
+    assert preview.report.total == 1
+    assert preview.excluded == 1
+    assert preview.missing == 1
+    assert "different note type" in preview.scope_label
+    assert "empty-word-field" in preview.report.flags_by_note[1]
+
+
+def test_plan_preview_uses_bounded_reads_and_word_mate_fetch(controller):
+    # Q-P1 item 8: a small selection reads time bands around it plus
+    # targeted word-mate fetches — not the whole deck. The scene parent
+    # sits inside the band; the word-mate (same word, mined 100 days
+    # earlier) arrives via the Expression fetch; an unrelated ancient
+    # note is never loaded.
+    ci = controller
+    day_ms = 24 * 60 * 60 * 1000
+    t = 1_700_000_000_000
+    target = _row(
+        t,
+        {
+            "Expression": "走る",
+            "reading": "はしる",
+            "furigana": "走[はし]る",
+            "Sentence": "彼は<b>走った</b>。",
+            "Sentence (furigana)": "彼[かれ]は走[はし]った。",
+            "Sentence Audio": "",
+            "Pitch Accent": "",
+            "Source": "asbplayer://blob",
+            "Definition": "to run",
+            "cloze-body": "走った",
+        },
+    )
+    parent = _row(
+        t + 60_000,
+        {
+            "Expression": "笑う",
+            "reading": "わらう",
+            "furigana": "笑[わら]う",
+            "Sentence": "彼は<b>走った</b>。そして笑った。",
+            "Sentence (furigana)": "彼[かれ]は走[はし]った。そして笑[わら]った。",
+            "Sentence Audio": "[sound:scene.mp3]",
+            "Source": "show - 01.mp4 (00:01:00)",
+            "Definition": "to laugh",
+            "cloze-body": "笑った",
+        },
+    )
+    mate = _row(
+        t - 100 * day_ms,
+        {
+            "Expression": "走る",
+            "reading": "はしる",
+            "furigana": "走[はし]る",
+            "Sentence": "遠くの文です。",
+            "Pitch Accent": "2",
+            "Definition": "to run",
+        },
+    )
+    unrelated = _row(t - 200 * day_ms, {"Expression": "見る", "Sentence": "別の文です。"})
+    col = _ScopedCollection([target, parent, mate, unrelated])
+    cfg = {
+        "deck_name": "Deck",
+        "note_type_name": "Mining",
+        "window_days": 3,
+        "word_fill_fields": ["Pitch Accent"],
+        "definition_fields": ["Definition", "Extended definition"],
+    }
+
+    preview = ci.plan_preview(col, cfg, [t])
+
+    assert preview.error is None
+    assert preview.plan is not None
+    writes = {(w.field, w.new_value) for w in preview.plan.writes if w.note_id == t}
+    assert ("Pitch Accent", "2") in writes  # far word-mate fetched and used
+    assert any(field == "Sentence Audio" for field, _value in writes)  # in-band parent
+    assert t - 100 * day_ms in preview.records_by_id  # mate loaded
+    assert t - 200 * day_ms not in preview.records_by_id  # unrelated ancient note not loaded
+    sql_kinds = [sql for sql, _args in col.calls]
+    assert any("between" in sql for sql in sql_kinds)
+    assert any("like" in sql for sql in sql_kinds)

@@ -1,15 +1,18 @@
 """Batch dialog: one screen, one button — everything fixable gets fixed.
 
+Opening the window only *detects* issues on the selected cards' own fields
+(cheap, engine-free — QUALITY Q-C13); the expensive solving (scene
+matching, word winners, reading engine) runs when the user presses Fix.
 The policy (what may be written, and which guards block it) lives in
-``batch.py``; the dialog reports what will happen, what was left alone, and
-applies it. There are no options to tick: every dimension the config enables
-runs in one pass, in the enforced order (a sentence is cleaned before its
-furigana is regenerated — `plan.py` feeds the post-write sentence to the
-reading engine). The config keys remain the escape hatch for anyone who
-wants a dimension off; the window itself stays out of the way.
+``batch.py``; there are no options to tick: every dimension the config
+enables runs in one pass, in the enforced order (a sentence is cleaned
+before its furigana is regenerated — `plan.py` feeds the post-write
+sentence to the reading engine). The config keys remain the escape hatch
+for anyone who wants a dimension off; the window itself stays out of the
+way.
 
-Planning runs on Anki's background task manager and is coalesced/cached per
-scope state, so the neighbour checkbox never blocks the UI thread.
+Detection runs on Anki's background task manager with progress, so even a
+whole-deck selection never blocks the UI thread waiting for counts.
 
 Every glance-list row carries its note id: clicking a row opens that card
 in the Browser so it can be seen firsthand before a bulk run is committed
@@ -45,28 +48,28 @@ from aqt.qt import (
 from aqt.utils import showCritical, showInfo, tooltip
 
 from .applier import ApplyDecision, run_after_editor_saved
-from .batch import BatchSelection, default_ops, select
+from .batch import default_ops, select
 from .collection_io import (
+    DetectionPreview,
     MiningApplyProgress,
-    Preview,
     apply_plan_to_fixpoint,
     build_batch_decision,
+    detect_preview,
+    detect_preview_in_background,
     load_config,
     notify_collection_changed,
     open_note_in_browser,
     plan_preview,
-    plan_preview_in_background,
-    write_dry_run,
+    write_detection_report,
 )
 from .matching import NoteRecord
-from .replan import ReplanQueue, ReplanRequest
 from .report import (
     GLANCE_LIMIT,
     apply_result_lines,
     apply_result_tooltip,
-    change_lines_with_notes,
-    op_breakdown,
-    render_batch_summary,
+    detection_breakdown,
+    detection_lines_with_notes,
+    render_detection_summary,
 )
 
 #: The scope checkbox, worded so the user knows exactly what it widens.
@@ -95,21 +98,11 @@ class BatchDialog(QDialog):
         self.cfg = dict(cfg) if cfg is not None else load_config()
         self.browser = browser
         self.scope_note_ids = list(scope_note_ids) if scope_note_ids is not None else None
-        self.preview: Preview | None = None
+        self.detection: DetectionPreview | None = None
         self.records_by_id: dict[int, NoteRecord] = {}
-        self.pending: (
-            tuple[
-                ApplyDecision,
-                dict,
-                dict,
-                tuple[int, ...],
-                dict[int, NoteRecord] | None,
-            ]
-            | None
-        ) = None
+        # (cfg, scope) — the decision is built at Fix time, not before.
+        self.pending: tuple[dict, tuple[int, ...]] | None = None
         self._left_total = 0
-        self._scope_label = ""
-        self._queue: ReplanQueue[Preview] = ReplanQueue()
         self._closed = False
         self._busy = False
 
@@ -117,7 +110,7 @@ class BatchDialog(QDialog):
         self.resize(720, 560)
         layout = QVBoxLayout(self)
 
-        title = QLabel("Planning…")
+        title = QLabel("Detecting…")
         font = QFont()
         font.setBold(True)
         font.setPointSize(13)
@@ -125,7 +118,7 @@ class BatchDialog(QDialog):
         self.title = title
         layout.addWidget(title)
 
-        self.summary = QLabel("Reading the collection…")
+        self.summary = QLabel("Reading your selection…")
         self.summary.setStyleSheet(_MUTED)
         self.summary.setWordWrap(True)
         layout.addWidget(self.summary)
@@ -137,12 +130,13 @@ class BatchDialog(QDialog):
             "plus a selected fragment's scene parent, are fixed in the same run. "
             "Unticked, the same-line neighbours are left alone; same-word "
             "duplicates with an empty Definition are still fixed unless the "
-            "setting is off."
+            "setting is off. Detection above covers the selection itself; "
+            "neighbour completion is decided when you press Fix."
         )
         self.neighbour_box.toggled.connect(self._on_scope_toggled)
         layout.addWidget(self.neighbour_box)
 
-        self.changes_label = QLabel("What will change — click a card to see it in the Browser")
+        self.changes_label = QLabel("Detected issues — click a card to see it in the Browser")
         changes_font = QFont()
         changes_font.setBold(True)
         self.changes_label.setFont(changes_font)
@@ -184,107 +178,73 @@ class BatchDialog(QDialog):
         layout.addWidget(box)
         self.preview_button = preview_button
 
-        self._replan_timer = QTimer(self)
-        self._replan_timer.setSingleShot(True)
-        self._replan_timer.setInterval(120)
-        self._replan_timer.timeout.connect(self._request_current_scope)
-
-        # Planning progress from the QueryOp worker thread: its callback
+        # Detection progress from the QueryOp worker thread: its callback
         # only enqueues (thread-safe, no Qt), this timer drains the newest
-        # entry onto the label. A whole-deck plan runs for tens of seconds;
-        # without this the window said "Planning…" and nothing more (Q-P1).
+        # entry onto the label (Q-P1).
         self._progress_queue: queue.SimpleQueue[tuple[int, str, int, int]] = queue.SimpleQueue()
         self._progress_token = -1
         self._progress_timer = QTimer(self)
         self._progress_timer.setInterval(200)
         self._progress_timer.timeout.connect(self._poll_planning_progress)
 
-        self._request_scope(bool(self.cfg.get("fix_neighbours", True)))
+        self._start_detection()
 
     # --- planning -----------------------------------------------------
 
     def _on_scope_toggled(self, checked: bool) -> None:
-        """React to the checkbox immediately; the plan itself runs off-thread."""
+        """Neighbour completion is a solve-time choice: detection counts the
+        selection itself, so toggling only updates the config (and the
+        summary footnote) — no re-detection runs."""
         self.cfg = {**self.cfg, "fix_neighbours": bool(checked)}
+        if self.detection is not None and not self._busy:
+            self._refresh_detection()
+
+    def _start_detection(self) -> None:
+        """Detect issues on the selection in the background (once, on open)."""
         self._set_busy(True)
-        self._replan_timer.start()
-
-    def _request_current_scope(self) -> None:
-        self._request_scope(bool(self.neighbour_box.isChecked()))
-
-    def _request_scope(self, state: bool) -> None:
-        request = self._queue.request(state)
-        if request.cached is not None:
-            self._adopt(request.cached, state)
-            self._set_busy(False)
-            return
-        if not request.start:
-            self._set_busy(True)
-            return
-        self._start_worker(request)
-
-    def _start_worker(self, request: ReplanRequest[Preview]) -> None:
-        self._set_busy(True)
-        cfg = {**self.cfg, "fix_neighbours": request.state}
-        records = list(self.records_by_id.values()) if self.records_by_id else None
-        token = request.token
+        token = 1
         self._progress_token = token
 
         def worker_progress(label: str, done: int, total: int) -> None:
             # Runs on the QueryOp worker thread: enqueue only, never touch Qt.
             self._progress_queue.put((token, label, done, total))
 
-        started = plan_preview_in_background(
+        started = detect_preview_in_background(
             self,
-            cfg,
+            self.cfg,
             self.scope_note_ids,
-            records,
-            lambda preview: self._worker_done(request, preview),
-            lambda exc: self._worker_failed(request, exc),
+            self._detection_done,
+            self._detection_failed,
             progress=worker_progress,
         )
         if started:
             self._progress_timer.start()
             return
         try:
-            preview = plan_preview(
+            preview = detect_preview(
                 self.col,
-                cfg,
+                self.cfg,
                 self.scope_note_ids,
-                records=records,
                 progress=self._sync_planning_progress,
             )
         except Exception as exc:
-            self._worker_failed(request, exc)
+            self._detection_failed(exc)
             return
-        self._worker_done(request, preview)
+        self._detection_done(preview)
 
-    def _worker_done(self, request: ReplanRequest[Preview], preview: Preview) -> None:
+    def _detection_done(self, preview: DetectionPreview) -> None:
         if self._closed:
             return
-        shown, following = self._queue.finish(request.token, request.state, preview)
-        if shown is not None:
-            self._adopt(shown, request.state)
-        if following is not None:
-            self._start_worker(following)
-        else:
-            self._set_busy(False)
-
-    def _worker_failed(self, request: ReplanRequest[Preview], exc: Exception) -> None:
-        if self._closed:
-            return
-        following = self._queue.fail(request.token, request.state)
-        if following is not None:
-            self._start_worker(following)
-            return
-        if self.preview is not None and not self.preview.error and not self._busy:
-            # A cached plan for the newest state is already on screen; this
-            # failed run was superseded, so keep showing it.
-            self._set_busy(False)
-            return
+        self.detection = preview
+        if preview.records_by_id:
+            self.records_by_id = preview.records_by_id
         self._set_busy(False)
-        self.summary.setText(f"Re-planning failed: {exc}")
-        self.apply_button.setEnabled(False)
+
+    def _detection_failed(self, exc: Exception) -> None:
+        if self._closed:
+            return
+        self.detection = DetectionPreview(error=f"Detection failed: {exc}")
+        self._set_busy(False)
 
     def _poll_planning_progress(self) -> None:
         """Drain the worker's progress queue onto the summary label (UI thread)."""
@@ -320,11 +280,21 @@ class BatchDialog(QDialog):
 
             QApplication.processEvents()
 
-    def _adopt(self, preview: Preview, state: bool) -> None:
-        self.preview = preview
-        self.cfg = {**self.cfg, "fix_neighbours": state}
-        if preview.records_by_id:
-            self.records_by_id = preview.records_by_id
+    def _set_busy(self, busy: bool) -> None:
+        self._busy = busy
+        if busy:
+            self.summary.setText("Detecting issues…")
+            self.apply_button.setEnabled(False)
+        else:
+            self._progress_timer.stop()
+            self._refresh_detection()
+
+    # --- state --------------------------------------------------------
+
+    def _refresh_detection(self) -> None:
+        if self.detection is None:
+            return
+        preview = self.detection
         if preview.error:
             self.title.setText("Mining Fixer")
             self.summary.setText(preview.error)
@@ -335,110 +305,67 @@ class BatchDialog(QDialog):
             self.left_button.setVisible(False)
             self.left_list.setVisible(False)
             return
-        self._scope_label = preview.scope_label
-        self.preview_button.setEnabled(True)
-        self._refresh()
-
-    def _set_busy(self, busy: bool) -> None:
-        self._busy = busy
-        if busy:
-            self.summary.setText("Re-planning…")
-            self.apply_button.setEnabled(False)
+        report = preview.report
+        assert report is not None
+        if report.cards_with_issues:
+            noun = "card" if report.cards_with_issues == 1 else "cards"
+            self.title.setText(f"{report.cards_with_issues} {noun} with detected issues")
         else:
-            self._progress_timer.stop()
-            self._refresh()
+            self.title.setText("No issues detected")
 
-    # --- state --------------------------------------------------------
-
-    def _selection(self) -> BatchSelection:
-        assert self.preview is not None
-        plan = self.preview.plan
-        assert plan is not None
-        return select(plan, default_ops(self.cfg))
-
-    def _meta(self, selection: BatchSelection) -> dict:
-        assert self.preview is not None
-        plan = self.preview.plan
-        assert plan is not None
-        return {
-            "run": plan.version,
-            "kind": "batch",
-            "deck": self.cfg.get("deck_name"),
-            "scope": len(self.preview.scope),
-            "neighbours": len(self.preview.neighbours),
-            "rows": len(selection.rows),
-            "notes": selection.notes,
-            "ops": sorted({write.op for write in selection.rows}),
-        }
-
-    def _refresh(self) -> None:
-        if self.preview is None or self.preview.error:
-            return
-        selection = self._selection()
-        rows = selection.rows
-        if selection.field_notes:
-            noun = "card" if selection.field_notes == 1 else "cards"
-            self.title.setText(f"Fix {selection.field_notes} {noun}")
-        elif selection.notes:
-            noun = "card" if selection.notes == 1 else "cards"
-            self.title.setText(f"Update tags on {selection.notes} {noun}")
-        else:
-            self.title.setText("Nothing to fix")
-
-        parts = [self._scope_label] if self._scope_label else []
-        breakdown = op_breakdown(selection)
+        parts = [preview.scope_label] if preview.scope_label else []
+        breakdown = detection_breakdown(report)
         if breakdown:
-            noun = "change" if len(rows) == 1 else "changes"
-            parts.append(f"{len(rows)} {noun}: {breakdown}")
-        if selection.untouched:
-            parts.append(f"{selection.untouched} already complete")
-        if selection.left_alone:
-            parts.append(f"{len(selection.left_alone)} left alone")
-        if not rows:
-            parts.append("Everything in scope is already complete")
+            parts.append(f"detected: {breakdown}")
+        clean = report.total - report.cards_with_issues - report.opted_out
+        if clean:
+            parts.append(f"{clean} with no detected issues")
+        if report.opted_out:
+            parts.append(f"{report.opted_out} opted out")
+        if self.neighbour_box.isChecked():
+            parts.append("solving also completes same-line neighbours")
         self.summary.setText(" · ".join(parts))
 
-        self.changes_label.setVisible(bool(rows))
-        self.changes_list.setVisible(bool(rows))
+        lines = detection_lines_with_notes(report, self.records_by_id)
+        self.changes_label.setVisible(bool(lines))
+        self.changes_list.setVisible(bool(lines))
         self.changes_list.clear()
-        for note_id, line in change_lines_with_notes(selection, self.preview.records_by_id or {}):
+        for note_id, line in lines:
             row_item = QListWidgetItem(line)
             if note_id is not None:
                 row_item.setData(Qt.ItemDataRole.UserRole, note_id)
                 row_item.setToolTip(_OPEN_CARD_HINT)
             self.changes_list.addItem(row_item)
 
-        records = self.preview.records_by_id or {}
-        left_alone = selection.left_alone
-        self.left_button.setText(f"Show what was left alone ({len(left_alone)})")
-        self.left_button.setVisible(bool(left_alone))
-        self._left_total = len(left_alone)
+        optout_tag = self.cfg.get("optout_tag", "no-autofill")
+        opted_out = [
+            (note_id, record)
+            for note_id, record in self.records_by_id.items()
+            if optout_tag in record.tags
+        ]
+        self.left_button.setText(f"Show opted-out cards ({len(opted_out)})")
+        self.left_button.setVisible(bool(opted_out))
+        self._left_total = len(opted_out)
         self.left_list.clear()
-        for left in left_alone[:GLANCE_LIMIT]:
-            record = records.get(left.note_id)
+        for note_id, record in opted_out[:GLANCE_LIMIT]:
             expression = record.get("Expression") if record is not None else ""
-            row_item = QListWidgetItem(f"{expression or left.note_id} — {left.reason}")
-            row_item.setData(Qt.ItemDataRole.UserRole, left.note_id)
+            row_item = QListWidgetItem(f"{expression or note_id} — opted out (no-autofill)")
+            row_item.setData(Qt.ItemDataRole.UserRole, note_id)
             row_item.setToolTip(_OPEN_CARD_HINT)
             self.left_list.addItem(row_item)
-        if len(left_alone) > GLANCE_LIMIT:
+        if len(opted_out) > GLANCE_LIMIT:
             self.left_list.addItem(
                 QListWidgetItem(
-                    f"… and {len(left_alone) - GLANCE_LIMIT} more — the report has the full list"
+                    f"… and {len(opted_out) - GLANCE_LIMIT} more — the report has the full list"
                 )
             )
 
-        target_count = selection.field_notes or selection.notes
-        noun = "card" if target_count == 1 else "cards"
-        self.apply_button.setText(
-            f"Fix {target_count} {noun}"
-            if selection.field_notes
-            else f"Add tags to {target_count} {noun}"
-        )
-        self.apply_button.setEnabled(not self._busy and bool(selection.rows))
+        self.preview_button.setEnabled(True)
+        self.apply_button.setText("Fix selected cards")
+        self.apply_button.setEnabled(not self._busy and report.cards_with_issues > 0)
 
     def _toggle_left_alone(self) -> None:
-        self._toggle(self.left_button, self.left_list, self._left_total, "what was left alone")
+        self._toggle(self.left_button, self.left_list, self._left_total, "opted-out cards")
 
     def _toggle(self, button: QPushButton, view: QListWidget, total: int, noun: str) -> None:
         visible = not view.isVisible()
@@ -479,45 +406,33 @@ class BatchDialog(QDialog):
             browser.activateWindow()
 
     def _on_apply(self) -> None:
-        if self.preview is None:
+        # Solving runs only now, after the user agreed (QUALITY Q-C13):
+        # hand the config + selection to _finish_batch, which builds the
+        # full plan under the progress bar before writing anything.
+        if self.detection is None or self.detection.report is None:
             return
-        plan = self.preview.plan
-        if plan is None:
+        if not self.detection.report.cards_with_issues:
+            showInfo("No issues detected in this selection.", parent=self)
             return
-        selection = self._selection()
-        if not selection.rows:
-            showInfo("Nothing to fix in this selection.", parent=self)
-            return
-        decision = build_batch_decision(self.col, plan, selection.rows, self.cfg)
-        if not decision.row_count():
-            showInfo("Nothing to fix: everything already matches.", parent=self)
-            return
-        self.pending = (
-            decision,
-            self._meta(selection),
-            self.cfg,
-            tuple(self.preview.scope),
-            self.preview.records_by_id,
-        )
+        self.pending = (dict(self.cfg), tuple(self.scope_note_ids or ()))
         self.accept()
 
     def _on_view_report(self) -> None:
-        """The full preview report inside Anki — no file trip required.
+        """The detection report inside Anki — no file trip required.
 
         Nothing here writes to the collection; the file copy is an explicit
         save inside the viewer.
         """
-        if self.preview is None:
+        if self.detection is None or self.detection.report is None:
             return
-        plan = self.preview.plan
-        if plan is None:
-            return
-        selection = self._selection()
-        meta = self._meta(selection)
-        report = render_batch_summary(plan, self.preview.records_by_id or {}, selection, meta)
+        report = render_detection_summary(
+            self.detection.report,
+            self.records_by_id,
+            {"scope": self.detection.report.total},
+        )
 
         viewer = QDialog(self)
-        viewer.setWindowTitle("Mining Fixer — preview report (nothing was changed)")
+        viewer.setWindowTitle("Mining Fixer — detected issues (nothing was changed)")
         viewer.resize(780, 620)
         layout = QVBoxLayout(viewer)
         view = QPlainTextEdit()
@@ -527,7 +442,7 @@ class BatchDialog(QDialog):
         layout.addWidget(view)
         box = QDialogButtonBox()
         save_button = QPushButton("Save to file…")
-        save_button.clicked.connect(lambda: self._save_report(selection, meta))
+        save_button.clicked.connect(lambda: self._save_detection_report(report))
         close_button = QPushButton("Close")
         close_button.clicked.connect(viewer.reject)
         box.addButton(save_button, QDialogButtonBox.ButtonRole.ActionRole)
@@ -535,45 +450,81 @@ class BatchDialog(QDialog):
         layout.addWidget(box)
         viewer.exec()
 
-    def _save_report(self, selection, meta: dict) -> None:
-        if self.preview is None:
-            return
-        plan = self.preview.plan
-        if plan is None:
-            return
-        path = write_dry_run(plan, self.preview.records_by_id or {}, selection, meta)
+    def _save_detection_report(self, text: str) -> None:
+        path = write_detection_report(text)
         showInfo(f"Report saved (nothing was changed):\n{path}", parent=self)
 
     def done(self, result: int) -> None:
         """Stop accepting worker callbacks once the dialog is gone."""
         self._closed = True
-        self._replan_timer.stop()
         self._progress_timer.stop()
         super().done(result)
 
 
 def _finish_batch(col, pending, browser=None, parent=None) -> None:
-    if len(pending) == 5:
-        decision, meta, cfg, scope, initial_records = pending
-    else:
-        decision, meta, cfg, scope = pending
-        initial_records = None
-    # One Apply is the whole fix (QUALITY Q-A2): keep re-planning on the real
-    # post-write state until a pass writes nothing, then report the total.
+    cfg, scope = pending
+    # Solving runs only now, after the user agreed to Fix (QUALITY Q-C13):
+    # build the full plan under the progress bar (bounded sources for a
+    # scoped selection), then apply to a fixpoint (QUALITY Q-A2).
     progress = MiningApplyProgress(parent)
+    decision: ApplyDecision | None = None
+    early_message: str | None = None
     try:
-        result = apply_plan_to_fixpoint(
+        preview = plan_preview(
             col,
             cfg,
-            scope,
-            meta,
-            first_decision=decision,
-            take_backup=False,
-            initial_records=initial_records,
-            progress=progress,
+            list(scope),
+            progress=lambda label, done, total: progress.update(label, done, total),
         )
+        if preview.error or preview.plan is None:
+            early_message = "\n".join(
+                apply_result_lines(
+                    modified=0,
+                    writes=0,
+                    problems=[preview.error or "could not build the plan"],
+                    skipped=0,
+                )
+            )
+            result = None
+        else:
+            selection = select(preview.plan, default_ops(cfg))
+            meta = {
+                "run": preview.plan.version,
+                "kind": "batch",
+                "deck": cfg.get("deck_name"),
+                "scope": len(preview.scope),
+                "neighbours": len(preview.neighbours),
+                "rows": len(selection.rows),
+                "notes": selection.notes,
+                "ops": sorted({write.op for write in selection.rows}),
+            }
+            if not selection.rows:
+                early_message = (
+                    "Nothing to fix: the full plan found no safe writes in this selection."
+                )
+                result = None
+            else:
+                decision = build_batch_decision(col, preview.plan, selection.rows, cfg)
+                if not decision.row_count():
+                    early_message = "Nothing to fix: everything already matches."
+                    result = None
+                else:
+                    result = apply_plan_to_fixpoint(
+                        col,
+                        cfg,
+                        preview.scope,
+                        meta,
+                        first_decision=decision,
+                        take_backup=False,
+                        initial_records=preview.records_by_id,
+                        progress=progress,
+                    )
     finally:
         progress.finish()
+    if result is None:
+        showInfo(early_message or "Nothing to fix.", parent=parent)
+        return
+    assert decision is not None  # a result exists only past a built decision
     if result.modified:
         notify_collection_changed(browser=browser)
     # ``writes`` counts planned rows; with no run log the pass aborted before

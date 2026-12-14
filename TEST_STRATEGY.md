@@ -443,6 +443,17 @@ python3 -m pytest                      # the gate itself
   - `tests/test_background_plan.py::test_background_plan_forwards_planning_progress`
     asserts the dialog's progress callback reaches the worker's
     `plan_preview`.
+  - `tests/test_plan.py::test_detection_flags_each_issue_category` pins
+    every detection category and the opted-out exclusion;
+    `::test_detection_never_misses_a_card_the_solver_writes` pins the
+    Q-C13 superset on solver-writable fixtures;
+    `::test_detection_reports_progress` pins its progress ticks.
+  - `tests/test_background_plan.py::test_records_by_ids_chunks_and_groups_by_note_type`,
+    `::test_deck_records_matching_expressions_escapes_like`,
+    `::test_detect_preview_counts_excluded_and_missing` and
+    `::test_plan_preview_uses_bounded_reads_and_word_mate_fetch` pin the
+    targeted loaders and the bounded scoped read (in-band scene parent
+    plus far word-mate fetched, unrelated ancient note never loaded).
   - `tests/test_plan.py::test_neighbour_expansion_reports_progress` and
     `::test_prepared_sources_reports_progress` pin the phase-progress
     callbacks, and

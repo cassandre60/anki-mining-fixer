@@ -4606,6 +4606,125 @@ def test_prepared_sources_reports_progress():
     assert seen[-1] == ("Indexing deck sources", 2, 2)
 
 
+# --- detection-only preview (batch dialog, QUALITY Q-C13) -------------------
+
+
+def _detect_card(nid, **overrides):
+    fields = {
+        "Expression": "走る",
+        "reading": "はしる",
+        "furigana": "走[はし]る",
+        "Sentence": "彼は<b>走った</b>。",
+        "Sentence (furigana)": "彼[かれ]は走[はし]った。",
+        "Sentence Audio": "[sound:scene.mp3]",
+        "Word Audio": "[sound:word.mp3]",
+        "Pitch Accent": "0",
+        "Frequency": "10",
+        "Picture": "<img src='p.png'>",
+        "Source": "show - 01.mp4 (00:01:00)",
+        "Translation": "He ran.",
+        "Definition": "to run",
+        "Extended definition": "",
+        "Notes": "",
+        "context": "",
+        "Kanji Notes": "",
+        "cloze-prefix": "",
+        "cloze-body": "走った",
+        "cloze-suffix": "",
+    }
+    fields.update(overrides)
+    return rec(nid, fields)
+
+
+DETECT_CFG = {
+    **CFG,
+    "batch_strip_inline_readings": True,
+    "sentence_repair_rules": ["strip-arrows", "flatten-div-blocks"],
+    "scene_fill_fields": ["Sentence Audio", "Picture", "Sentence (furigana)", "Translation"],
+    "word_fill_fields": ["Pitch Accent", "Frequency", "Word Audio", "furigana", "reading"],
+}
+
+
+def test_detection_flags_each_issue_category():
+    from mining_fixer.plan import detect_issues
+
+    clean = _detect_card(1)
+    variants = {
+        2: _detect_card(2, **{"Sentence Audio": ""}),
+        3: _detect_card(3, Source="asbplayer://blob"),
+        4: _detect_card(4, **{"Sentence Audio": "[sound:yomitan_audio_1.mp3]"}),
+        5: _detect_card(5, **{"Pitch Accent": ""}),
+        6: _detect_card(6, Sentence="彼は走った。"),
+        7: _detect_card(7, Sentence="彼は<b>走った</b>➡"),
+        8: _detect_card(
+            8,
+            Expression="十字路",
+            reading="じゅうじろ",
+            furigana="十字路[じゅうじろ]",
+            Sentence="あそこの本町(ほんちゅう)通りの<b>十字路</b>",
+            **{"Sentence (furigana)": "あそこの本町通りの十字路", "cloze-body": "十字路"},
+        ),
+        9: _detect_card(9, **{"Sentence (furigana)": "全然違う文です。"}),
+        10: _detect_card(10, Expression="はしる"),
+        11: _detect_card(11, Definition="<div><ol></ol></div>"),
+        12: _detect_card(12, Definition="<br>to run<br>"),
+        13: _detect_card(13, Definition=""),
+    }
+    opted_out = rec(
+        14, dict(_detect_card(14).fields, **{"Sentence Audio": ""}), tags=("no-autofill",)
+    )
+    records = [clean, *variants.values(), opted_out]
+    report = detect_issues(records, DETECT_CFG)
+
+    assert 1 not in report.flags_by_note  # complete card: no flags
+    assert report.opted_out == 1
+    assert 14 not in report.flags_by_note  # opted out: counted, never flagged
+    assert "missing-scene-field" in report.flags_by_note[2]
+    assert "blob-or-missing-source" in report.flags_by_note[3]
+    assert "word-audio-scene" in report.flags_by_note[4]
+    assert "empty-word-field" in report.flags_by_note[5]
+    assert "bold" in report.flags_by_note[6]
+    assert "sentence-noise" in report.flags_by_note[7]
+    assert "bold" not in report.flags_by_note[7]  # bold itself is correct here
+    assert "inline-reading" in report.flags_by_note[8]
+    assert "ruby-mismatch" in report.flags_by_note[9]
+    assert "expression-mismatch" in report.flags_by_note[10]
+    assert "definition-shell" in report.flags_by_note[11]
+    assert "definition-breaks" in report.flags_by_note[12]
+    assert "blank-definition" in report.flags_by_note[13]
+    assert report.cards_with_issues == len(variants)
+    assert report.category_counts["missing-scene-field"] == 1
+    assert report.total == 14
+
+
+def test_detection_never_misses_a_card_the_solver_writes():
+    # Q-C13 superset pin: the golden child (scene completion + bold +
+    # furigana all solver-writable from its own fields' symptoms) must be
+    # flagged; a solver-written repair arrow card likewise.
+    from mining_fixer.plan import detect_issues
+
+    child_report = detect_issues([CHILD], DETECT_CFG)
+    assert CHILD_ID in child_report.flags_by_note
+
+    arrow = _detect_card(21, Sentence="彼は<b>走った</b>➡")
+    plan = build_plan([arrow], DETECT_CFG, scope_note_ids=[21])
+    assert plan.writes  # solver really writes this card
+    assert 21 in detect_issues([arrow], DETECT_CFG).flags_by_note
+
+
+def test_detection_reports_progress():
+    from mining_fixer.plan import detect_issues
+
+    seen: list[tuple[str, int, int]] = []
+    detect_issues(
+        [_detect_card(1), _detect_card(2)],
+        DETECT_CFG,
+        progress=lambda label, done, total: seen.append((label, done, total)),
+    )
+    assert seen[0] == ("Detecting issues", 1, 2)
+    assert seen[-1] == ("Detecting issues", 2, 2)
+
+
 def test_neighbour_expansion_adds_a_fragment_child_and_its_parent():
     from mining_fixer.plan import expand_scope_with_neighbours
 

@@ -69,12 +69,15 @@ from .normalize import (
 )
 
 __all__ = [
+    "DETECTION_CATEGORIES",
     "OPS_TOUCHING_NONEMPTY",
     "PLAN_VERSION",
+    "DetectionReport",
     "Plan",
     "PlannedWrite",
     "PreparedSources",
     "build_plan",
+    "detect_issues",
     "expand_scope_with_neighbours",
     "is_listening_front",
     "scope_from_selection",
@@ -3330,6 +3333,189 @@ def scope_from_selection(
         else:
             unknown.append(note_id)
     return scope, unknown
+
+
+# --- detection-only preview (batch dialog) -------------------------------
+#
+# The batch dialog previews by *detecting* issues on each selected card's
+# own fields, not by solving them: solving (scene matching, word winners,
+# engine calls) runs only after the user agrees to Fix (owner decision
+# 2026-12-14; QUALITY Q-C13). Detection is a superset over self-evident,
+# solver-writable conditions: it may flag cards the solver then leaves
+# alone or protects (user-authored ruby, morph-only-correct bolds), but
+# it must never miss a card whose own fields show a condition the solver
+# can write. Cross-card-only conditions (a fragment under borrowed
+# audio, tag-only unions) are discovered at solve time; detection never
+# gates the solve scope — Fix always plans the whole selection.
+
+DETECTION_CATEGORIES: tuple[str, ...] = (
+    "missing-scene-field",
+    "blob-or-missing-source",
+    "word-audio-scene",
+    "empty-word-field",
+    "bold",
+    "sentence-noise",
+    "inline-reading",
+    "ruby-mismatch",
+    "expression-mismatch",
+    "definition-shell",
+    "definition-breaks",
+    "blank-definition",
+)
+
+
+@dataclass(frozen=True)
+class DetectionReport:
+    """Per-note detected issue categories plus aggregate counts."""
+
+    flags_by_note: dict[int, tuple[str, ...]]
+    category_counts: dict[str, int]
+    cards_with_issues: int
+    total: int
+    opted_out: int
+
+
+def _bold_issue_detected(record: NoteRecord, sentence: str) -> bool:
+    """True unless exactly one bold span already wraps a cheap candidate.
+
+    Cheap candidates first (cloze body, verbatim word-like Expression,
+    long-enough reading); kana-mix/mixed-form spellings are generated
+    only when the cheap set misses — the same deferral as the solver's
+    bold-present path (Q-P1). Morphology-only spellings (inflected
+    forms) are *not* recognized here, so a correctly inflected bold
+    flags as an issue: a deliberate superset false positive.
+    """
+    if not sentence.strip() or is_listening_front(record):
+        return False
+    if _has_complex_bold_markup(sentence):
+        return True
+    spans = _BOLD_RE.findall(sentence)
+    if len(spans) != 1:
+        return True
+    folded_span = _fold(strip_renderable(spans[0]).strip())
+    expr = strip_renderable(record.get("Expression") or "").strip()
+    word_like = _expression_is_word_like(expr)
+    candidates = {strip_renderable(record.get("cloze-body") or "").strip()}
+    if word_like:
+        candidates.add(expr)
+    reading = kana_fold(norm_reading(record.get("reading") or ""))
+    if len(reading) < 3:
+        reading = kana_fold(reading_from_furigana(record.get("furigana") or "") or "")
+    if len(reading) >= 3:
+        candidates.add(reading)
+    wanted = {_fold(c) for c in candidates if c}
+    if folded_span in wanted:
+        return False
+    if word_like:
+        wanted.update(
+            _fold(strip_renderable(c).strip())
+            for c in kana_spelling_candidates(
+                record.get("Expression") or "", record.get("furigana") or ""
+            )
+            + _mixed_form_candidates(record.get("Expression") or "", record.get("reading") or "")
+            if c
+        )
+    return folded_span not in wanted
+
+
+def detect_issues(
+    records: Sequence[NoteRecord],
+    cfg: dict,
+    *,
+    progress: Callable[[str, int, int], None] | None = None,
+) -> DetectionReport:
+    """Flag every self-evident issue on each record's own fields.
+
+    Pure and engine-free: no scene matching, no word winners, no
+    furigana/morphology calls — the expensive solving runs only at apply
+    time. See the section comment above for the superset contract.
+    Opted-out notes are counted separately and never flagged.
+    """
+    optout = cfg.get("optout_tag", "no-autofill")
+    scene_fill_fields = tuple(cfg.get("scene_fill_fields", DEFAULT_SCENE_FILL_FIELDS))
+    word_fill_fields = tuple(cfg.get("word_fill_fields", ()))
+    definition_fields = tuple(cfg.get("definition_fields", ("Definition", "Extended definition")))
+    known_rules = tuple(
+        rule for rule in tuple(cfg.get("sentence_repair_rules", ())) if rule in REPAIR_RULES
+    )
+    noise_rules = tuple(rule for rule in known_rules if rule != "strip-inline-readings")
+    ruby_rules = _ruby_repair_rules(noise_rules)
+
+    flags_by_note: dict[int, tuple[str, ...]] = {}
+    opted_out = 0
+    total = len(records)
+    for position, record in enumerate(records, 1):
+        if progress is not None and (position == 1 or position % 5000 == 0 or position == total):
+            progress("Detecting issues", position, total)
+        if optout in record.tags:
+            opted_out += 1
+            continue
+        found: set[str] = set()
+        sentence = record.get("Sentence") or ""
+        ruby = record.get(FURIGANA_FIELD) or ""
+        if (
+            is_empty(sentence)
+            or is_empty(record.get("Sentence Audio"))
+            or any(is_empty(record.get(f)) for f in scene_fill_fields)
+        ):
+            found.add("missing-scene-field")
+        if is_word_media(record.get("Sentence Audio")):
+            found.add("word-audio-scene")
+        source = record.get("Source")
+        if is_blob_source(source) or is_empty(source):
+            found.add("blob-or-missing-source")
+        if any(is_empty(record.get(f)) for f in word_fill_fields):
+            found.add("empty-word-field")
+        if _bold_issue_detected(record, sentence):
+            found.add("bold")
+        sentence_noisy = (
+            bool(noise_rules)
+            and bool(sentence)
+            and repair_sentence(sentence, noise_rules)[0] != sentence
+        )
+        ruby_noisy = (
+            bool(ruby_rules) and bool(ruby) and repair_sentence(ruby, ruby_rules)[0] != ruby
+        )
+        if sentence_noisy or ruby_noisy:
+            found.add("sentence-noise")
+        if "(" in sentence or "\uff08" in sentence:
+            _cleaned, anns = detect_inline_readings(sentence)
+            if anns:
+                found.add("inline-reading")
+        if (
+            sentence.strip()
+            and ruby.strip()
+            and (
+                "[" not in ruby
+                or not furigana_base_matches(ruby, sentence)
+                or not furigana_format_matches(ruby, sentence)
+            )
+        ):
+            found.add("ruby-mismatch")
+        base = furigana_base(record.get("furigana") or "")
+        if base and (record.get("Expression") or "").strip() != base:
+            found.add("expression-mismatch")
+        if any(is_empty_glossary_shell(record.get(f) or "") for f in definition_fields):
+            found.add("definition-shell")
+        definition = record.get(DUPLICATE_DEFINITION_FIELD) or ""
+        if definition and trim_definition_line_breaks(definition) != definition:
+            found.add("definition-breaks")
+        if is_empty(definition):
+            found.add("blank-definition")
+        if found:
+            flags_by_note[record.note_id] = tuple(c for c in DETECTION_CATEGORIES if c in found)
+    category_counts = {
+        category: count
+        for category in DETECTION_CATEGORIES
+        if (count := sum(1 for flags in flags_by_note.values() if category in flags))
+    }
+    return DetectionReport(
+        flags_by_note=flags_by_note,
+        category_counts=category_counts,
+        cards_with_issues=len(flags_by_note),
+        total=total,
+        opted_out=opted_out,
+    )
 
 
 def _drop_rubies_that_do_not_describe_the_sentence(

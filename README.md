@@ -261,17 +261,22 @@ nothing left to do get the `auto-filled` tag; a half-fixed card does not.
   config — **Tools → Mining Fixer: settings...** exposes the same key.
 
 - **In the Browser: select notes → right-click → "Mining Fixer: batch-fix
-  selection…" (or press the shortcut, default `Ctrl+Alt+F`)** — the bulk mode: select any number of cards, press **Fix N
-  cards**, done. The shortcut key can be changed or disabled via `"shortcut_fix"` in the add-on config (Tools → Add-ons → Config). On clean success, a non-blocking tooltip confirms completion
+  selection…" (or press the shortcut, default `Ctrl+Alt+F`)** — the bulk mode: select any number of cards. Opening the
+  window only *detects* issues on the selected cards (fast — it reads just
+  those cards and checks each one's own fields); press **Fix selected
+  cards** and the full fixing runs then, under the progress bar. The shortcut key can be changed or disabled via `"shortcut_fix"` in the add-on config (Tools → Add-ons → Config). On clean success, a non-blocking tooltip confirms completion
   without interrupting your flow with a blocking modal; only problems (or
   cards that changed since planning) open a dialog, capped at five lines.
-  The window stays quiet: a big headline (`Fix 12 cards`), one muted line with
-  the scope and **what the run will do, dimension by dimension** (`31 changes:
-  8 furigana rebuilt · 5 fills · 3 sentences completed …`), how many are
-  already complete, and how many were left alone. **What will change** is
-  always visible, one line per note (the word and the action);
-  **Show what was left alone (N)** expands word — reason. Neither list grows
-  with the selection: at 40 rows it stops and points at the report. **Click
+  The window stays quiet: a big headline (`12 cards with detected issues`), one muted line with
+  the scope and **the issues detected, kind by kind** (`detected: 8 missing
+  scene fields · 5 blobs/sources · 3 sentence cleanup needed …`), how many
+  have no detected issues, and how many are opted out. **Detected issues**
+  are always visible, one line per note (the word and what was detected);
+  **Show opted-out cards (N)** expands word — opted out. Neither list grows
+  with the selection: at 40 rows it stops and points at the report. Detection
+  counts are a superset of what solving will change (some detected issues
+  turn out unfixable then — no scene parent, disagreeing sources — and the
+  apply report gives the exact outcome). **Click
   any line in either list to see that card firsthand**: the card opens in
   the Browser in front of this window (its editor shows the fields; the
   editor's preview shows the rendered card) — close or minimise the
@@ -301,13 +306,13 @@ nothing left to do get the `auto-filled` tag; a half-fixed card does not.
   `translation_autocheck`, `notes_autocheck`, `replaces_autocheck`,
   `fix_neighbours` — **all default true** (automatic mode: every dimension on).
   Without the Japanese Support add-on the furigana step reports itself
-  unavailable and writes nothing. Planning a large selection shows its
-  progress in the window ("Planning… N of M cards") rather than sitting
-  silent. A big run shows Anki's own **progress bar**
-  with a **Cancel**: cancelling stops between chunks, and Undo still reverses
+  unavailable and writes nothing. Detection shows its progress in the
+  window ("Detecting issues… N of M") rather than sitting silent, and the
+  solving run that follows **Fix selected cards** shows Anki's own **progress bar**
+  (with phase labels while it plans, then write progress) with a **Cancel**: cancelling stops between chunks, and Undo still reverses
   exactly whatever was written.
-  **Report…** opens the full one-page human-readable summary inside Anki
-  (word, note, what changes, what was left alone) without touching your
+  **Report…** opens the full one-page human-readable detection summary inside Anki
+  (word, note, detected issues) without touching your
   collection — **Save to file…** inside the viewer keeps a copy under
   `<profile>/mining_fixer/dry-runs/` when you want one. A real run
   writes its **undo log before the first write** (the add-on takes no
