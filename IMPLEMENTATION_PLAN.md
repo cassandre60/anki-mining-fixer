@@ -1045,6 +1045,31 @@ below, never as silent scope creep inside a coding session.
   When built: update `README.md` (usage), `QUALITY.md` (the tag semantics as an
   invariant) and `TEST_STRATEGY.md` (scope-expansion + clean-tagging tests) in
   the same commit.
+- **B13 — Staged whole-deck rollout playbook (recorded 2026-12-14; not
+  yet executed).** The bulk-readiness investigation's conclusion: the
+  add-on is capable of a whole-deck apply, but a single-shot 18k apply is
+  not worth it against the reviewer-button workflow (which fixes cards
+  just-in-time, with the rendered card as visual QA). If a whole-deck
+  cleanup is ever wanted, run it staged, in this order: (1) batch-dialog
+  detection dry run (zero writes) — read the category counts and the
+  left-alone/opted-out lists; (2) `scripts/scene_audit.py` on a *copy* —
+  classes A/C/D/E/F/G must be 0 (class F = fixpoint residual, class G =
+  independent fragment-under-shared-audio referee); (3) a manual Anki
+  backup/export by the owner — the add-on deliberately takes none
+  (`_take_backup` is a no-op, Q-P1; the pre-write JSON inverse log is the
+  safety net, and Undo reaches only the *latest* run); (4) apply in
+  ~1,000-note slices (the proven scale, T8) by subdeck/episode/date,
+  spot-checking rendered cards and left-alone reasons between slices —
+  post-write verification proves writes *landed*, not that values are
+  semantically right, so per-slice human eyes are the control; (5) keep
+  the reviewer button as the default workflow between outfit runs.
+  Evidence behind the caution: scale proof is 1,000 notes (not 18k);
+  undo at 14k notes is one unchunked UI-thread pass; several defect
+  classes were historically found by the owner on individual cards
+  (T27's 2,847 ruby-context cards, T46 word recovery, T55 translations)
+  and bulk amplifies any undiscovered class before it is noticed.
+  Full findings and measurements: `PERFORMANCE_INVESTIGATION.md`,
+  "Whole-deck planning & detection investigation (2026-12-14)".
 - **Docs — Consolidate `PROJECT_NOTES.md` lessons** (owner ask 2026-11-29).
   `## Lessons Learned` has grown to dozens of dated entries; fold them into
   thematic sections (matching & planning, writing & the fixpoint, Anki/Qt

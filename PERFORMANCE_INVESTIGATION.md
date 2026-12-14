@@ -276,3 +276,110 @@ collection, 20 targets): `plan_preview` median **239 ms** with
 wall-clock. Per-card `build_plan` (~58 ms median on the same fixture) remains;
 the reusable prepared-source index below is still the next layer, and still
 needs a live profile before it is attempted.
+
+## Whole-deck planning & detection investigation (2026-12-14)
+
+Owner questions, in order: is the add-on mature enough for one bulk apply
+to the whole ~18k deck (answered in the first investigation: capable, but
+a single-shot apply is not worth it vs the reviewer-button workflow —
+staged protocol recorded as backlog B13 in `IMPLEMENTATION_PLAN.md`); then
+why whole-deck *planning* (the batch dialog opening) appeared to hang;
+then why detection-first preview (T58) initially flagged ~100% of cards.
+All fixes shipped as T56–T59; this section records the measurements and
+the ideas deliberately not taken, so neither is re-derived later.
+
+### What was measured
+
+Synthetic benches are the repo owner's scratch scripts (not committed;
+recorded here so the numbers stay reproducible in substance): generated
+`NoteRecord`s shaped like the mining deck (scene siblings sharing
+sentences/audio in groups of 5, dense mining sessions), pure planner,
+counting fake furigana/morph engines. Real-deck numbers are read-only
+samples (sqlite `mode=ro&immutable=1`, 2,000 notes at offset 8,000 and
+the newest 2,000; field order from `tests/fixtures/real_cards.json.gz`
+since plain sqlite3 lacks Anki's `unicase` collation for the `fields`
+table) plus the owner's own timings in Anki.
+
+| Finding | Before | After |
+|---|---|---|
+| Neighbour expansion, whole-deck selection (synthetic 2k/4k/8k) | 1.8s / 7.0s / 24.6s (~quadratic) | 0.00s (covers-all short-circuit); 0.37s at 7,900/8,000 selected (unselected-only scans) |
+| Furigana generator calls, already-correct rubies | 1 per card (guard ran *after* generation) | 0 (guards first; engine only when regen can be needed) |
+| Morph tokenize calls, verbatim-recognized bolds | 1 per card | 0 |
+| Engine calls, repeated sentences (plain-ruby variant, 4,000 cards / 800 distinct sentences) | 4,000 | 800 (per-plan memo, success-only) |
+| Whole-deck planning, owner's deck (17,747 selected) | appeared hung (no progress anywhere) | ~20s with phase progress; detection-only preview ~2–3s end-to-end |
+| Detection pure pass (synthetic 17,747) | — (did not exist) | 1.11s vs 8.09s engine-free full plan |
+
+Detection v1 calibration failure (owner report: "100% of cards need
+fixing"), sample prevalences v1 → v2: `Translation`-empty 89% (older) /
+99% (newest) drove `missing-scene-field` to 92%/100%; `definition-breaks`
+85%/72% (mostly `Definition == "<br/>"` mining artefacts — genuine solver
+writes across the fixpoint); `bold` 14%/52% (recent sample is mostly
+no-bold fragments awaiting scene completion — genuine; the false-positive
+subset was morph-recognized inflected spans); `ruby-mismatch` 23% → 10%
+after excluding Q-D11-protected user-context rubies; `expression-mismatch`
+16% → 10% (older) after restricting to solver shapes without morphology.
+Headline went 100% → 89%/92% actionable, vs the solver's pass-1 preview
+at 83% whole-deck (detection counts conditions ≈ fixpoint-final writes,
+not pass-1 rows).
+
+### Root causes found
+
+1. **Engine consulted before the guard.** `_furigana_write_for` generated
+   ruby for every target, then compared. `_bold_repair_for` tokenized
+   every existing bold span. Both now check first (T56).
+2. **Quadratic scope expansion, and a brittle fast-path.** Window scans
+   per selected card dominate dense decks; the covers-all short-circuit
+   only fired at literally 100% selection. Near-whole selections now
+   scan unselected candidates + a parent index (T56 follow-up).
+3. **Silent phases.** Progress existed only inside the per-card loop;
+   deck read / source indexing / expansions / parent indexing — minutes
+   of the wall-clock on whole-deck runs — reported nothing (T56).
+4. **Whole-deck reads for tiny selections.** `plan_preview` loaded and
+   indexed the full deck for one card. Bounded reads (time bands +
+   targeted word-mate fetches) now scope it (T58); scene semantics are
+   exact by the Q-C2 window cap.
+5. **Detection measured conditions, not solver actions** (see calibration
+   above; fixed by the actionable/informational split, T59).
+
+### Remaining ideas, ranked (not implemented)
+
+- **`sound_files` memoization by string** (fieldconfig): scene-audio
+  filenames repeat across siblings; an `lru_cache` on the pure extractor
+  is trivial and safe. Small gain.
+- **`norm_sentence_match` reuse in `_furigana_write_for`** via the
+  sources cache: thread an optional cache parameter; same key already
+  computed during scene matching when the sentence is unchanged. Small
+  gain, small signature change.
+- **Substring pre-checks per repair rule** in `normalize.repair_sentence`
+  (skip regex passes when the trigger glyph is absent): needs a
+  per-rule proof that the pre-check is a necessary condition; do rule
+  by rule with the existing pinned fixtures as the safety net.
+- **Phase timings in the dry-run report**: record per-phase durations
+  (reading/indexing/expansions/planning) so future optimisation is
+  measured on the real deck, not synthetic shapes. Instrumentation only.
+
+### Explicit non-recommendations
+
+- **Fast-path skip for seemingly-complete cards.** Tempting (2,918 cards
+  needed nothing in the whole-deck preview), but a glance-level
+  "complete" verdict is exactly the planner-referee blind spot behind
+  Q-A10/Q-A11: a card wrongly skipped is never revisited. Any such skip
+  must be a proven superset of the full planner's no-write condition —
+  a deliberate project, not a micro-optimisation.
+- **Parallel/threaded engine calls.** The furigana and morph engines are
+  single serialized subprocess pipes; parallel callers would interleave
+  reads on one pipe (the morph bridge already serializes behind one
+  lock for this reason). No safe parallelism exists without replacing
+  the engines.
+- **Solve-on-open for the batch dialog.** Reinstating exact solved
+  counts at open reintroduces the ~20s whole-deck wait the owner
+  explicitly removed (T58/Q-C13); the per-row preview dialog remains
+  the exact path for small selections.
+
+### Constraints honoured during the investigation
+
+No Anki/Qt was started and the live collection was never written or
+copied whole: synthetic records for benches, read-only immutable sqlite
+for the two detection samples, unit tests for behaviour. Live wall-clock
+confirmation (phase labels cycling in the batch dialog, detection counts
+vs apply outcomes) is the owner's Ring-3 pass.
