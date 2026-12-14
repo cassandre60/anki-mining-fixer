@@ -802,11 +802,17 @@ first, with the reason.
     corner with relative units and no template-specific selector. It takes no
     layout space and does not depend on the template's own controls, so a
     template change cannot reflow the card around it.
-  - **Post-click feedback stays.** A successful write leaves a green `Fixed ✓`
-    on that card until the reviewer moves to another card, on the side where
-    the click happened (a front fix keeps its confirmation on the question, an
-    answer fix on the answer). A failed or no-op click hides the chip and
-    reports in the console/tooltip instead.
+  - **Post-click feedback stays — until the card changes under it.** A
+    successful write leaves a green `Fixed ✓` on that card until the reviewer
+    moves to another card **or the collection content changes**, on the side
+    where the click happened (a front fix keeps its confirmation on the
+    question, an answer fix on the answer). A live edit (EditCurrent or the
+    Browser editor), an undo or another Apply drops the confirmation with the
+    rest of the epoch's cache: the stale chip is removed from the card on
+    screen at once and the card is re-probed, so an edit that re-breaks the
+    card brings `Fix this card` back and an edit that completes it leaves no
+    chip. An answer (scheduling only) does not end the confirmation. A failed
+    or no-op click hides the chip and reports in the console/tooltip instead.
   - **Off the UI thread, and never stale.** The status is planned through
     `collection_io.plan_reviewer_in_background` from a bounded scene window
     (`deck_records_between`: the note-id range within ±2 `window_days` bands
@@ -816,8 +822,15 @@ first, with the reason.
     `deck_config`, or a deck-membership change (exactly one of `card`/`deck`).
     An answer reports `card`+`deck`+`mtime`+`study_queues` but changes only
     scheduling, so it must not drop the cache; a bare `mtime` save is not a
-    content change either. A result cannot outlive the state it described,
-    and a result for a card the reviewer has already left is discarded. No
+    content change either. The `Fixed ✓` confirmation is dropped on the same
+    bump (the fixer's own Apply bumps before storing it), and while reviewing
+    the current card is re-probed at once on a content change — Anki's own
+    `operation_did_execute` handler can redraw the reviewer before this
+    add-on's runs, so the in-place update, not the next render, is what stops
+    a stale chip surviving a live edit; the render path likewise checks the
+    `no-autofill` lock before the confirmation. A result cannot outlive the
+    state it described, and a result for a card the reviewer has already left
+    is discarded. No
     deck-wide snapshot is kept: each probe reads only its window, so no
     whole-deck plan queues behind the next card's render (issue #32, Q-P1).
     The bounded window is the probe's whole world — a card outside the

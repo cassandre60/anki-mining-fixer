@@ -790,6 +790,21 @@ below, never as silent scope creep inside a coding session.
   QUALITY Q-A12/Q-P1; pinned in `tests/test_background_plan.py` and
   `tests/test_addon_load.py`; the stall fix itself needs the owner's live
   Reviewer pass (Ring 3).
+- **T50 — Live edits refresh the Reviewer control (owner ask 2026-12-14).**
+  After a fix, the green `Fixed ✓` never updated again: `_FIXED_SLOT` bypassed
+  the epoch invalidation every other status obeys, and
+  `_on_reviewer_did_show_answer` early-returned while it was set, so editing
+  the live card (EditCurrent/Browser save → `operation_did_execute` with
+  `note_text`) left the stale confirmation on screen and on every re-render.
+  Now `_bump_status_epoch` drops the slot with the cache (`_fix_applied`
+  stores it after its own bump, so post-click feedback is unchanged), the
+  operation handler re-probes the card on screen and withdraws a dropped
+  `Fixed ✓` in place (Anki's own handler can redraw first), and
+  `card_will_show` checks the `no-autofill` lock before the confirmation.
+  An answer still ends nothing. QUALITY Q-A12; pinned in
+  `tests/test_addon_load.py`; needs the owner's live pass (Ring 3): fix a
+  card, edit it in EditCurrent, and watch `Fixed ✓` give way to `Fix this
+  card` or vanish.
 - **B9 — Dictionary spelling for kana expressions** (owner ask 2026-11-16;
   text in [`FUTURE_FEATURES.md`](FUTURE_FEATURES.md) §F2, design in
   [`BULK_FIX.md`](BULK_FIX.md) dimension 4 / slice 4). Rewrite a kana-only

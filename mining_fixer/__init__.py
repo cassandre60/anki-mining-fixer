@@ -48,7 +48,10 @@ _STATUS_CACHE: dict[int, tuple[int, reviewer_status.Status]] = {}
 #: of the whole deck's records.
 _PREVIEW_SLOT: tuple[int, int, object] | None = None
 #: Post-click feedback for the card the learner just fixed. It stays visible
-#: until the reviewer moves to another card, then clears.
+#: until the reviewer moves to another card or the collection content changes
+#: under it (a live edit, undo, another Apply) — ``_bump_status_epoch`` drops
+#: it with every other cached status; ``_fix_applied`` stores it only after
+#: its own bump, so the confirmation for the fix just written still shows.
 _FIXED_SLOT: tuple[int, reviewer_status.Status] | None = None
 _STATUS_EPOCH = 0
 _STATUS_EPOCH_AT_START = 0
@@ -310,10 +313,14 @@ def _store_preview(note_id: int, preview) -> None:
 
 
 def _bump_status_epoch() -> None:
-    global _STATUS_EPOCH, _PREVIEW_SLOT
+    global _STATUS_EPOCH, _PREVIEW_SLOT, _FIXED_SLOT
     _STATUS_EPOCH += 1
     _STATUS_CACHE.clear()
     _PREVIEW_SLOT = None
+    # The ``Fixed ✓`` confirmation describes the state the fix left behind; a
+    # later content change (the learner editing the live card, undo, another
+    # Apply) invalidates that claim exactly like a cached status.
+    _FIXED_SLOT = None
 
 
 #: Change flags that can alter a cached ``NoteRecord`` or its plan. Note
@@ -331,15 +338,48 @@ def _on_operation_did_execute(changes, _handler) -> None:
     Deck-membership changes are still caught: Anki sets exactly one of
     ``card``/``deck`` for them (``set_deck``/suspend set ``card``; adding or
     renaming a deck sets ``deck``), while an answer sets both.
+
+    A content change is also how saving an edit to the live card (EditCurrent
+    or the Browser editor) arrives, and Anki's own handler may already have
+    redrawn the reviewer — with the chip that was on screen — before this
+    one runs. So besides dropping the caches, the card currently on screen
+    is re-checked and its control updated in place.
     """
     try:
         content = any(getattr(changes, name, False) for name in _CONTENT_CHANGES)
         card = bool(getattr(changes, "card", False))
         deck = bool(getattr(changes, "deck", False))
         if content or card != deck:
+            dropped_fixed = _FIXED_SLOT[0] if _FIXED_SLOT is not None else None
             _bump_status_epoch()
+            _recheck_current_card(dropped_fixed)
     except Exception:
         pass
+
+
+def _recheck_current_card(dropped_fixed_note: int | None) -> None:
+    """Re-probe the card on screen after an external content change.
+
+    Only while reviewing, and never while a click's own fix is in flight (its
+    lifecycle owns the DOM). A dropped ``Fixed ✓`` for this card is withdrawn
+    at once — the claim no longer describes the note — and the fresh probe
+    puts ``Fix…`` back if the edit left work behind. Any other chip (``Fix…``)
+    is simply replaced by the probe result when it lands, without flicker.
+    """
+    if mw is None or not _REVIEWER_BRIDGE_AVAILABLE:
+        return
+    if getattr(mw, "state", None) != "review":
+        return
+    reviewer = getattr(mw, "reviewer", None)
+    note_id = _card_note_id(getattr(reviewer, "card", None))
+    if note_id is None or note_id == _FIX_IN_FLIGHT:
+        return
+    if not bool(_reviewer_config().get("reviewer_control", True)):
+        _update_control(note_id, reviewer_status.clean(note_id))
+        return
+    if dropped_fixed_note == note_id:
+        _update_control(note_id, reviewer_status.clean(note_id))
+    _request_status(note_id)
 
 
 def _on_card_will_show(text: str, card, kind: str) -> str:
@@ -362,12 +402,16 @@ def _on_card_will_show(text: str, card, kind: str) -> str:
         note_id = _card_note_id(card)
         if note_id is None:
             return text
+        # The lock is checked before the fixed confirmation: Anki redraws the
+        # reviewer from its own operation handler, which can run before this
+        # add-on's invalidation, so a render racing a tag edit must not
+        # resurrect ``Fixed ✓`` on a card that just opted out.
+        if _is_locked(card, cfg):
+            return text
         if _FIXED_SLOT is not None and _FIXED_SLOT[0] == note_id:
             fixed = _FIXED_SLOT[1]
             if not question_side or fixed.front:
                 return reviewer_status.render_control(fixed) + text
-        if _is_locked(card, cfg):
-            return text
         cached = _cached_status(note_id)
         if cached is not None:
             if question_side:

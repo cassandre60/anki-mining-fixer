@@ -544,13 +544,37 @@ def test_an_answer_fix_confirmation_does_not_leak_onto_the_question(loaded_addon
     assert "Fixed ✓" not in out
 
 
-def test_a_fixed_confirmation_survives_a_collection_bump(loaded_addon):
+def test_a_collection_bump_drops_the_fixed_confirmation(loaded_addon):
+    """A content change under the card ends the post-click confirmation.
+
+    The fixer's own Apply bumps the epoch *before* it stores the confirmation
+    (``_fix_applied``), so dropping the slot in the bump does not lose the
+    feedback for the fix just written; any later change — a live edit, undo,
+    another Apply — must not keep claiming the card is fixed.
+    """
     _configure_reviewer_mw(loaded_addon)
     rs = loaded_addon.reviewer_status
     loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2))
     loaded_addon._bump_status_epoch()
+    assert loaded_addon._FIXED_SLOT is None
     out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
-    assert "Fixed ✓" in out
+    assert "Fixed ✓" not in out
+
+
+def test_a_locked_card_never_renders_a_fixed_confirmation(loaded_addon):
+    """The lock wins over a not-yet-invalidated confirmation.
+
+    Anki redraws the reviewer from its own ``operation_did_execute`` handler,
+    which runs before this add-on's, so a render can race the invalidation
+    that follows a tag edit adding ``no-autofill``.
+    """
+    _configure_reviewer_mw(loaded_addon)
+    rs = loaded_addon.reviewer_status
+    loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2))
+    out = loaded_addon._on_card_will_show(
+        "<div>answer</div>", _reviewer_card(tags=("no-autofill",)), "reviewAnswer"
+    )
+    assert out == "<div>answer</div>"
 
 
 def test_reviewer_did_show_answer_requests_the_status(loaded_addon, monkeypatch):
@@ -633,14 +657,17 @@ def test_reviewer_cache_is_dropped_on_every_watched_epoch_change(loaded_addon):
         loaded_addon._STATUS_CACHE.clear()
         loaded_addon._STATUS_CACHE[123] = (loaded_addon._STATUS_EPOCH, rs.clean(123))
         loaded_addon._PREVIEW_SLOT = (loaded_addon._STATUS_EPOCH, 123, object())
+        loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 1))
 
     def assert_kept() -> None:
         assert 123 in loaded_addon._STATUS_CACHE
         assert loaded_addon._PREVIEW_SLOT is not None
+        assert loaded_addon._FIXED_SLOT is not None
 
     def assert_dropped() -> None:
         assert loaded_addon._STATUS_CACHE == {}
         assert loaded_addon._PREVIEW_SLOT is None
+        assert loaded_addon._FIXED_SLOT is None
 
     # Every content/config write invalidates the cache.
     for flag in ("note_text", "note", "tag", "notetype", "config", "deck_config"):
@@ -678,6 +705,101 @@ def test_reviewer_cache_is_dropped_on_every_watched_epoch_change(loaded_addon):
     loaded_addon._on_operation_did_execute(types.SimpleNamespace(mtime=True), None)
     assert epoch == loaded_addon._STATUS_EPOCH
     assert_kept()
+
+
+def test_a_live_edit_rechecks_the_shown_card_and_removes_the_fixed_chip(loaded_addon, monkeypatch):
+    """Saving an edit on the live card must not leave a stale ``Fixed ✓``.
+
+    The editor's save fires ``operation_did_execute`` with ``note_text``; the
+    handler drops the confirmation, removes the chip from the card already on
+    screen, and re-probes — the probe then pushes ``Fix this card`` again if
+    the edit re-broke (or never completed) anything, or nothing if it is clean.
+    """
+    _configure_reviewer_mw(loaded_addon)
+    sys.modules["aqt"].mw.state = "review"
+    _, evals = _reviewer_stub("answer")
+    rs = loaded_addon.reviewer_status
+    loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2))
+    calls: list[int] = []
+    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+
+    loaded_addon._on_operation_did_execute(types.SimpleNamespace(note_text=True), None)
+
+    assert loaded_addon._FIXED_SLOT is None
+    assert calls == [123]
+    assert len(evals) == 1
+    assert "el.remove()" in evals[0]
+    # And the next render of the same card no longer resurrects the chip.
+    out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
+    assert "Fixed ✓" not in out
+
+
+def test_a_live_edit_on_the_question_removes_a_front_fixed_chip(loaded_addon, monkeypatch):
+    _configure_reviewer_mw(loaded_addon)
+    sys.modules["aqt"].mw.state = "review"
+    _, evals = _reviewer_stub("question")
+    rs = loaded_addon.reviewer_status
+    loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2, front=True))
+    calls: list[int] = []
+    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+
+    loaded_addon._on_operation_did_execute(types.SimpleNamespace(note=True), None)
+
+    assert loaded_addon._FIXED_SLOT is None
+    assert calls == [123]
+    assert len(evals) == 1
+    assert "el.remove()" in evals[0]
+
+
+def test_a_live_edit_rechecks_a_needs_chip_without_removing_it_first(loaded_addon, monkeypatch):
+    """Only the ``Fixed ✓`` claim is withdrawn at once; ``Fix…`` is replaced
+    by its own fresh probe result when it lands, so it does not flicker."""
+    _configure_reviewer_mw(loaded_addon)
+    sys.modules["aqt"].mw.state = "review"
+    _, evals = _reviewer_stub("answer")
+    calls: list[int] = []
+    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+
+    loaded_addon._on_operation_did_execute(types.SimpleNamespace(tag=True), None)
+
+    assert calls == [123]
+    assert evals == []
+
+
+def test_answering_a_card_keeps_the_fixed_confirmation(loaded_addon, monkeypatch):
+    """An answer changes only scheduling: no invalidation, no re-probe."""
+    _configure_reviewer_mw(loaded_addon)
+    sys.modules["aqt"].mw.state = "review"
+    _, evals = _reviewer_stub("answer")
+    rs = loaded_addon.reviewer_status
+    loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2))
+    calls: list[int] = []
+    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+    answer = types.SimpleNamespace(card=True, deck=True, mtime=True, study_queues=True)
+
+    loaded_addon._on_operation_did_execute(answer, None)
+
+    assert loaded_addon._FIXED_SLOT is not None
+    assert calls == []
+    assert evals == []
+
+
+def test_a_content_change_outside_review_drops_the_chip_without_reprobing(
+    loaded_addon, monkeypatch
+):
+    _configure_reviewer_mw(loaded_addon)
+    sys.modules["aqt"].mw.state = "browser"
+    _, evals = _reviewer_stub("answer")
+    rs = loaded_addon.reviewer_status
+    loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2))
+    calls: list[int] = []
+    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+
+    loaded_addon._on_operation_did_execute(types.SimpleNamespace(note_text=True), None)
+
+    assert loaded_addon._FIXED_SLOT is None
+    assert calls == []
+    assert evals == []
 
 
 def _reviewer_stub(state="question"):
