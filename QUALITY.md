@@ -879,6 +879,21 @@ first, with the reason.
     so the dialog can say "stopped — Undo reverses the partial run".
   - The cancellation is a user action, not a policy: writes already made are
     those the user saw checked, and no new dimension is introduced.
+- **Q-A14 — A glance-list row opens its card firsthand, and writes nothing.**
+  Clicking a row in the batch window's *What will change* or *left alone*
+  lists opens that note in Anki's Browser (`collection_io.open_note_in_browser`,
+  via `DialogManager.open` with a note-id search and the note's first card
+  selected), so the card can be inspected before a bulk run is committed.
+  The batch window is shown non-modally (``open_batch_dialog`` drives it
+  with an explicit `QEventLoop`): an `exec()` dialog exits its loop on
+  hide, so it could never come back. It hides while the Browser is open
+  and returns when the Browser closes; its lists and plan state survive. Opening
+  a card never writes to the collection — the only writes are the user's own
+  edits in the Browser — and Apply still re-asserts every row against the
+  live collection, so an edit made while inspecting a card is guarded
+  exactly like any other change since planning. The capped lists' overflow
+  row (… and N more) carries no note and opens nothing; the full report
+  remains the way to reach those notes.
 
 ## Performance & Latency
 

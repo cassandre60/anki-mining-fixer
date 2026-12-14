@@ -8,9 +8,11 @@ way to exercise the entry point without a running Anki.
 
 from __future__ import annotations
 
+import ast
 import importlib
 import sys
 import types
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -321,6 +323,34 @@ def test_preview_dialog_imports_with_real_anki():
     assert isinstance(dialog.PreviewDialog, type)
     assert callable(dialog.open_preview_dialog)
     _purge("mining_fixer.preview_dialog")
+
+
+def test_batch_dialog_runs_non_modal_so_a_row_click_can_hide_it():
+    # Regression pin (owner report 2026-12-14: "works but the window closes
+    # after clicking"): a QDialog run through exec() exits its event loop
+    # the moment it is hidden, so _on_row_clicked's hide() to let the
+    # Browser show the clicked card ended the dialog instead of parking
+    # it. open_batch_dialog must show() the dialog and drive it with an
+    # explicit QEventLoop, never dialog.exec().
+    source = (
+        Path(__file__).resolve().parent.parent / "mining_fixer" / "batch_dialog.py"
+    ).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    func = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.name == "open_batch_dialog"
+    )
+    method_calls: list[tuple[str, str]] = []
+    for node in ast.walk(func):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        target = node.func.value
+        if isinstance(target, ast.Name):
+            method_calls.append((target.id, node.func.attr))
+    assert ("dialog", "exec") not in method_calls
+    assert ("dialog", "show") in method_calls
+    assert "QEventLoop" in source
 
 
 def test_batch_dialog_imports_with_real_anki():

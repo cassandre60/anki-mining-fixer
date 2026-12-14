@@ -279,6 +279,21 @@ def test_writes_run_immediately_without_an_editor():
     assert events == ["write", "write", "write"]
 
 
+def test_writes_run_when_the_browser_object_itself_is_gone():
+    # A closed Browser's Qt wrapper raises RuntimeError on attribute access
+    # ("wrapped C/C++ object of type ... has been deleted"), it does not
+    # merely lack the attribute. The flush is best-effort by contract —
+    # a stale browser reference must not swallow the run either.
+    class _DeletedBrowser:
+        @property
+        def editor(self):
+            raise RuntimeError("wrapped C/C++ object has been deleted")
+
+    events: list[str] = []
+    run_after_editor_saved(_DeletedBrowser(), lambda: events.append("write"))
+    assert events == ["write"]
+
+
 def test_writes_still_run_when_the_editor_flush_raises():
     events: list[str] = []
     editor = _FakeEditor(raise_on_call=True)

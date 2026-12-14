@@ -24,6 +24,7 @@ from mining_fixer.report import (
     apply_result_tooltip,
     badge_explanation,
     change_lines,
+    change_lines_with_notes,
     change_summary,
     field_label,
     guard_reason,
@@ -264,6 +265,67 @@ def test_the_change_glimpse_caps_itself_and_points_at_the_report():
 
     assert len(lines) == GLANCE_LIMIT + 1
     assert lines[-1] == f"… and {45 - GLANCE_LIMIT} more note(s) — the report has the full list"
+
+
+def test_the_change_glimpse_pairs_each_line_with_its_note_id():
+    # Clicking a glance row must open that row's card, so every line carries
+    # the note it describes; the plain lines are the same strings, in order.
+    plan = Plan(
+        writes=(
+            PlannedWrite(
+                note_id=3,
+                field="Picture",
+                op=OP_FILL,
+                old_value="",
+                new_value="<img>",
+                default_checked=True,
+            ),
+            PlannedWrite(
+                note_id=1,
+                field="Picture",
+                op=OP_FILL,
+                old_value="",
+                new_value="<img>",
+                default_checked=True,
+            ),
+            PlannedWrite(
+                note_id=3,
+                field="Sentence (furigana)",
+                op=OP_REGENERATE_FURIGANA,
+                old_value="ruby",
+                new_value="new ruby",
+                default_checked=True,
+            ),
+        )
+    )
+    records = {1: note(1), 3: note(3)}
+    selection = select(plan, default_ops())
+
+    entries = change_lines_with_notes(selection, records)
+    assert [note_id for note_id, _line in entries] == [3, 1]
+    assert [line for _note_id, line in entries] == change_lines(selection, records)
+
+
+def test_the_change_glimpse_overflow_line_has_no_note_to_open():
+    plan = Plan(
+        writes=tuple(
+            PlannedWrite(
+                note_id=note_id,
+                field="Picture",
+                op=OP_FILL,
+                old_value="",
+                new_value="<img>",
+                default_checked=True,
+            )
+            for note_id in range(1, GLANCE_LIMIT + 3)
+        )
+    )
+    records = {note_id: note(note_id) for note_id in range(1, GLANCE_LIMIT + 3)}
+    entries = change_lines_with_notes(select(plan, default_ops()), records)
+
+    assert [note_id for note_id, _line in entries[:-1]] == list(range(1, GLANCE_LIMIT + 1))
+    assert entries[-1][0] is None
+    assert entries[-1][1].startswith("… and 2 more")
 
 
 def test_the_change_glimpse_names_the_note_without_an_expression():

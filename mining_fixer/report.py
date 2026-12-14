@@ -35,6 +35,7 @@ __all__ = [
     "apply_result_tooltip",
     "badge_explanation",
     "change_lines",
+    "change_lines_with_notes",
     "change_summary",
     "field_label",
     "guard_reason",
@@ -415,6 +416,15 @@ def change_lines(
     records: dict[int, NoteRecord],
     limit: int = GLANCE_LIMIT,
 ) -> list[str]:
+    """The glimpse lines of :func:`change_lines_with_notes`, without the ids."""
+    return [line for _note_id, line in change_lines_with_notes(selection, records, limit)]
+
+
+def change_lines_with_notes(
+    selection,
+    records: dict[int, NoteRecord],
+    limit: int = GLANCE_LIMIT,
+) -> list[tuple[int | None, str]]:
     """One glimpse line per changed note: the word, what changes, and for the
     sentence rewrites a short before → after sample.
 
@@ -423,12 +433,16 @@ def change_lines(
     risky dimensions (sentence expansion, subtitle repair) get the sample so
     soundness is checkable at a glance; ruby markup and markup-only bold
     stay label-only because their values are noise.
+
+    Each line travels with its note id so a click on the row can open that
+    card; the trailing "… and N more" line carries ``None`` because it
+    stands for notes the glance list does not show.
     """
     by_note: dict[int, list] = {}
     for write in selection.rows:
         by_note.setdefault(write.note_id, []).append(write)
 
-    lines: list[str] = []
+    entries: list[tuple[int | None, str]] = []
     for note_id, writes in list(by_note.items())[:limit]:
         record = records.get(note_id)
         word = record.get("Expression") if record is not None else ""
@@ -439,10 +453,15 @@ def change_lines(
                 label += f" ({_plain(write.old_value, 40)} → {_plain(write.new_value, 60)})"
             labels.append(label)
         prefix = word if word else f"note {note_id}"
-        lines.append(f"{prefix} — {' · '.join(labels)}")
+        entries.append((note_id, f"{prefix} — {' · '.join(labels)}"))
     if len(by_note) > limit:
-        lines.append(f"… and {len(by_note) - limit} more note(s) — the report has the full list")
-    return lines
+        entries.append(
+            (
+                None,
+                f"… and {len(by_note) - limit} more note(s) — the report has the full list",
+            )
+        )
+    return entries
 
 
 def _plain(value: str, limit: int = 160) -> str:

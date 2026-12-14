@@ -174,8 +174,15 @@ def run_after_editor_saved(
         finished = True
         run()
 
-    editor = getattr(browser, "editor", None) if browser is not None else None
-    flush = getattr(editor, "call_after_note_saved", None)
+    try:
+        editor = getattr(browser, "editor", None) if browser is not None else None
+        flush = getattr(editor, "call_after_note_saved", None)
+    except Exception:
+        # A closed Browser's deleted Qt wrapper raises RuntimeError on
+        # attribute access rather than lacking the attribute; a stale
+        # reference is still "no editor" for a best-effort flush.
+        editor = None
+        flush = None
     if callable(flush):
         try:
             flush(once)

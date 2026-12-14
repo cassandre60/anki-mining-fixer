@@ -1000,6 +1000,25 @@ below, never as silent scope creep inside a coding session.
   Documentation only — no code, no behaviour change, no test-count churn.
   Update `AGENTS.md` §7 if the archive's structure changes.
 
+- **T58 — Batch glance rows open their card (owner ask 2026-12-14, Q-A14).**
+  Clicking any row in the batch window's *What will change* list or the
+  expanded *left alone* list opens that note in Anki's Browser, so a bulk
+  run can be spot-checked firsthand before committing. Each row carries its
+  note id (`report.change_lines_with_notes`; the capped overflow row carries
+  none and opens nothing) and `collection_io.open_note_in_browser` goes
+  through `DialogManager.open` with a note-id search and the note's first
+  card selected. The window is shown non-modally (`open_batch_dialog`
+  drives it with an explicit `QEventLoop`): an `exec()` dialog exits its
+  loop on hide, which closed the first version on the first row click
+  (owner report 2026-12-14). It hides while the Browser is open and a
+  200 ms timer (`_maybe_return_from_browser`) shows it again when the
+  Browser's `DialogManager` entry clears; lists and plan state survive.
+  Opening writes nothing, and Apply still re-asserts rows against the live
+  collection, so an edit made while inspecting is guarded normally.
+  `tests/test_report_summary.py` pins the line/note-id pairing and
+  `tests/test_open_note_in_browser.py` the adapter against stubbed
+  `aqt`/`anki`; the live click-through is a Ring 3 manual pass.
+
 ## Working agreements (from experience)
 
 - One user request = one workstream: finish, verify on a copy, commit, push,

@@ -10,6 +10,13 @@ wants a dimension off; the window itself stays out of the way.
 
 Planning runs on Anki's background task manager and is coalesced/cached per
 scope state, so the neighbour checkbox never blocks the UI thread.
+
+Every glance-list row carries its note id: clicking a row opens that card
+in the Browser so it can be seen firsthand before a bulk run is committed
+(QUALITY Q-A14). The window therefore runs non-modal (see
+``open_batch_dialog``): it hides while the Browser is open and returns
+when the Browser closes, which an ``exec()`` dialog cannot do — hiding
+one exits its event loop and closes it. Opening a card writes nothing.
 """
 
 from __future__ import annotations
@@ -21,6 +28,7 @@ from aqt.qt import (
     QCheckBox,
     QDialog,
     QDialogButtonBox,
+    QEventLoop,
     QFont,
     QFontDatabase,
     QLabel,
@@ -28,6 +36,7 @@ from aqt.qt import (
     QListWidgetItem,
     QPlainTextEdit,
     QPushButton,
+    Qt,
     QTimer,
     QVBoxLayout,
     QWidget,
@@ -43,6 +52,7 @@ from .collection_io import (
     build_batch_decision,
     load_config,
     notify_collection_changed,
+    open_note_in_browser,
     plan_preview,
     plan_preview_in_background,
     write_dry_run,
@@ -53,7 +63,7 @@ from .report import (
     GLANCE_LIMIT,
     apply_result_lines,
     apply_result_tooltip,
-    change_lines,
+    change_lines_with_notes,
     op_breakdown,
     render_batch_summary,
 )
@@ -63,6 +73,9 @@ NEIGHBOUR_LABEL = "Also fix the other cards mined from the same subtitle line"
 
 #: Muted styling for the summary line (works in both Anki themes).
 _MUTED = "color: #888;"
+
+#: Why a glance-list row is clickable, on the list and on each row.
+_OPEN_CARD_HINT = "Click to see this card in the Browser — close the Browser to come back here"
 
 
 class BatchDialog(QDialog):
@@ -94,6 +107,9 @@ class BatchDialog(QDialog):
             | None
         ) = None
         self._left_total = 0
+        #: The Browser a clicked row opened, while this dialog waits hidden
+        #: for it to close (see ``_on_row_clicked``).
+        self._open_browser: object | None = None
         self._scope_label = ""
         self._queue: ReplanQueue[Preview] = ReplanQueue()
         self._closed = False
@@ -128,7 +144,7 @@ class BatchDialog(QDialog):
         self.neighbour_box.toggled.connect(self._on_scope_toggled)
         layout.addWidget(self.neighbour_box)
 
-        self.changes_label = QLabel("What will change")
+        self.changes_label = QLabel("What will change — click a card to see it in the Browser")
         changes_font = QFont()
         changes_font.setBold(True)
         self.changes_label.setFont(changes_font)
@@ -138,6 +154,8 @@ class BatchDialog(QDialog):
         self.changes_list.setVisible(False)
         self.changes_list.setMaximumHeight(200)
         self.changes_list.setAlternatingRowColors(True)
+        self.changes_list.setToolTip(_OPEN_CARD_HINT)
+        self.changes_list.itemClicked.connect(self._on_row_clicked)
         layout.addWidget(self.changes_list)
 
         self.left_button = QPushButton("")
@@ -147,6 +165,8 @@ class BatchDialog(QDialog):
         self.left_list = QListWidget()
         self.left_list.setVisible(False)
         self.left_list.setMaximumHeight(160)
+        self.left_list.setToolTip(_OPEN_CARD_HINT)
+        self.left_list.itemClicked.connect(self._on_row_clicked)
         layout.addWidget(self.left_list)
 
         layout.addStretch(1)
@@ -170,6 +190,14 @@ class BatchDialog(QDialog):
         self._replan_timer.setSingleShot(True)
         self._replan_timer.setInterval(120)
         self._replan_timer.timeout.connect(self._request_current_scope)
+
+        # While a clicked card is open in the Browser this dialog is hidden;
+        # this timer notices the Browser closing (its DialogManager entry
+        # clears) and brings the dialog back. Polling a dict lookup every
+        # 200 ms is cheaper than tracking the Browser's close lifecycle.
+        self._browser_return_timer = QTimer(self)
+        self._browser_return_timer.setInterval(200)
+        self._browser_return_timer.timeout.connect(self._maybe_return_from_browser)
 
         # Planning progress from the QueryOp worker thread: its callback
         # only enqueues (thread-safe, no Qt), this timer drains the newest
@@ -383,8 +411,12 @@ class BatchDialog(QDialog):
         self.changes_label.setVisible(bool(rows))
         self.changes_list.setVisible(bool(rows))
         self.changes_list.clear()
-        for line in change_lines(selection, self.preview.records_by_id or {}):
-            self.changes_list.addItem(QListWidgetItem(line))
+        for note_id, line in change_lines_with_notes(selection, self.preview.records_by_id or {}):
+            row_item = QListWidgetItem(line)
+            if note_id is not None:
+                row_item.setData(Qt.ItemDataRole.UserRole, note_id)
+                row_item.setToolTip(_OPEN_CARD_HINT)
+            self.changes_list.addItem(row_item)
 
         records = self.preview.records_by_id or {}
         left_alone = selection.left_alone
@@ -392,10 +424,13 @@ class BatchDialog(QDialog):
         self.left_button.setVisible(bool(left_alone))
         self._left_total = len(left_alone)
         self.left_list.clear()
-        for item in left_alone[:GLANCE_LIMIT]:
-            record = records.get(item.note_id)
+        for left in left_alone[:GLANCE_LIMIT]:
+            record = records.get(left.note_id)
             expression = record.get("Expression") if record is not None else ""
-            self.left_list.addItem(QListWidgetItem(f"{expression or item.note_id} — {item.reason}"))
+            row_item = QListWidgetItem(f"{expression or left.note_id} — {left.reason}")
+            row_item.setData(Qt.ItemDataRole.UserRole, left.note_id)
+            row_item.setToolTip(_OPEN_CARD_HINT)
+            self.left_list.addItem(row_item)
         if len(left_alone) > GLANCE_LIMIT:
             self.left_list.addItem(
                 QListWidgetItem(
@@ -422,6 +457,61 @@ class BatchDialog(QDialog):
         button.setText(f"{'Hide' if visible else 'Show'} {noun} ({total})")
 
     # --- actions ------------------------------------------------------
+
+    def _on_row_clicked(self, row_item: QListWidgetItem) -> None:
+        """Open the clicked row's card in the Browser, firsthand.
+
+        The window runs non-modal (see ``open_batch_dialog``) precisely so
+        it can do this: it hides — widget, lists and plan state survive —
+        and ``_maybe_return_from_browser`` shows it again once the Browser
+        closes. (An ``exec()`` dialog would exit its loop on hide and be
+        gone for good; that was the first version's bug.) Nothing is
+        written here: inspecting a card (even editing it in the Browser)
+        cannot stale-proof the run,
+        because Apply re-asserts every row against the live collection.
+        The "… and N more" overflow rows carry no note id and do nothing.
+        """
+        note_id = row_item.data(Qt.ItemDataRole.UserRole)
+        if (
+            not isinstance(note_id, int)
+            or isinstance(note_id, bool)
+            or self._open_browser is not None
+            or self._closed
+        ):
+            return
+        browser = open_note_in_browser(self.col, note_id)
+        if browser is None:
+            showInfo(f"Could not open card {note_id} in the Browser.", parent=self)
+            return
+        self.browser = browser
+        self._open_browser = browser
+        self.hide()
+        self._browser_return_timer.start()
+
+    def _maybe_return_from_browser(self) -> None:
+        """Show the dialog again once the Browser it opened has closed."""
+        if self._open_browser is None:
+            self._browser_return_timer.stop()
+            return
+        try:
+            from aqt import dialogs
+
+            current = dialogs.getInstance("Browser")
+        except Exception:
+            return
+        if current is self._open_browser:
+            return
+        if self.browser is self._open_browser:
+            # The closed Browser's Qt wrapper is deleted soon after; drop
+            # the reference so the Apply flush cannot chase it.
+            self.browser = None
+        self._open_browser = None
+        self._browser_return_timer.stop()
+        if not self._closed:
+            self.show()
+            with contextlib.suppress(Exception):
+                self.raise_()
+                self.activateWindow()
 
     def _on_apply(self) -> None:
         if self.preview is None:
@@ -494,6 +584,7 @@ class BatchDialog(QDialog):
         self._closed = True
         self._replan_timer.stop()
         self._progress_timer.stop()
+        self._browser_return_timer.stop()
         super().done(result)
 
 
@@ -572,10 +663,22 @@ def open_batch_dialog(scope_note_ids=None, browser=None) -> None:
         except Exception:
             browser = None
     dialog = BatchDialog(mw.col, load_config(), scope_note_ids, browser=browser, parent=mw)
-    dialog.exec()
+    # Shown non-modally, driven by an explicit loop — NOT dialog.exec().
+    # exec() exits its event loop as soon as the dialog is hidden, and
+    # hiding is how a glance-row click parks this window while the clicked
+    # card is open in the Browser (QUALITY Q-A14); with exec() the window
+    # closed for good on the first row click. finished -> quit preserves
+    # the old exec() lifecycle for Apply (accept) and Close (reject).
+    loop = QEventLoop()
+    dialog.finished.connect(loop.quit)
+    dialog.show()
+    loop.exec()
     if dialog.pending is not None:
+        # A row click may have opened the Browser (dialog.browser) when
+        # the caller had none; flush that editor before writing.
+        flush_browser = dialog.browser or browser
         run_after_editor_saved(
-            browser,
-            lambda: _finish_batch(mw.col, dialog.pending, browser=browser, parent=mw),
+            flush_browser,
+            lambda: _finish_batch(mw.col, dialog.pending, browser=flush_browser, parent=mw),
             schedule=lambda once: QTimer.singleShot(1500, once),
         )

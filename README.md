@@ -271,7 +271,13 @@ nothing left to do get the `auto-filled` tag; a half-fixed card does not.
   already complete, and how many were left alone. **What will change** is
   always visible, one line per note (the word and the action);
   **Show what was left alone (N)** expands word — reason. Neither list grows
-  with the selection: at 40 rows it stops and points at the report.
+  with the selection: at 40 rows it stops and points at the report. **Click
+  any line in either list to see that card firsthand**: the window hides
+  while the card is open in the Browser (its editor shows the fields; the
+  editor's preview shows the rendered card) and comes back when you close
+  the Browser. Opening a card changes nothing — and if you edit it while
+  inspecting, the eventual Fix run still checks every row against the live
+  card before writing.
   Out of the box it does **everything it can, on its own, in one pass**:
   fills into empty fields, completes sentences from scene sources (the
   mined fragment stays in `cloze-*`), replaces blob `Source` with the
