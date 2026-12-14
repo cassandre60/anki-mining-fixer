@@ -46,7 +46,10 @@ first, with the reason.
   the existing bold already sits on even when the word repeats elsewhere in the
   sentence (badge `bold-trimmed-punctuation`). The word is found in five
   tiers: the `cloze-body` (the mined word), the `Expression` verbatim, a
-  reading-derived mixed-kana surface form (鬱病 → うつ病), furigana per-kanji
+  reading-derived mixed-kana surface form — leading kanji in kana
+  (鬱病 → うつ病) or trailing (後程 → 後ほど, note 1743779171814, whose
+  same-audio neighbour port shipped guarded until both splits were
+  generated), furigana per-kanji
   spellings (類い希 → 類いまれ), or an inflected / alternate-kanji form
   identified via morphological analysis (淀む → <b>よどん</b>, 日差し →
   <b>日射し</b>, 読む → <b>読め</b>; badge `bold-added-to-inflected-form`,
@@ -380,6 +383,12 @@ first, with the reason.
   copied, else it is regenerated in the same pass.
   Verified by `test_expansion_inherits_hand_corrected_sentence_when_cloze_body_empty`
   and `test_selected_card_ports_formatting_and_speakers_to_same_audio_neighbours`.
+  The morphological anchor's reading clause mirrors `_is_morph_match` (token
+  reading equals the card's reading **and** a kanji is shared with the
+  `Expression` — never reading-only): an alternate spelling whose lemma is
+  its own surface (後程 → 後ほど, 日差し → 日射し) anchors on that evidence
+  in `_existing_bold_anchor` and in `_expansion_anchor`'s fallback alike
+  (note 1743779171814, `PLAN_VERSION` 17).
   Two pairing rules keep the card whole:
   - a completion that would strand a fragment ruby ships checked only when
     the parent carries a matching ruby **or** the furigana tier will rebuild

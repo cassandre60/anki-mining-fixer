@@ -85,7 +85,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 16
+PLAN_VERSION = 17
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -414,14 +414,16 @@ _KANA_HINT_RE = re.compile(r"[ぁ-ゖァ-ヶー・]")
 
 
 def _mixed_form_candidates(expression: str, reading: str) -> list[str]:
-    """Mixed-kana spellings of the headword: its leading kanji read as kana.
+    """Mixed-kana spellings of the headword: part kanji, part reading kana.
 
-    Mined sentences often render the headword's leading kanji in kana
-    (鬱病 with reading うつびょう appears as うつ病). Per-kanji readings are
-    unknown offline, so every (reading-prefix, headword-suffix) pair is a
-    candidate; the caller's sentence-occurrence oracle plus the uniqueness
-    requirement filter the wrong ones out. Candidates must contain kanji:
-    pure-kana strings would match unrelated common words.
+    Mined sentences often render part of the headword's kanji in kana —
+    leading (鬱病 with reading うつびょう appears as うつ病) or trailing
+    (後程 with reading のちほど appears as 後ほど; note 1743779171814).
+    Per-kanji readings are unknown offline, so every split pairing a
+    reading prefix/suffix with the complementary headword suffix/prefix is
+    a candidate; the caller's sentence-occurrence oracle plus the
+    uniqueness requirement filter the wrong ones out. Candidates must
+    contain kanji: pure-kana strings would match unrelated common words.
     """
     hw = expression.strip()
     rd = kana_fold(reading.strip())
@@ -430,10 +432,10 @@ def _mixed_form_candidates(expression: str, reading: str) -> list[str]:
     out: list[str] = []
     for k in range(1, len(rd)):
         for m in range(1, len(hw)):
-            cand = rd[:k] + hw[m:]
-            if cand == hw or not _KANJI_HINT_RE.search(cand) or cand in out:
-                continue
-            out.append(cand)
+            for cand in (rd[:k] + hw[m:], hw[:m] + rd[k:]):
+                if cand == hw or not _KANJI_HINT_RE.search(cand) or cand in out:
+                    continue
+                out.append(cand)
     return out
 
 
@@ -2118,6 +2120,15 @@ def _existing_bold_anchor(
                         tok.lemma == expr
                         or tok_lemma_norm == expr_norm
                         or (len(target_reading) >= 2 and tok_lemma_norm == target_reading)
+                        # Alternate-kanji/kana spellings (日差し → 日射し,
+                        # 後程 → 後ほど): the token's lemma is its own surface,
+                        # so only its reading can match the card's reading —
+                        # guarded by a shared kanji, mirroring _is_morph_match.
+                        or (
+                            len(target_reading) >= 2
+                            and kana_fold(norm_reading(tok.reading)) == target_reading
+                            and _shares_kanji(tok.surface, expr)
+                        )
                     ):
                         return span
     return ""
@@ -2168,6 +2179,7 @@ def _expansion_anchor(
         tokens = morph_tokenizer(parent_plain)
     except Exception:
         return ""
+    expr_text = strip_renderable(candidate.get("Expression") or "").strip()
     for name in (
         candidate.get("cloze-body"),
         candidate.get("Expression"),
@@ -2182,8 +2194,18 @@ def _expansion_anchor(
         while i < len(tokens):
             tok = tokens[i]
             tok_lemma_norm = kana_fold(norm_reading(tok.lemma))
+            # Alternate spellings (日差し → 日射し, 後程 → 後ほど): the token's
+            # lemma is its own surface, so match its reading against a
+            # reading candidate instead — guarded by a kanji shared with the
+            # Expression, mirroring _is_morph_match (never reading-only).
             matches = tok.pos in ("動詞", "形容詞", "名詞", "副詞", "連体詞") and (
-                tok.lemma == name or tok_lemma_norm == name_norm
+                tok.lemma == name
+                or tok_lemma_norm == name_norm
+                or (
+                    bool(tok.reading)
+                    and kana_fold(norm_reading(tok.reading)) == name_norm
+                    and _shares_kanji(tok.surface, expr_text)
+                )
             )
             if matches:
                 full = tok.surface

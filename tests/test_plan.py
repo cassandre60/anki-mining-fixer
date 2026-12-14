@@ -37,7 +37,10 @@ from mining_fixer.plan import (
     PreparedSources,
     _best_agreement_group,
     _bold_repair_for,
+    _existing_bold_anchor,
+    _expansion_anchor,
     _furigana_write_for,
+    _mixed_form_candidates,
     _retarget_bold,
     build_plan,
     expand_scope_with_definition_duplicates,
@@ -481,6 +484,177 @@ def test_selected_card_ports_formatting_and_speakers_to_same_audio_neighbours():
         scope_note_ids=expanded,
         neighbour_note_ids=(),
         morph_tokenizer=mock_tok,
+    )
+    assert not pass2.writes
+
+
+def test_mixed_form_candidates_cover_trailing_kana_spelling():
+    # Owner report 2026-12-14 (後程 card 1743779171814): the leading-kana
+    # direction (鬱病 → うつ病) was generated, but the trailing direction
+    # (後程 → 後ほど, the form the sentence actually carries) was not, so no
+    # candidate could ever anchor the word in a sibling's sentence.
+    assert "うつ病" in _mixed_form_candidates("鬱病", "うつびょう")
+    assert "後ほど" in _mixed_form_candidates("後程", "のちほど")
+
+
+def test_bold_repair_finds_trailing_kana_surface_form():
+    fields = {
+        "Expression": "後程",
+        "reading": "のちほど",
+        "furigana": "後程[のちほど]",
+        "cloze-body": "",
+        "Sentence": "時間と場所は 後ほどです",
+    }
+    write, reason, _detail = _bold_repair_for(rec(1, fields), morph_tokenizer=None)
+    assert reason is None
+    assert write is not None
+    assert write.new_value == "時間と場所は <b>後ほど</b>です"
+
+
+def test_existing_bold_anchor_accepts_morph_reading_match_with_shared_kanji():
+    # Alternate-kanji spelling (日差し → 日射し): the token's lemma is the
+    # alternate surface, so a lemma-only comparison never matches the
+    # Expression. _is_morph_match already accepts the token when its
+    # *reading* equals the card's reading and it shares a kanji with the
+    # Expression; the expansion anchors apply the same oracle. A reading
+    # match with no shared kanji (homophone) must not anchor.
+    target = rec(
+        1,
+        {
+            "Expression": "日差し",
+            "reading": "ひざし",
+            "furigana": "日[ひ]差[ざ]し",
+            "cloze-body": "",
+            "Sentence": "今日は <b>日射し</b>が強い",
+        },
+    )
+    parent_sentence = "今日は 日射しが強いですね"
+
+    def mock_tok(text: str):
+        if "日射し" in text:
+            return [MorphToken("日射し", "名詞", "日射し", "ヒザシ")]
+        return []
+
+    assert _existing_bold_anchor(target, parent_sentence, mock_tok) == "日射し"
+    assert _expansion_anchor(target, parent_sentence, mock_tok) == "日射し"
+
+    homophone = rec(
+        2,
+        {
+            "Expression": "先生",
+            "reading": "せんせい",
+            "furigana": "先[せん]生[せい]",
+            "cloze-body": "",
+            "Sentence": "彼は <b>選征</b>だ",
+        },
+    )
+
+    def homophone_tok(text: str):
+        if "選征" in text:
+            return [MorphToken("選征", "名詞", "選征", "センセイ")]
+        return []
+
+    assert _existing_bold_anchor(homophone, "彼は 選征だと思う", homophone_tok) == ""
+
+
+def test_selected_card_ports_speakers_to_neighbour_with_trailing_kana_word():
+    # Real scene (owner report 2026-12-14): 折り入って (1743779085441) carries
+    # the speaker tags and the tight line breaks; its same-audio neighbour
+    # 後程 (1743779171814) drops the speakers and splits 折り入って onto its
+    # own line. The neighbour's word appears in the source only as 後ほど
+    # (its trailing kanji in kana) and cloze-* is empty, so the expansion
+    # anchor must come from its own existing bold — pre-fix it shipped as a
+    # guarded expansion and the reviewer/batch dropped it, leaving only an
+    # unrelated Definition trim on the neighbour.
+    audio = "[sound:Meitantei_Conan_Movie_05_1171537_KVEvrXO0.mp3]"
+    pic = '<img src="Meitantei_Conan_Movie_05_1173287_jhuD9JDv.webp">'
+    src = "Meitantei Conan Movie 05.Netflix.ja[cc].ass (19m33s)<br>https://hianime.to/"
+    sib_sentence = (
+        "（ 光彦）蘭さん<br>実は <b>折り入って</b>ご相談したいことがあるんですが<br>"
+        "明日 会っていただけませんか？<br>（蘭）ええ　いいけど<br>"
+        "（ 光彦）時間と場所は 後ほど"
+    )
+    sib_ruby = (
+        "（ 光彦[みつひこ]） 蘭[らん]さん<br> 実[じつ]は 折り入[おりい]ってご 相談[そうだん]"
+        "したいことがあるんですが<br> 明日[あした] 会[あ]っていただけませんか？<br>"
+        "（ 蘭[らん]）ええ　いいけど<br>（ 光彦[みつひこ]） 時間[じかん]と 場所[ばしょ]は"
+        " 後[のち]ほど"
+    )
+    sib = rec(
+        1743779085441,
+        {
+            "Expression": "折り入って",
+            "reading": "おりいって",
+            "furigana": "折[お]り 入[い]って",
+            "Sentence": sib_sentence,
+            "Sentence (furigana)": sib_ruby,
+            "Sentence Audio": audio,
+            "Picture": pic,
+            "Source": src,
+            "cloze-body": "",
+        },
+        mod=2000,
+    )
+    target = rec(
+        1743779171814,
+        {
+            "Expression": "後程",
+            "reading": "のちほど",
+            "furigana": "後程[のちほど]",
+            "Sentence": (
+                "蘭さん<br>実は 折り入って<br>ご相談したいことがあるんですが<br>"
+                "明日 会っていただけませんか？<br>ええ　いいけど<br>"
+                "時間と場所は <b>後ほど</b>"
+            ),
+            "Sentence (furigana)": (
+                "蘭[らん]さん<br> 実[じつ]は 折り入[おりい]って<br>ご 相談[そうだん]"
+                "したいことがあるんですが<br> 明日[あした] 会[あ]っていただけませんか？<br>"
+                "ええ　いいけど<br> 時間[じかん]と 場所[ばしょ]は 後[のち]ほど"
+            ),
+            "Sentence Audio": audio,
+            "Picture": pic,
+            "Source": src,
+            "cloze-body": "",
+        },
+        mod=1000,
+    )
+    records = [sib, target]
+    expanded = expand_scope_with_neighbours(records, CFG, [sib.note_id])
+    neighbours = [nid for nid in expanded if nid != sib.note_id]
+    assert neighbours == [target.note_id]
+    plan = build_plan(
+        records,
+        CFG,
+        scope_note_ids=expanded,
+        neighbour_note_ids=neighbours,
+    )
+
+    assert not [w for w in plan.writes if w.note_id == sib.note_id]
+    sent_w = [w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"]
+    ruby_w = [w for w in plan.writes if w.note_id == target.note_id and w.field == FURIGANA_FIELD]
+    assert len(sent_w) == 1, f"expected Sentence write for {target.note_id}: {plan.writes}"
+    assert sent_w[0].default_checked
+    assert "expansion-guard" not in sent_w[0].badges
+    assert "（ 光彦）蘭さん" in sent_w[0].new_value
+    assert "（蘭）ええ" in sent_w[0].new_value
+    assert "実は 折り入ってご相談したいことがあるんですが" in sent_w[0].new_value
+    assert "<b>後ほど</b>" in sent_w[0].new_value
+    assert "<b>折り入って</b>" not in sent_w[0].new_value
+    assert len(ruby_w) == 1
+    assert ruby_w[0].default_checked
+    assert ruby_w[0].new_value == sib_ruby
+
+    # Second pass is a complete no-op (Q-A2 fixpoint)
+    updated_by_id = {r.note_id: dict(r.fields) for r in records}
+    for w in plan.writes:
+        if w.default_checked:
+            updated_by_id[w.note_id][w.field] = w.new_value
+    pass2_records = [rec(r.note_id, updated_by_id[r.note_id], mod=r.mod) for r in records]
+    pass2 = build_plan(
+        pass2_records,
+        CFG,
+        scope_note_ids=expanded,
+        neighbour_note_ids=(),
     )
     assert not pass2.writes
 
@@ -1510,7 +1684,10 @@ def test_nested_scene_clips_are_trusted():
 
 def test_bold_repair_uses_the_furigana_spellings_of_the_word():
     # 類い希's sentence spells it 類いまれ (kanji kept, rest in kana): the
-    # note's own furigana gives that spelling.
+    # note's own furigana gives that spelling. Since T60 the symmetric
+    # mixed-form split (類い + まれ) generates it in Tier 3 before the
+    # furigana tier runs, so the badge is the surface-form one; the bold
+    # placement is unchanged.
     target = rec(
         1,
         {
@@ -1525,7 +1702,7 @@ def test_bold_repair_uses_the_furigana_spellings_of_the_word():
     bold = [w for w in plan.writes if w.op == OP_BOLD_CLOZE_WORD]
     assert len(bold) == 1
     assert "<b>類いまれ</b>" in bold[0].new_value
-    assert "bold-added-to-kana-mix" in bold[0].badges
+    assert "bold-added-to-surface-form" in bold[0].badges
 
 
 def test_a_full_kana_sentence_keeps_the_reading_badge():

@@ -187,7 +187,7 @@ targeted word-mate fetches — Q-P1 item 8) instead of the whole deck.
 - `NoteState`, `ApplyDecision` (`applier.py`) — the live values read back at
   apply time and the resulting writes/skips.
 
-`PLAN_VERSION` (currently **16**) is bumped whenever the plan's meaning changes;
+`PLAN_VERSION` (currently **17**) is bumped whenever the plan's meaning changes;
 it is recorded in every audit log so old and new plans are distinguishable.
 
 ## The ten ops
@@ -241,7 +241,9 @@ overwrite content; a test asserts nothing else ever does.
   `cloze-body` in `Sentence` → wrap it. Tier 2 (body absent, i.e. `cloze-*`
   hold dictionary-entry text): try `Expression` verbatim. Tier 3: mixed-kana
   spellings derived from `(Expression, reading)` (`_mixed_form_candidates`,
-  requires at least one kanji). Tier 4: whole reading (if $\ge 3$ kana).
+  both splits — reading prefix + headword suffix and headword prefix +
+  reading suffix, e.g. 後程 → 後ほど — requires at least one kanji).
+  Tier 4: whole reading (if $\ge 3$ kana).
   Tier 5: offline morphological tokenization via injected `morph_tokenizer`
   (recognizes inflected verbs `よどん` $\leftarrow$ `淀む`, alternate kanji `日射し`
   $\leftarrow$ `日差し`, and bolds inflected content tokens `読む` $\to$

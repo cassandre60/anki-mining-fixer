@@ -787,6 +787,35 @@ below, never as silent scope creep inside a coding session.
   inflected stem, refused expression shape, actionable split). No
   collection edit.
 
+- **T60 — Trailing-kana word anchors a shared-audio port (owner report
+  2026-12-14: reviewer said Fixed ✓ but note 1743779171814 kept its
+  speaker-less, split-line Sentence, `PLAN_VERSION` 16→17).** The
+  折り入って sibling (1743779085441) was fixed by the reviewer click —
+  the run log shows its paren repair and ruby rebuild — while its
+  same-audio neighbour 後程 received only a Definition trim. The
+  neighbour's expansion shipped guarded (`expansion-guard` /
+  `fragment-not-recoverable`), so batch/reviewer selection dropped the
+  Sentence+ruby text unit: `_mixed_form_candidates` generated only
+  leading-kana forms (鬱病 → うつ病), never 後程 → 後ほど, and both
+  morphological anchors compared the MeCab token's *lemma surface*,
+  never its reading, so 後ほど (lemma 後ほど, reading ノチホド) matched
+  neither the Expression 後程 nor the reading のちほど — unlike
+  `_is_morph_match`, which already accepted reading+shared-kanji.
+  Fixes: `_mixed_form_candidates` generates both splits;
+  `_existing_bold_anchor` and `_expansion_anchor`'s morphological
+  fallback gain `_is_morph_match`'s reading clause (token reading ==
+  card reading and a kanji shared with the Expression; homophones
+  without a shared kanji still refuse). QUALITY Q-D3/Q-D16 amended;
+  pinned in `tests/test_plan.py`
+  (`test_mixed_form_candidates_cover_trailing_kana_spelling`,
+  `test_bold_repair_finds_trailing_kana_surface_form`,
+  `test_existing_bold_anchor_accepts_morph_reading_match_with_shared_kanji`,
+  `test_selected_card_ports_speakers_to_neighbour_with_trailing_kana_word`
+  — all fail pre-fix; the last replays the real scene and its fixpoint).
+  Read-only replay on the live records now plans checked
+  Sentence+ruby porting rows for the neighbour. No collection edit;
+  the owner's next Fixed click (or Browser Apply) writes them.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in
