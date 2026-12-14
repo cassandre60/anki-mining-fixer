@@ -69,7 +69,9 @@ from .normalize import (
 )
 
 __all__ = [
+    "ACTIONABLE_CATEGORIES",
     "DETECTION_CATEGORIES",
+    "INFORMATIONAL_CATEGORIES",
     "OPS_TOUCHING_NONEMPTY",
     "PLAN_VERSION",
     "DetectionReport",
@@ -3340,13 +3342,25 @@ def scope_from_selection(
 # The batch dialog previews by *detecting* issues on each selected card's
 # own fields, not by solving them: solving (scene matching, word winners,
 # engine calls) runs only after the user agrees to Fix (owner decision
-# 2026-12-14; QUALITY Q-C13). Detection is a superset over self-evident,
-# solver-writable conditions: it may flag cards the solver then leaves
-# alone or protects (user-authored ruby, morph-only-correct bolds), but
-# it must never miss a card whose own fields show a condition the solver
-# can write. Cross-card-only conditions (a fragment under borrowed
-# audio, tag-only unions) are discovered at solve time; detection never
-# gates the solve scope — Fix always plans the whole selection.
+# 2026-12-14; QUALITY Q-C13). Detection flags are split: ACTIONABLE
+# categories are conditions the solver acts on from the card's own fields
+# alone (modulo finding a source, which the deck almost always has), and
+# they alone drive the headline count and the Fix button. INFORMATIONAL
+# categories depend on a sibling/source existing (a pitch-accent donor, a
+# definition donor, a scene parent for a blob source): shown, but not
+# counted as issues. Within the actionable set, detection is a superset:
+# it may flag cards the solver then protects or refuses under its finer
+# guards, but it must never miss a card whose own fields show a
+# condition the solver can write. Cross-card-only conditions (a fragment
+# under borrowed audio, tag-only unions) are discovered at solve time;
+# detection never gates the solve scope — Fix always plans the whole
+# selection. Calibrated 2026-12-14 against read-only deck samples: the
+# first cut flagged ~100% of cards because Translation-empty (≈99% of
+# the deck), morph-only-correct bolds and refused expression shapes
+# counted as issues; v2 excludes Translation from missing-scene-field,
+# mirrors the solver's ruby-protection guard, recognises stem-sharing
+# inflected bolds, and only flags expression shapes the solver accepts
+# without morphology.
 
 DETECTION_CATEGORIES: tuple[str, ...] = (
     "missing-scene-field",
@@ -3363,16 +3377,43 @@ DETECTION_CATEGORIES: tuple[str, ...] = (
     "blank-definition",
 )
 
+#: Categories whose presence the solver acts on from the card's own fields
+#: (given the usual deck sources). These drive the batch headline count.
+ACTIONABLE_CATEGORIES: tuple[str, ...] = (
+    "missing-scene-field",
+    "bold",
+    "sentence-noise",
+    "inline-reading",
+    "ruby-mismatch",
+    "expression-mismatch",
+    "definition-shell",
+    "definition-breaks",
+)
+
+#: Categories that are real gaps but fixable only when a sibling/source
+#: happens to carry the value. Reported, never counted as issues.
+INFORMATIONAL_CATEGORIES: tuple[str, ...] = (
+    "blob-or-missing-source",
+    "word-audio-scene",
+    "empty-word-field",
+    "blank-definition",
+)
+
 
 @dataclass(frozen=True)
 class DetectionReport:
-    """Per-note detected issue categories plus aggregate counts."""
+    """Per-note detected issue categories plus aggregate counts.
+
+    ``cards_with_issues`` counts notes with at least one ACTIONABLE flag;
+    ``any_flagged`` counts notes with any flag at all.
+    """
 
     flags_by_note: dict[int, tuple[str, ...]]
     category_counts: dict[str, int]
     cards_with_issues: int
     total: int
     opted_out: int
+    any_flagged: int = 0
 
 
 def _bold_issue_detected(record: NoteRecord, sentence: str) -> bool:
@@ -3415,7 +3456,64 @@ def _bold_issue_detected(record: NoteRecord, sentence: str) -> bool:
             + _mixed_form_candidates(record.get("Expression") or "", record.get("reading") or "")
             if c
         )
-    return folded_span not in wanted
+    if folded_span in wanted:
+        return False
+    # Inflected-but-correct spans (読む -> 読め) share a stem with the word.
+    # Detection only counts — it never writes — so a shared stem counts as
+    # recognized: a ≥2-char common prefix, or one shared leading kanji.
+    # The solver still proves these with morphology at fix time.
+    for cand in wanted:
+        prefix = 0
+        for a, b in zip(folded_span, cand, strict=False):
+            if a != b:
+                break
+            prefix += 1
+        if prefix >= 2 or (prefix == 1 and _KANJI_HINT_RE.match(folded_span[:1])):
+            return False
+    return True
+
+
+def _ruby_protected(ruby: str, sentence: str) -> bool:
+    """User-authored ruby context the regeneration tier must not clobber.
+
+    Mirrors the Q-D11 guard in :func:`_furigana_write_for` (speaker tags
+    kept only in the ruby, enclosing/inserted user context) so detection
+    does not flag protected rubies as mismatches.
+    """
+    base = furigana_base(ruby)
+    ruby_speaker = bool(re.search(r"[（(][^()（）\n]{1,16}[)）]", base))
+    sent_speaker = bool(re.search(r"[（(][^()（）\n]{1,16}[)）]", sentence))
+    if ruby_speaker and not sent_speaker:
+        return True
+    norm_sent = norm_sentence_match(sentence)
+    norm_base = norm_sentence_match(base)
+    if len(norm_base) > len(norm_sent) and norm_sent in norm_base:
+        return True
+    return _has_inserted_user_context(norm_sent, norm_base)
+
+
+def _expression_mismatch_detected(record: NoteRecord) -> bool:
+    """Solver-shaped expression issues, without morphology.
+
+    Flags markup-only cleanup, kanji completion, and kanji-sequence
+    inflection normalization (the solver's non-morphology shapes, Q-D12).
+    Refused shapes — kana preference (気付き → 気づき), different-kanji
+    substitution — and morphology-only kana lemma cases are not flagged.
+    """
+    base = furigana_base(record.get("furigana") or "")
+    if not base or not _expression_is_word_like(base):
+        return False
+    expr_raw = record.get("Expression") or ""
+    rendered = strip_renderable(expr_raw).strip()
+    if rendered == base:
+        return expr_raw.strip() != rendered  # markup-only cleanup owed
+    base_kanji = _KANJI_HINT_RE.findall(base)
+    if not base_kanji:
+        return False
+    expr_kanji = _KANJI_HINT_RE.findall(rendered)
+    if set(expr_kanji) < set(base_kanji):
+        return True  # kanji completion owed
+    return bool(expr_kanji) and base_kanji == expr_kanji  # inflection normalization
 
 
 def detect_issues(
@@ -3432,7 +3530,14 @@ def detect_issues(
     Opted-out notes are counted separately and never flagged.
     """
     optout = cfg.get("optout_tag", "no-autofill")
-    scene_fill_fields = tuple(cfg.get("scene_fill_fields", DEFAULT_SCENE_FILL_FIELDS))
+    # Translation is excluded: most of the deck legitimately has none and
+    # the solver fills it only on sentence correspondence (Q-D19), so its
+    # absence is not an actionable issue (measured ≈99% of cards).
+    scene_fill_fields = tuple(
+        f
+        for f in tuple(cfg.get("scene_fill_fields", DEFAULT_SCENE_FILL_FIELDS))
+        if f != "Translation"
+    )
     word_fill_fields = tuple(cfg.get("word_fill_fields", ()))
     definition_fields = tuple(cfg.get("definition_fields", ("Definition", "Extended definition")))
     known_rules = tuple(
@@ -3485,15 +3590,15 @@ def detect_issues(
         if (
             sentence.strip()
             and ruby.strip()
+            and not _ruby_protected(ruby, sentence)
             and (
-                "[" not in ruby
+                ("[" not in ruby and bool(_KANJI_HINT_RE.search(sentence)))
                 or not furigana_base_matches(ruby, sentence)
                 or not furigana_format_matches(ruby, sentence)
             )
         ):
             found.add("ruby-mismatch")
-        base = furigana_base(record.get("furigana") or "")
-        if base and (record.get("Expression") or "").strip() != base:
+        if _expression_mismatch_detected(record):
             found.add("expression-mismatch")
         if any(is_empty_glossary_shell(record.get(f) or "") for f in definition_fields):
             found.add("definition-shell")
@@ -3509,12 +3614,16 @@ def detect_issues(
         for category in DETECTION_CATEGORIES
         if (count := sum(1 for flags in flags_by_note.values() if category in flags))
     }
+    actionable = frozenset(ACTIONABLE_CATEGORIES)
     return DetectionReport(
         flags_by_note=flags_by_note,
         category_counts=category_counts,
-        cards_with_issues=len(flags_by_note),
+        cards_with_issues=sum(
+            1 for flags in flags_by_note.values() if not actionable.isdisjoint(flags)
+        ),
         total=total,
         opted_out=opted_out,
+        any_flagged=len(flags_by_note),
     )
 
 

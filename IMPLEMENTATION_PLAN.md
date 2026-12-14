@@ -765,6 +765,28 @@ below, never as silent scope creep inside a coding session.
   unchanged. No collection edit; live pass is the owner's next dry run
   (detection counts will differ from the old solved counts by design).
 
+- **T59 — Detection calibration v2 (owner report 2026-12-14: detection
+  said ~100% of cards need fixing).** Read-only 2,000-note deck samples
+  (older + newest) showed the v1 categories measuring conditions, not
+  solver actions: `Translation`-empty alone is 89–99% of the deck,
+  morph-only-correct inflected bolds flagged as wrong, refused
+  expression shapes flagged, protected user ruby flagged. Recalibrated
+  `detect_issues`: Translation excluded from missing-scene-field;
+  flags split ACTIONABLE (headline + Fix enablement) vs INFORMATIONAL
+  (empty word fields, blank definition, blob source, word-audio scene —
+  shown as "also detected (needs a sibling)", never counted); ruby
+  mismatch mirrors the Q-D11 protected-context guard and only flags
+  bracket-less rubies on kanji-bearing sentences; bold recognition adds
+  stem-sharing (≥2-char prefix, or one shared leading kanji) for
+  inflected forms; expression flags cover only solver shapes without
+  morphology (markup-only, kanji completion, kanji-sequence
+  inflection). After: actionable headline 89%/92% on older/recent
+  samples (solver pass-1 preview was 83% whole-deck; detection counts
+  conditions ≈ fixpoint-final writes). QUALITY Q-C13 amended; pinned
+  in `tests/test_plan.py` (translation-only gap, protected ruby,
+  inflected stem, refused expression shape, actionable split). No
+  collection edit.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

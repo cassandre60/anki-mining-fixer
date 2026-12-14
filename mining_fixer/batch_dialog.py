@@ -63,6 +63,7 @@ from .collection_io import (
     write_detection_report,
 )
 from .matching import NoteRecord
+from .plan import INFORMATIONAL_CATEGORIES
 from .report import (
     GLANCE_LIMIT,
     apply_result_lines,
@@ -317,7 +318,10 @@ class BatchDialog(QDialog):
         breakdown = detection_breakdown(report)
         if breakdown:
             parts.append(f"detected: {breakdown}")
-        clean = report.total - report.cards_with_issues - report.opted_out
+        informational = detection_breakdown(report, INFORMATIONAL_CATEGORIES)
+        if informational:
+            parts.append(f"also detected (needs a sibling): {informational}")
+        clean = report.total - report.any_flagged - report.opted_out
         if clean:
             parts.append(f"{clean} with no detected issues")
         if report.opted_out:

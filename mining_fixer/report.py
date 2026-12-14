@@ -13,7 +13,8 @@ from .fieldconfig import image_files, sound_files
 from .matching import NoteRecord
 from .normalize import strip_renderable
 from .plan import (
-    DETECTION_CATEGORIES,
+    ACTIONABLE_CATEGORIES,
+    INFORMATIONAL_CATEGORIES,
     OP_ADD_TAGS,
     OP_BOLD_CLOZE_WORD,
     OP_EXPAND_SENTENCE,
@@ -488,10 +489,13 @@ DETECTION_LABELS = {
 }
 
 
-def detection_breakdown(report: DetectionReport) -> str:
+def detection_breakdown(
+    report: DetectionReport,
+    categories: tuple[str, ...] = ACTIONABLE_CATEGORIES,
+) -> str:
     """Detected issues by category, in human words, detection order."""
     parts = []
-    for category in DETECTION_CATEGORIES:
+    for category in categories:
         count = report.category_counts.get(category, 0)
         if count:
             parts.append(f"{count} {DETECTION_LABELS.get(category, category)}")
@@ -550,7 +554,12 @@ def render_detection_summary(
         f"- with detected issues: {report.cards_with_issues} note(s)"
         + (f" — {breakdown}" if breakdown else "")
     )
-    clean = report.total - report.cards_with_issues - report.opted_out
+    informational = detection_breakdown(report, INFORMATIONAL_CATEGORIES)
+    if informational:
+        lines.append(
+            f"- also detected (fixable only if a sibling/source carries the value): {informational}"
+        )
+    clean = report.total - report.any_flagged - report.opted_out
     if clean:
         lines.append(f"- no detected issues: {clean} note(s)")
     if report.opted_out:

@@ -674,6 +674,24 @@ first, with the reason.
   counted, never flagged. Measured: whole-deck detection is a ~1s pure
   pass at 17.7k synthetic cards (vs ~8s engine-free full plan, ~20s on
   the author's deck with engines), plus the selected-records read.
+  Calibration (2026-12-14, read-only 2,000-note deck samples): the first
+  cut flagged ~100% of cards — `Translation`-empty alone is 89–99% of
+  the deck and is not an actionable issue (solver fills it only on
+  correspondence, Q-D19), so detection excludes it from
+  missing-scene-field. Flags split into ACTIONABLE categories (drive
+  the headline count and the Fix button) and INFORMATIONAL ones
+  (empty word fields, blank definition, blob source, word-audio scene:
+  real gaps, fixable only when a sibling/source carries the value —
+  shown, never counted as issues). Actionable checks mirror the
+  solver's own guards where pure: protected user-authored ruby context
+  (Q-D11) is not a mismatch, inflected bolds sharing the word's stem
+  are not bold issues, and expression flags cover only the shapes the
+  solver accepts without morphology (markup-only cleanup, kanji
+  completion, kanji-sequence inflection). After calibration the
+  actionable headline is 89%/92% on older/recent samples vs the
+  solver's whole-deck pass-1 preview at 83% (fixpoint-final touches
+  more, e.g. shell-clear-then-trim cascades — detection counts
+  conditions, ≈ fixpoint-final writes, not pass-1 rows).
 
 ## Apply behaviour
 

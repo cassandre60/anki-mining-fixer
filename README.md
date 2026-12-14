@@ -276,7 +276,10 @@ nothing left to do get the `auto-filled` tag; a half-fixed card does not.
   with the selection: at 40 rows it stops and points at the report. Detection
   counts are a superset of what solving will change (some detected issues
   turn out unfixable then — no scene parent, disagreeing sources — and the
-  apply report gives the exact outcome). **Click
+  apply report gives the exact outcome). Gaps that depend on a sibling
+  existing (a missing pitch accent, a blank definition, a blob source) are
+  shown separately as “also detected” and don't count toward the headline.
+  **Click
   any line in either list to see that card firsthand**: the card opens in
   the Browser in front of this window (its editor shows the fields; the
   editor's preview shows the rendered card) — close or minimise the

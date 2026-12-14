@@ -4692,8 +4692,13 @@ def test_detection_flags_each_issue_category():
     assert "definition-shell" in report.flags_by_note[11]
     assert "definition-breaks" in report.flags_by_note[12]
     assert "blank-definition" in report.flags_by_note[13]
-    assert report.cards_with_issues == len(variants)
+    # Headline counts ACTIONABLE flags only (Q-C13 v2): variants 3/4/5/13
+    # carry informational-only flags (blob source, word audio, pitch
+    # accent, blank definition) and stay out of cards_with_issues.
+    assert report.any_flagged == len(variants)
+    assert report.cards_with_issues == 8
     assert report.category_counts["missing-scene-field"] == 1
+    assert report.category_counts["blob-or-missing-source"] == 1
     assert report.total == 14
 
 
@@ -4710,6 +4715,71 @@ def test_detection_never_misses_a_card_the_solver_writes():
     plan = build_plan([arrow], DETECT_CFG, scope_note_ids=[21])
     assert plan.writes  # solver really writes this card
     assert 21 in detect_issues([arrow], DETECT_CFG).flags_by_note
+
+
+def test_detection_ignores_translation_only_gap():
+    # Calibration (owner report 2026-12-14: detection said ~100%):
+    # Translation-empty is the deck's norm (≈99% of sampled cards) and the
+    # solver fills it only on correspondence (Q-D19) — not an issue.
+    from mining_fixer.plan import detect_issues
+
+    card = _detect_card(31, Translation="")
+    report = detect_issues([card], DETECT_CFG)
+    assert 31 not in report.flags_by_note
+
+
+def test_detection_does_not_flag_protected_ruby_context():
+    # Speaker context kept only in the ruby is user-authored (Q-D11): the
+    # solver will not regenerate it, so detection must not flag it.
+    from mining_fixer.plan import detect_issues
+
+    card = _detect_card(
+        32,
+        Expression="正月",
+        reading="しょうがつ",
+        furigana="正月[しょうがつ]",
+        Sentence="正月になったらみんなに腹いっぱい食べさせてやりたいし",
+        **{
+            "Sentence (furigana)": "（炭治郎）正月になったらみんなに腹いっぱい食べさせてやりたいし",
+            "cloze-body": "正月",
+        },
+    )
+    report = detect_issues([card], DETECT_CFG)
+    assert "ruby-mismatch" not in report.flags_by_note.get(32, ())
+
+
+def test_detection_recognizes_inflected_bold_by_stem():
+    # 読む -> 読め: a correctly inflected bold shares its stem with the
+    # word; detection must not flag it (the solver proves it by morphology).
+    from mining_fixer.plan import detect_issues
+
+    card = _detect_card(
+        33,
+        Expression="読む",
+        reading="よむ",
+        furigana="読[よ]む",
+        Sentence="本を<b>読め</b>。",
+        **{"cloze-body": "読む", "Sentence (furigana)": "本を読め。"},
+    )
+    report = detect_issues([card], DETECT_CFG)
+    assert "bold" not in report.flags_by_note.get(33, ())
+
+
+def test_detection_skips_refused_expression_shapes():
+    # 気付き -> 気づき is a kanji-dropping kana preference the solver
+    # refuses (Q-D12): detection must not count it as an issue.
+    from mining_fixer.plan import detect_issues
+
+    card = _detect_card(
+        34,
+        Expression="気付き",
+        reading="きづき",
+        furigana="気[き]づき",
+        Sentence="彼に<b>気付き</b>を促した。",
+        **{"cloze-body": "気付き", "Sentence (furigana)": "彼に気付きを促した。"},
+    )
+    report = detect_issues([card], DETECT_CFG)
+    assert "expression-mismatch" not in report.flags_by_note.get(34, ())
 
 
 def test_detection_reports_progress():
