@@ -443,6 +443,12 @@ python3 -m pytest                      # the gate itself
   - `tests/test_background_plan.py::test_background_plan_forwards_planning_progress`
     asserts the dialog's progress callback reaches the worker's
     `plan_preview`.
+  - `tests/test_plan.py::test_neighbour_expansion_reports_progress` and
+    `::test_prepared_sources_reports_progress` pin the phase-progress
+    callbacks, and
+    `::test_neighbour_expansion_adds_siblings_of_an_already_selected_parent`
+    pins that the unselected-only candidate scans still add a selected
+    parent's siblings (the equivalence the optimisation relies on).
 
 ## Fail-to-pass for bug fixes
 

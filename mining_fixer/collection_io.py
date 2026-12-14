@@ -473,6 +473,8 @@ def plan_preview(
     deck_name = str(cfg.get("deck_name") or "")
     note_type_name = str(cfg.get("note_type_name") or "")
     if records is None:
+        if progress is not None:
+            progress("Reading deck", 0, 1)
         loaded = deck_records(col, deck_name, note_type_name)
         if loaded is None:
             return Preview(error=f"Deck “{deck_name}” or note type “{note_type_name}” not found.")
@@ -481,6 +483,8 @@ def plan_preview(
                 error=f"No notes in deck “{deck_name}” use note type “{note_type_name}”."
             )
         records = loaded
+        if progress is not None:
+            progress("Reading deck", 1, 1)
     else:
         records = list(records)
     # Snapshot before scope expansion mutates `records`; a per-epoch caller can
@@ -532,19 +536,21 @@ def plan_preview(
         # from outside the deck is appended to `records` above, so rebuild.
         sources = None
     if sources is None:
-        sources = PreparedSources.build(records, cfg, checker.exists)
+        sources = PreparedSources.build(records, cfg, checker.exists, progress=progress)
 
     selection_scope = list(scope)
     neighbours: list[int] = []
     word_duplicates: list[int] = []
     if expand_neighbours and bool(cfg.get("fix_neighbours", True)):
-        expanded = expand_scope_with_neighbours(records, cfg, selection_scope, sources=sources)
+        expanded = expand_scope_with_neighbours(
+            records, cfg, selection_scope, sources=sources, progress=progress
+        )
         neighbours = [nid for nid in expanded if nid not in selection_scope]
         if neighbours:
             scope_label += f" · {len(neighbours)} neighbour(s) added from the same subtitle line"
     if expand_definition_duplicates:
         expanded = expand_scope_with_definition_duplicates(
-            records, cfg, selection_scope, sources=sources
+            records, cfg, selection_scope, sources=sources, progress=progress
         )
         word_duplicates = [nid for nid in expanded if nid not in selection_scope]
         if word_duplicates:

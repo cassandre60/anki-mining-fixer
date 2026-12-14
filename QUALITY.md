@@ -928,17 +928,25 @@ first, with the reason.
      made whole-deck planning take minutes) is refused. Planned writes are
      unchanged; a card needing no regeneration no longer collects a
      spurious engine-failure reason.
-  8. **Long plans report progress; whole-deck selections skip the scope
-     expansions:** `build_plan` accepts a `(label, done, total)` progress
-     callback (every 200 targets), threaded by `plan_preview` /
+  8. **Long plans report progress through every phase; whole-deck
+     selections skip or shrink the scope expansions:** `build_plan`
+     accepts a `(label, done, total)` progress callback (every 200
+     targets), threaded by `plan_preview` (which also reports "Reading
+     deck", `PreparedSources` indexing, both scope expansions per 500
+     selected cards, and scene-parent indexing) and
      `plan_preview_in_background` (worker-thread safe: the dialogs
-     enqueue and poll it onto their status label; the synchronous fallback
-     repaints directly), so a 20k-card plan shows movement instead of an
-     endless "Planning…". When the selection already covers every record,
+     enqueue and poll it onto their status label, phase label included;
+     the synchronous fallback repaints directly), so a 20k-card plan
+     shows movement — and which phase is slow — instead of an endless
+     "Planning…". When the selection already covers every record,
      `expand_scope_with_neighbours` and
      `expand_scope_with_definition_duplicates` return it unchanged without
      the window scan (identity semantics — nothing can be added — measured
-     24.6s → 0.00s at 8k dense synthetic records).
+     24.6s → 0.00s at 8k dense synthetic records); near-whole-deck
+     selections scan only *unselected* candidates (selected ones are
+     no-ops for the candidate branches, and selected parents are still
+     collected via the parent index), measured 0.37s at 7,900/8,000
+     selected on the same dense synthetic deck.
 
 ## System
 

@@ -3007,13 +3007,20 @@ class PreparedSources:
         records: Iterable[NoteRecord],
         cfg: dict,
         media_exists=None,
+        *,
+        progress: Callable[[str, int, int], None] | None = None,
     ) -> PreparedSources:
         """Derive every deck-wide structure once.
 
         ``media_exists`` gates scene parents exactly as :func:`build_plan`
         does, so a plan built from these sources filters the same parents.
+        ``progress`` (optional) reports ``("Indexing deck sources", done,
+        total)`` so a whole-deck build is visible instead of silent (Q-P1).
         """
         snapshot = tuple(sorted(records, key=lambda r: r.note_id))
+        total_records = len(snapshot)
+        if progress is not None:
+            progress("Indexing deck sources", 0, total_records)
         by_id = {r.note_id: r for r in snapshot}
         cache: dict[int, str] = {}
         if bool(cfg.get("batch_strip_inline_readings", True)):
@@ -3022,7 +3029,9 @@ class PreparedSources:
             # a card whose parent still carries 本町(ほんちゅう) is *not*
             # contained in that parent's block, so the whole scene is missed
             # (issue #20).
-            for record in snapshot:
+            for position, record in enumerate(snapshot, 1):
+                if progress is not None and position % 5000 == 0:
+                    progress("Indexing deck sources", position, total_records)
                 sentence = record.get("Sentence") or ""
                 if "(" not in sentence and "\uff08" not in sentence:
                     continue
@@ -3053,7 +3062,7 @@ class PreparedSources:
             for filename in sound_files(record.get("Sentence Audio")):
                 audio_parents.setdefault(filename, []).append(record)
 
-        return cls(
+        sources = cls(
             records=snapshot,
             by_id=by_id,
             parents_by_id=parents_by_id,
@@ -3063,6 +3072,9 @@ class PreparedSources:
             cache=cache,
             sorted_ids=tuple(sorted(by_id)),
         )
+        if progress is not None:
+            progress("Indexing deck sources", total_records, total_records)
+        return sources
 
 
 def expand_scope_with_neighbours(
@@ -3071,6 +3083,7 @@ def expand_scope_with_neighbours(
     selected_ids: Iterable[int],
     *,
     sources: PreparedSources | None = None,
+    progress: Callable[[str, int, int], None] | None = None,
 ) -> list[int]:
     """Expand a selection to include same-subtitle-line neighbours (B12).
 
@@ -3105,11 +3118,9 @@ def expand_scope_with_neighbours(
 
     if sources is None:
         sorted_records = tuple(sorted(records, key=lambda r: r.note_id))
-        sorted_ids: Sequence[int] = tuple(r.note_id for r in sorted_records)
         norm_cache: dict[int, str] = {}
     else:
         sorted_records = sources.records
-        sorted_ids = sources.sorted_ids
         norm_cache = sources.cache
     audio_cache: dict[int, frozenset[str]] = {}
 
@@ -3146,19 +3157,32 @@ def expand_scope_with_neighbours(
             return
         added.add(nid)
 
-    for sid in base_scope:
-        sel = by_id[sid]
-        lo = bisect.bisect_left(sorted_ids, sid - window_ms)
-        hi = bisect.bisect_right(sorted_ids, sid + window_ms)
-        window_recs = sorted_records[lo:hi]
+    # Candidate scans run over the *unselected* records only, and the parent
+    # search over audio-bearing records only. Both preserve the added set
+    # exactly: branches that only consider() candidates no-op on selected
+    # ones, and the parent collection below still sees selected parents
+    # (their siblings are added through them). For a near-whole-deck
+    # selection this turns a quadratic window scan into work proportional
+    # to the unselected remainder (Q-P1).
+    candidate_records = tuple(r for r in sorted_records if r.note_id not in seen)
+    candidate_ids: Sequence[int] = tuple(r.note_id for r in candidate_records)
+    parent_records = tuple(r for r in sorted_records if scene_audio_files(r))
+    parent_ids: Sequence[int] = tuple(r.note_id for r in parent_records)
 
+    total_selected = len(base_scope)
+    for position, sid in enumerate(base_scope, 1):
+        if progress is not None and (
+            position == 1 or position % 500 == 0 or position == total_selected
+        ):
+            progress("Finding same-line neighbours", position, total_selected)
+        sel = by_id[sid]
         sel_audio = scene_audio_files(sel)
         sel_key = line_key(sel)
 
         if sel_audio:
-            for r in window_recs:
-                if r.note_id == sid or r.note_id in seen:
-                    continue  # already a target: consider() would no-op
+            lo = bisect.bisect_left(candidate_ids, sid - window_ms)
+            hi = bisect.bisect_right(candidate_ids, sid + window_ms)
+            for r in candidate_records[lo:hi]:
                 r_audio = scene_audio_files(r)
                 if sel_audio & r_audio or (
                     is_empty(r.get("Sentence Audio"))
@@ -3172,22 +3196,25 @@ def expand_scope_with_neighbours(
             # inside the window, plus their same-line siblings (bounded to sid's window).
             matched_parents: list[NoteRecord] = []
             parent_audio: set[str] = set()
-            for r in window_recs:
+            lo = bisect.bisect_left(parent_ids, sid - window_ms)
+            hi = bisect.bisect_right(parent_ids, sid + window_ms)
+            for r in parent_records[lo:hi]:
                 if r.note_id == sid:
                     continue
-                r_audio = scene_audio_files(r)
                 r_key = line_key(r)
-                if r_audio:
-                    if len(r_key) >= min_len and sel_key in r_key:
-                        consider(r)
-                        matched_parents.append(r)
-                        parent_audio.update(r_audio)
-                elif len(sel_key) >= min_len and r_key == sel_key:
+                if len(r_key) >= min_len and sel_key in r_key:
                     consider(r)
+                    matched_parents.append(r)
+                    parent_audio.update(scene_audio_files(r))
+            lo = bisect.bisect_left(candidate_ids, sid - window_ms)
+            hi = bisect.bisect_right(candidate_ids, sid + window_ms)
+            window_candidates = candidate_records[lo:hi]
+            if len(sel_key) >= min_len:
+                for r in window_candidates:
+                    if not scene_audio_files(r) and line_key(r) == sel_key:
+                        consider(r)
             if matched_parents:
-                for r in window_recs:
-                    if r.note_id == sid or r.note_id in seen:
-                        continue  # already a target: consider() would no-op
+                for r in window_candidates:
                     r_audio = scene_audio_files(r)
                     if r_audio & parent_audio:
                         consider(r)
@@ -3207,6 +3234,7 @@ def expand_scope_with_definition_duplicates(
     selected_ids: Iterable[int],
     *,
     sources: PreparedSources | None = None,
+    progress: Callable[[str, int, int], None] | None = None,
 ) -> list[int]:
     """Add the same-word duplicates whose empty ``Definition`` this run fills.
 
@@ -3235,7 +3263,12 @@ def expand_scope_with_definition_duplicates(
     optout = cfg.get("optout_tag", "no-autofill")
     seen = set(base_scope)
     added: set[int] = set()
-    for sid in base_scope:
+    total_selected = len(base_scope)
+    for position, sid in enumerate(base_scope, 1):
+        if progress is not None and (
+            position == 1 or position % 500 == 0 or position == total_selected
+        ):
+            progress("Finding same-word duplicates", position, total_selected)
         selected = by_id[sid]
         key = word_key(
             selected.get("Expression"), selected.get("reading"), selected.get("furigana")
@@ -3452,7 +3485,7 @@ def build_plan(
     window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
     min_len = int(cfg.get("min_sentence_len", 6))
     if sources is None:
-        sources = PreparedSources.build(records, cfg, media_exists)
+        sources = PreparedSources.build(records, cfg, media_exists, progress=progress)
     cache = sources.cache
     by_id = sources.by_id
     parents_by_id = sources.parents_by_id
@@ -3536,11 +3569,15 @@ def build_plan(
                 lo = bisect.bisect_left(sorted_pids, t.note_id - window_ms)
                 hi = bisect.bisect_right(sorted_pids, t.note_id + window_ms)
                 candidate_pids.update(sorted_pids[lo:hi])
+            if progress is not None:
+                progress("Indexing scene parents", 0, 1)
             if len(candidate_pids) < len(parents_by_id):
                 candidate_parents = {pid: parents_by_id[pid] for pid in candidate_pids}
                 parent_index = SceneParentIndex.from_parents(candidate_parents, cache)
             else:
                 parent_index = SceneParentIndex.from_parents(parents_by_id, cache)
+            if progress is not None:
+                progress("Indexing scene parents", 1, 1)
 
     total_targets = len(scope)
     for index, target in enumerate(scope, 1):

@@ -2576,17 +2576,20 @@ def test_build_plan_reports_progress():
     records = [
         _regen_card(i, "見出しはこうニャ！", furigana="見出[みだ]しはこうニャ！") for i in (1, 2, 3)
     ]
-    seen: list[tuple[int, int]] = []
+    seen: list[tuple[str, int, int]] = []
     build_plan(
         records,
         REGEN_CFG,
         scope_note_ids=[1, 2, 3],
         furigana_generator=_generator("見出[みだ]しはこうニャ！"),
-        progress=lambda _label, done, total: seen.append((done, total)),
+        progress=lambda label, done, total: seen.append((label, done, total)),
     )
-    assert seen[0] == (1, 3)
-    assert seen[-1] == (3, 3)
-    assert [done for done, _total in seen] == sorted(done for done, _total in seen)
+    # PreparedSources indexing reports first; the per-card phase follows.
+    assert seen[0] == ("Indexing deck sources", 0, 3)
+    planning = [(done, total) for label, done, total in seen if label == "Planning cards"]
+    assert planning[0] == (1, 3)
+    assert planning[-1] == (3, 3)
+    assert [done for done, _total in planning] == sorted(done for done, _total in planning)
 
 
 def test_regeneration_protects_user_authored_ruby_context():
@@ -4516,6 +4519,44 @@ def test_neighbour_expansion_short_circuits_when_the_selection_covers_every_reco
     assert expand_scope_with_definition_duplicates(
         [selected, sibling], CFG, [1_000_000, 1_000_050]
     ) == [1_000_000, 1_000_050]
+
+
+def test_neighbour_expansion_adds_siblings_of_an_already_selected_parent():
+    # The candidate scans run over unselected records only (Q-P1), but a
+    # selected parent must still contribute its same-line siblings — via
+    # the parent index in the fragment branch and via its own iteration.
+    parent = _scene_card(1_000_000, "scene.mp3", "あそこの本町通りの十字路のとこ")
+    fragment = _scene_card(1_000_060, "", "あそこの本町通り")
+    sibling = _scene_card(1_000_120, "scene.mp3", "あそこの本町通りの十字路のとこ")
+    scope = expand_scope_with_neighbours([parent, fragment, sibling], CFG, [1_000_000, 1_000_060])
+    assert scope == [1_000_000, 1_000_060, 1_000_120]
+
+
+def test_neighbour_expansion_reports_progress():
+    records = [
+        _scene_card(1_000_000 + i * 1000, "scene.mp3", "あそこの本町通りの十字路") for i in range(3)
+    ]
+    seen: list[tuple[str, int, int]] = []
+    expand_scope_with_neighbours(
+        records,
+        CFG,
+        [1_000_000],
+        progress=lambda label, done, total: seen.append((label, done, total)),
+    )
+    assert seen == [("Finding same-line neighbours", 1, 1)]
+
+
+def test_prepared_sources_reports_progress():
+    seen: list[tuple[str, int, int]] = []
+    records = [
+        _scene_card(1_000_000, "scene.mp3", "あそこの本町通りの十字路"),
+        _scene_card(1_001_000, "other.mp3", "まったく別の場面の台詞です"),
+    ]
+    PreparedSources.build(
+        records, CFG, progress=lambda label, done, total: seen.append((label, done, total))
+    )
+    assert seen[0] == ("Indexing deck sources", 0, 2)
+    assert seen[-1] == ("Indexing deck sources", 2, 2)
 
 
 def test_neighbour_expansion_adds_a_fragment_child_and_its_parent():

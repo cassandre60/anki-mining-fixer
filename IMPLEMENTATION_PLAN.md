@@ -697,6 +697,19 @@ below, never as silent scope creep inside a coding session.
   progress-reporting, full-cover short-circuit — the first three fail
   pre-fix) and `tests/test_background_plan.py` (progress forwarding). No
   collection edit; live whole-deck timing is the owner's next dry run.
+  **Follow-up same day (owner: still no progress shown after restart):**
+  the dialog poll logic was sound (headless simulation), but progress
+  only started at the per-card loop — the phases before it (deck read,
+  source indexing, both scope expansions, parent indexing) reported
+  nothing, and a selection that was not literally 100% of the deck fell
+  off the short-circuit into the quadratic window scan, frozen label and
+  all. `plan_preview` now reports every phase (expansions per 500
+  selected cards, source indexing per 5,000 records), the dialogs render
+  the phase label, and the neighbour expansion scans only unselected
+  candidates plus an audio-bearing parent index (added set unchanged —
+  selected parents still contribute siblings; pinned by
+  `test_neighbour_expansion_adds_siblings_of_an_already_selected_parent`),
+  0.37s at 7,900/8,000 selected on the dense synthetic deck.
 
 ## Backlog
 

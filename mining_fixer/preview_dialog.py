@@ -506,19 +506,24 @@ class PreviewDialog(QDialog):
             if item[0] == self._progress_token:
                 latest = item
         if latest is not None and self._busy and not self._closed:
-            self._show_planning_progress(latest[2], latest[3])
+            self._show_planning_progress(latest[1], latest[2], latest[3])
 
-    def _show_planning_progress(self, done: int, total: int) -> None:
-        if total:
+    def _show_planning_progress(self, label: str, done: int, total: int) -> None:
+        if label and label != "Planning cards":
+            if total > 1:
+                self.status.setText(f"{label}… {done:,} of {total:,}")
+            else:
+                self.status.setText(f"{label}…")
+        elif total:
             self.status.setText(f"Planning… {done:,} of {total:,} cards")
         else:
             self.status.setText("Planning…")
 
-    def _sync_planning_progress(self, _label: str, done: int, total: int) -> None:
+    def _sync_planning_progress(self, label: str, done: int, total: int) -> None:
         """Synchronous-fallback progress (UI thread): repaint as we go."""
         if self._closed:
             return
-        self._show_planning_progress(done, total)
+        self._show_planning_progress(label, done, total)
         with contextlib.suppress(Exception):
             from aqt.qt import QApplication
 
