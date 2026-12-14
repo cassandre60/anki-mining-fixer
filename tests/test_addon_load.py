@@ -325,13 +325,16 @@ def test_preview_dialog_imports_with_real_anki():
     _purge("mining_fixer.preview_dialog")
 
 
-def test_batch_dialog_runs_non_modal_so_a_row_click_can_hide_it():
-    # Regression pin (owner report 2026-12-14: "works but the window closes
-    # after clicking"): a QDialog run through exec() exits its event loop
-    # the moment it is hidden, so _on_row_clicked's hide() to let the
-    # Browser show the clicked card ended the dialog instead of parking
-    # it. open_batch_dialog must show() the dialog and drive it with an
-    # explicit QEventLoop, never dialog.exec().
+def test_batch_dialog_runs_non_modal_and_never_hides_for_the_browser():
+    # Regression pin (owner reports 2026-12-14: "works but the window
+    # closes after clicking", twice): a QDialog run through exec() exits
+    # its event loop the moment it is hidden, and hiding parks the window
+    # on return-path machinery (poll the Browser closed, then show) that
+    # proved unreliable in real Anki. The window must instead run
+    # non-modal — open_batch_dialog show()es it and drives it with an
+    # explicit QEventLoop, never dialog.exec() — and a row click must
+    # never hide it at all: the Browser comes front and the batch window
+    # simply waits behind it.
     source = (
         Path(__file__).resolve().parent.parent / "mining_fixer" / "batch_dialog.py"
     ).read_text(encoding="utf-8")
@@ -351,6 +354,25 @@ def test_batch_dialog_runs_non_modal_so_a_row_click_can_hide_it():
     assert ("dialog", "exec") not in method_calls
     assert ("dialog", "show") in method_calls
     assert "QEventLoop" in source
+
+    dialog_class = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef) and node.name == "BatchDialog"
+    )
+    click_handler = next(
+        node
+        for node in dialog_class.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_on_row_clicked"
+    )
+    click_calls: list[tuple[str, str]] = []
+    for node in ast.walk(click_handler):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        target = node.func.value
+        if isinstance(target, ast.Name):
+            click_calls.append((target.id, node.func.attr))
+    assert ("self", "hide") not in click_calls
 
 
 def test_batch_dialog_imports_with_real_anki():

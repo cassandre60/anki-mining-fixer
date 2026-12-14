@@ -885,9 +885,12 @@ first, with the reason.
   via `DialogManager.open` with a note-id search and the note's first card
   selected), so the card can be inspected before a bulk run is committed.
   The batch window is shown non-modally (``open_batch_dialog`` drives it
-  with an explicit `QEventLoop`): an `exec()` dialog exits its loop on
-  hide, so it could never come back. It hides while the Browser is open
-  and returns when the Browser closes; its lists and plan state survive. Opening
+  with an explicit `QEventLoop`) and a row click never hides or closes
+  it: an `exec()` dialog would block the Browser entirely, and hiding one
+  exits its loop and closes it — hide/show parking was tried twice and
+  the window was gone on the first click both times (owner reports
+  2026-12-14). The Browser comes front and the batch window waits behind
+  it, lists and plan state untouched. Opening
   a card never writes to the collection — the only writes are the user's own
   edits in the Browser — and Apply still re-asserts every row against the
   live collection, so an edit made while inspecting a card is guarded

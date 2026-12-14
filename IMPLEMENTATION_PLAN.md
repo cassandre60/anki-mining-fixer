@@ -1008,11 +1008,12 @@ below, never as silent scope creep inside a coding session.
   none and opens nothing) and `collection_io.open_note_in_browser` goes
   through `DialogManager.open` with a note-id search and the note's first
   card selected. The window is shown non-modally (`open_batch_dialog`
-  drives it with an explicit `QEventLoop`): an `exec()` dialog exits its
-  loop on hide, which closed the first version on the first row click
-  (owner report 2026-12-14). It hides while the Browser is open and a
-  200 ms timer (`_maybe_return_from_browser`) shows it again when the
-  Browser's `DialogManager` entry clears; lists and plan state survive.
+  drives it with an explicit `QEventLoop`) and a row click never hides
+  it: an `exec()` dialog would block the Browser, and hiding one exits
+  its loop and closes it — hide/show parking closed the window on the
+  first click in both shipped attempts (owner reports 2026-12-14), so
+  the Browser now simply comes front and the batch window waits behind
+  it, lists and plan state untouched.
   Opening writes nothing, and Apply still re-asserts rows against the live
   collection, so an edit made while inspecting is guarded normally.
   `tests/test_report_summary.py` pins the line/note-id pairing and

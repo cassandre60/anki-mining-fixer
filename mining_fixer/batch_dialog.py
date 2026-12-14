@@ -14,9 +14,10 @@ scope state, so the neighbour checkbox never blocks the UI thread.
 Every glance-list row carries its note id: clicking a row opens that card
 in the Browser so it can be seen firsthand before a bulk run is committed
 (QUALITY Q-A14). The window therefore runs non-modal (see
-``open_batch_dialog``): it hides while the Browser is open and returns
-when the Browser closes, which an ``exec()`` dialog cannot do — hiding
-one exits its event loop and closes it. Opening a card writes nothing.
+``open_batch_dialog``) and is never hidden for a row click: an ``exec()``
+dialog would block the Browser, and hiding one exits its event loop and
+closes it. The Browser comes front; this window waits behind it. Opening
+a card writes nothing.
 """
 
 from __future__ import annotations
@@ -107,9 +108,6 @@ class BatchDialog(QDialog):
             | None
         ) = None
         self._left_total = 0
-        #: The Browser a clicked row opened, while this dialog waits hidden
-        #: for it to close (see ``_on_row_clicked``).
-        self._open_browser: object | None = None
         self._scope_label = ""
         self._queue: ReplanQueue[Preview] = ReplanQueue()
         self._closed = False
@@ -190,14 +188,6 @@ class BatchDialog(QDialog):
         self._replan_timer.setSingleShot(True)
         self._replan_timer.setInterval(120)
         self._replan_timer.timeout.connect(self._request_current_scope)
-
-        # While a clicked card is open in the Browser this dialog is hidden;
-        # this timer notices the Browser closing (its DialogManager entry
-        # clears) and brings the dialog back. Polling a dict lookup every
-        # 200 ms is cheaper than tracking the Browser's close lifecycle.
-        self._browser_return_timer = QTimer(self)
-        self._browser_return_timer.setInterval(200)
-        self._browser_return_timer.timeout.connect(self._maybe_return_from_browser)
 
         # Planning progress from the QueryOp worker thread: its callback
         # only enqueues (thread-safe, no Qt), this timer drains the newest
@@ -462,56 +452,31 @@ class BatchDialog(QDialog):
         """Open the clicked row's card in the Browser, firsthand.
 
         The window runs non-modal (see ``open_batch_dialog``) precisely so
-        it can do this: it hides — widget, lists and plan state survive —
-        and ``_maybe_return_from_browser`` shows it again once the Browser
-        closes. (An ``exec()`` dialog would exit its loop on hide and be
-        gone for good; that was the first version's bug.) Nothing is
-        written here: inspecting a card (even editing it in the Browser)
-        cannot stale-proof the run,
-        because Apply re-asserts every row against the live collection.
-        The "… and N more" overflow rows carry no note id and do nothing.
+        the Browser can be used alongside it, and this handler never hides
+        or closes the window: hiding an ``exec()`` dialog exits its loop
+        and closes it (the first versions' bug, twice reported), and
+        parking on hide/show machinery proved just as fragile. The
+        Browser is raised above this window, which waits behind it exactly
+        as it was — close or minimise the Browser, or click this window,
+        to come back. Nothing is written here: inspecting a card (even
+        editing it in the Browser) cannot stale-proof the run, because
+        Apply re-asserts every row against the live collection. The
+        "… and N more" overflow rows carry no note id and do nothing.
         """
         note_id = row_item.data(Qt.ItemDataRole.UserRole)
-        if (
-            not isinstance(note_id, int)
-            or isinstance(note_id, bool)
-            or self._open_browser is not None
-            or self._closed
-        ):
+        if not isinstance(note_id, int) or isinstance(note_id, bool) or self._closed:
             return
         browser = open_note_in_browser(self.col, note_id)
         if browser is None:
             showInfo(f"Could not open card {note_id} in the Browser.", parent=self)
             return
         self.browser = browser
-        self._open_browser = browser
-        self.hide()
-        self._browser_return_timer.start()
-
-    def _maybe_return_from_browser(self) -> None:
-        """Show the dialog again once the Browser it opened has closed."""
-        if self._open_browser is None:
-            self._browser_return_timer.stop()
-            return
-        try:
-            from aqt import dialogs
-
-            current = dialogs.getInstance("Browser")
-        except Exception:
-            return
-        if current is self._open_browser:
-            return
-        if self.browser is self._open_browser:
-            # The closed Browser's Qt wrapper is deleted soon after; drop
-            # the reference so the Apply flush cannot chase it.
-            self.browser = None
-        self._open_browser = None
-        self._browser_return_timer.stop()
-        if not self._closed:
-            self.show()
-            with contextlib.suppress(Exception):
-                self.raise_()
-                self.activateWindow()
+        # DialogManager.open already raises an existing Browser and a new
+        # one's constructor shows it; raise again so a Browser created
+        # behind this window still comes front. Best-effort only.
+        with contextlib.suppress(Exception):
+            browser.raise_()
+            browser.activateWindow()
 
     def _on_apply(self) -> None:
         if self.preview is None:
@@ -584,7 +549,6 @@ class BatchDialog(QDialog):
         self._closed = True
         self._replan_timer.stop()
         self._progress_timer.stop()
-        self._browser_return_timer.stop()
         super().done(result)
 
 
@@ -664,11 +628,13 @@ def open_batch_dialog(scope_note_ids=None, browser=None) -> None:
             browser = None
     dialog = BatchDialog(mw.col, load_config(), scope_note_ids, browser=browser, parent=mw)
     # Shown non-modally, driven by an explicit loop — NOT dialog.exec().
-    # exec() exits its event loop as soon as the dialog is hidden, and
-    # hiding is how a glance-row click parks this window while the clicked
-    # card is open in the Browser (QUALITY Q-A14); with exec() the window
-    # closed for good on the first row click. finished -> quit preserves
-    # the old exec() lifecycle for Apply (accept) and Close (reject).
+    # A glance-row click opens the clicked card in the Browser beside this
+    # window (QUALITY Q-A14): exec() would make the dialog modal and block
+    # the Browser entirely, and hiding an exec() dialog exits its loop and
+    # closes it (the first version's bug). Non-modal, the window is never
+    # hidden or closed for a row click; the Browser simply comes front.
+    # finished -> quit preserves the old exec() lifecycle for Apply
+    # (accept) and Close (reject).
     loop = QEventLoop()
     dialog.finished.connect(loop.quit)
     dialog.show()
