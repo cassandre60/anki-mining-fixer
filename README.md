@@ -37,11 +37,13 @@ and covered by tests, not just intended:
    - Bold markup repair (`bold_cloze_word`): when a card's `Sentence` has
      no bold term at all (its cloze-* hold dictionary-entry text instead
      of the subtitle span), the tested word is wrapped in `<b>` — but only
-     when it occurs exactly once, either verbatim from `cloze-body`,
+     when one candidate word is identified — verbatim from `cloze-body`,
      verbatim from the `Expression` itself, or as a reading-derived
      surface form (鬱病 + うつびょう → うつ病). Markup-only: the rendered
-     text is identical, verified per write. Two occurrences = never
-     guessed, reported as a warning instead. Expressions that look like a
+     text is identical, verified per write. If the chosen word occurs
+     several times, the first safe occurrence is bolded; several
+     *distinct* candidate words are never guessed and are reported
+     instead. Expressions that look like a
      whole clause (漢字は読めるようになりたいかな) are refused with a
      reason — never bolded — and audio-only listening cards are skipped
      (their front hides the sentence).
@@ -152,8 +154,8 @@ and covered by tests, not just intended:
    and a neighbour carrying it is never pulled into a run by scope
    propagation.
 7. **Every run is reversible.** Every write carries its old value in a JSON
-   run log; the future apply step restores field-by-field only where the
-   card is untouched since.
+   run log; Undo restores field-by-field only where the card is
+   untouched since the run.
 8. **Junk is never a source.** Doubled-reading pitch-accent artifacts,
    attribution-only definitions, `<hr>`-only fields, and placeholder values
    are excluded from fills.
@@ -256,7 +258,7 @@ nothing left to do get the `auto-filled` tag; a half-fixed card does not.
   move to the next card, then it clears. A second click writes nothing. Undo
   is the usual `Tools → Mining Fixer: undo last run`.
   To turn the control off, set `"reviewer_control": false` in the add-on
-  config (Tools → Add-ons → Config). A proper settings window is planned.
+  config — **Tools → Mining Fixer: settings...** exposes the same key.
 
 - **In the Browser: select notes → right-click → "Mining Fixer: batch-fix
   selection…" (or press the shortcut, default `Ctrl+Alt+F`)** — the bulk mode: select any number of cards, press **Fix N
@@ -300,10 +302,13 @@ nothing left to do get the `auto-filled` tag; a half-fixed card does not.
   (word, note, what changes, what was left alone) without touching your
   collection — **Save to file…** inside the viewer keeps a copy under
   `<profile>/mining_fixer/dry-runs/` when you want one. A real run
-  takes an **Anki backup** first, writes its **undo log before the first
-  write**, applies in chunks, and **re-reads every written value to verify it
-  landed**. Rows it cannot trust (a source another card disagrees with, or one
-  far outside the mining session) are left alone, never guessed.
+  writes its **undo log before the first write** (the add-on takes no
+  full Anki backup — `_take_backup` is a deliberate no-op, QUALITY Q-P1;
+  the pre-write inverse log is the safety net, so make your own backup
+  before a whole-deck run), applies in chunks, and **re-reads every
+  written value to verify it landed**. Rows it cannot trust (a source
+  another card disagrees with, or one far outside the mining session)
+  are left alone, never guessed.
 
 Apply is safe by construction:
 
@@ -381,7 +386,7 @@ After auditing: delete the audit deck and the cloned note type.
 ## Development
 
 ```
-python3 -m pytest         # 576 tests with Anki; the Anki-only checks self-skip without it
+python3 -m pytest         # Anki-only checks self-skip without Anki; the collected count is environment-dependent — derive it, never hard-code it (see TEST_STRATEGY.md)
 ruff check . && ruff format --check .
 ```
 

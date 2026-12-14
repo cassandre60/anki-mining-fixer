@@ -1,6 +1,6 @@
 # Mining Fixer — Project State & Agent Handoff Guide
 
-> **For incoming agents:** This document is the single source of truth for the project's current state, verified work completed, and exact step-by-step implementation recipes for the remaining workstreams. The application is **100% functional, fully verified, and passing all static, unit, and CI gates**.
+> **Status: historical snapshot (v0.3.1 era, 2026-11-22).** Kept as the record of workstreams W1–W9 as they landed. Current state lives in `IMPLEMENTATION_PLAN.md` (shipped slices and backlog), `QUALITY.md` (invariants), and `MVP.md` (scope) — trust those over this file where they disagree.
 
 ---
 
@@ -10,7 +10,7 @@ Before touching any code, verify the environment gates:
 
 ```bash
 ruff check . && ruff format --check . && pyright   # Must be 0 errors, 0 warnings
-pytest -ra                                         # 312 passed locally (310 passed, 2 skipped on CI)
+pytest -ra                                         # green locally; Anki-only checks self-skip on CI (derive counts at read time — never hard-code them)
 ```
 
 Push and CI gate:
@@ -99,7 +99,7 @@ gh run watch "$RUN_ID" --exit-status
 ### Workstream 9: Release v0.3.1 (2026-11-22)
 - Version bumped to `0.3.1` in `manifest.json` and `pyproject.toml`; the dev-install `meta.json` is updated locally (gitignored).
 - Ships the skipped-expansion fix (T29), the independent audit referee and partial-apply invariant (T30), the T24–T28 runtime fixes, and the planning performance work. Local `main` was reconciled with `origin/main` and pushed.
-- Full gate: 312 passed locally, 310 passed + 2 skipped on CI, ruff/format/pyright clean.
+- Full gate: green locally and on CI at the time (counts omitted — derive at read time), ruff/format/pyright clean.
 
 ---
 
@@ -111,7 +111,7 @@ W3–W7 are done; the shipped slices and the remaining backlog are kept in
 
 | Item | State | Notes |
 |---|---|---|
-| B11 — Listening cards with shell-only definitions | **new, not started** | `plan.is_listening_front` treats `<br/>`/empty-container definitions as content, so 216 cards (e.g. 1785411868821, 領域展開, ばいい) are treated as word cards. Fix: shell-aware emptiness on both definition fields. |
+| B11 — Listening cards with shell-only definitions | **shipped as T26** (after this snapshot) | `plan.is_listening_front` now treats shell-only definitions as empty on both definition fields; see `IMPLEMENTATION_PLAN.md` T26. |
 | B2 — Rendered card preview | not started | side pane rendering the real front/back HTML; needs Ring 3 visual validation |
 | B3 — AnkiWeb release | partial | `.ankiaddon` build + tag-triggered release ship (T20); a numeric AnkiWeb package id and a changelog remain |
 | B4 — Multi-note-type configuration | not started | profile abstraction; the largest refactor |

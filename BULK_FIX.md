@@ -33,7 +33,7 @@ Each dimension is an independent, individually toggleable policy with its
 own evidence rules and guards. **Owner decision 2026-11-16: every dimension
 runs by default — the tool fixes on its own, with no options to tick** (the
 config keys remain the escape hatch). The safety model below is what makes
-that acceptable: backup first, undo log, per-write verification, and a
+that acceptable: pre-write undo log, per-write verification, and a
 guard that drops what cannot be proven.
 
 | # | Dimension | Status | What it fixes | Evidence / guards |
@@ -160,7 +160,10 @@ The sentence "select a million cards, press apply" is only acceptable
 because every dimension obeys the same model, at any scale. Every line below
 is **shipped** today in `collection_io.apply_batch`; new dimensions reuse it:
 
-- **Forced Anki backup first**, aborting without writing if the backup fails.
+- **No full-collection backup is taken** (`_take_backup` is a deliberate no-op,
+  QUALITY Q-P1 — a synchronous `.colpkg` froze large profiles). Take a manual
+  Anki backup before a whole-deck run; the JSON inverse log below is the
+  safety net.
 - **Undo log written before the first write**, so a crash is still reversible.
 - **Chunked writes**, leaving a partially applied but fully logged run.
 - **Post-write verification** re-reads every written value and reports misses.

@@ -1,7 +1,9 @@
 # Reviewer-control performance investigation
 
-**Status:** Fixed in the per-epoch reviewer deck snapshot (T41); see
-"Implementation" at the end. The original investigation text is kept below.
+**Status:** Fixed in the per-epoch reviewer deck snapshot (T41), later
+superseded for the reviewer probe by T43's bounded scene window (issue #32).
+See "Implementation" at the end; the original investigation text is kept
+below as the record.
 **Date:** 2026-11-30 (investigation), 2026-12-01 (fix)
 **Baseline:** `ac5b130` on `main`. The working tree also contains unrelated
 pending edits (the nine-write change in `AGENTS.md`, `QUALITY.md`,

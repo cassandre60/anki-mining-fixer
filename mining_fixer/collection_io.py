@@ -1023,12 +1023,13 @@ class MiningApplyProgress:
 
 
 def _take_backup(col) -> tuple[bool | None, str | None]:
-    """Anki's own backup, forced, before a bulk run touches anything.
+    """Deliberate no-op, retained for call-site compatibility (Q-P1).
 
-    Deprecated: Full collection backup archives (.colpkg) freeze the host
-    on large profiles (5+ seconds on a 250MB collection) and overwrite
-    unrelated review history if restored. The add-on's pre-write JSON
-    inverse log (Q-A6) provides surgical, instant, and reliable undo.
+    Full collection backup archives (.colpkg) freeze the host on large
+    profiles (5+ seconds on a 250MB collection) and overwrite unrelated
+    review history if restored. The add-on's pre-write JSON inverse log
+    (Q-A6) provides surgical, instant, and reliable undo. Never calls
+    ``col.create_backup``; always returns ``(False, None)``.
     """
     return False, None
 
@@ -1074,16 +1075,17 @@ def apply_batch(
     progress=None,
     progress_label: str = "Fixing cards…",
 ) -> BatchResult:
-    """Write a bulk decision: preflight, backup, log first, chunk, verify.
+    """Write a bulk decision: preflight, log first, chunk, verify.
 
     The run log is written *before* the first write, so an interrupted or
     crashed run is still exactly reversible — undo only restores fields that
-    still hold the value this run wrote. A failed backup aborts the run: no
-    write happens without the safety net the user was promised.
+    still hold the value this run wrote. No full-collection backup is taken:
+    ``_take_backup`` is a deliberate no-op (Q-P1) and never fails an Apply;
+    the pre-write inverse log is the safety net.
 
-    ``take_backup=False`` skips the backup for a *later* pass of one Apply:
-    the fixpoint backs up once, before its first pass, not once per pass (a
-    full copy per pass would be four collection copies of one Apply).
+    ``take_backup`` is retained for call-site compatibility (the fixpoint
+    passes it only for its first pass); it has no effect while
+    ``_take_backup`` remains a no-op.
 
     ``media_exists`` is the verification probe. The fixpoint passes its own
     cached checker so one Apply stats each media file at most once, instead
@@ -1257,7 +1259,7 @@ def apply_plan_to_fixpoint(
             progress=progress,
             progress_label=f"Fixing cards — pass {pass_index + 1}/{MAX_APPLY_PASSES}",
         )
-        backed_up = True  # at most one backup per Apply, before its first real pass
+        backed_up = True  # at most one (no-op) backup attempt per Apply, before its first pass
         combined.writes += result.writes
         combined.modified += result.modified
         if result.cancelled:

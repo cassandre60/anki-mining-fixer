@@ -928,10 +928,11 @@ below, never as silent scope creep inside a coding session.
   invariant) and `TEST_STRATEGY.md` (scope-expansion + clean-tagging tests) in
   the same commit.
 - **Docs — Consolidate `PROJECT_NOTES.md` lessons** (owner ask 2026-11-29).
-  `## Lessons Learned` has grown to 47 dated entries spanning 2026-11-14 →
-  2026-11-29; fold them into thematic sections (matching & planning, writing &
-  the fixpoint, Anki/Qt integration, performance, process), keeping each
-  entry's *Verified by* line, and leave a short recent list at the end.
+  `## Lessons Learned` has grown to dozens of dated entries; fold them into
+  thematic sections (matching & planning, writing & the fixpoint, Anki/Qt
+  integration, performance, process), keeping each entry's *Verified by*
+  line, and leave a short recent list at the end. (Derive any count at read
+  time — e.g. `rg -c '^- \[' PROJECT_NOTES.md` — never hard-code it here.)
   Documentation only — no code, no behaviour change, no test-count churn.
   Update `AGENTS.md` §7 if the archive's structure changes.
 
@@ -944,5 +945,6 @@ below, never as silent scope creep inside a coding session.
 - Root-level scratch files (`*.backup`, `debug_*.py`, probe collections) must
   never be committed — `dist/`, `meta.json`, `__pycache__/` are gitignored for
   the same reason.
-- Numbers in docs (test counts, default config values, field names) are facts:
-  re-verify or delete them.
+- Numbers in docs (default config values, field names) are facts: re-verify
+  or delete them. Test counts are never hard-coded — derive them at read time
+  (`python3 -m pytest --collect-only -q`) or omit them.

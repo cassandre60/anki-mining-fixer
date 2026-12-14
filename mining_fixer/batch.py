@@ -224,9 +224,10 @@ def default_ops(cfg: dict | None = None) -> frozenset[str]:
     mined fragment survives in ``cloze-*``; the blob URL is kept in the run
     log, so the undo restores them), the line-tail arrow repair, and the
     furigana regeneration. The ``batch_*`` keys stay as the escape hatch for
-    switching a dimension off. The safety model is untouched: Anki backup
-    first, undo log before the first write, per-write verification, and
-    every guard still drops what cannot be proven (QUALITY.md).
+    switching a dimension off. The safety model is untouched: undo log
+    before the first write (no full-collection backup is taken;
+    ``_take_backup`` is a deliberate no-op, Q-P1), per-write verification,
+    and every guard still drops what cannot be proven (QUALITY.md).
     """
     cfg = cfg or {}
     return allowed_ops(

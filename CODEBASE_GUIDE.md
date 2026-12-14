@@ -49,9 +49,11 @@ logged afterwards so it can be undone.
 pure core (no Anki)                 adapters (Anki / Qt)
 normalize · fieldconfig             collection_io  ← reads the collection,
 matching · plan · report              executes a decision, writes run logs
-applier · batch                     preview_dialog ← per-row preview dialog
-                                    batch_dialog   ← one-click bulk dialog
-                                    __init__       ← Tools + Browser menus
+applier · batch · replan            preview_dialog ← per-row preview dialog
+reviewer_status · settings_model    batch_dialog   ← one-click bulk dialog
+                                    settings_dialog ← settings window form
+                                    __init__       ← Tools/Browser menus,
+                                                     reviewer control wiring
 ```
 
 The seam is drawn at "needs a collection or a widget". Consequences:
@@ -100,7 +102,8 @@ or the answer is "pass it in".
 7. **`preview_dialog.py`** — presentation only: one row per write, checkbox
    from `default_checked`, tabs for not-fixable and warnings, and Apply,
    which calls `build_decision` then `apply_decision`.
-8. **`__init__.py`** — two menu actions, defensive to the point of paranoia
+8. **`__init__.py`** — Tools/Browser actions, the reviewer control's hooks
+   and background status planning, defensive to the point of paranoia
    because an exception here is a "failed to load" dialog for the user.
 
 ## 5. The safety ideas, named

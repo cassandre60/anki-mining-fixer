@@ -346,7 +346,8 @@ not have and must never be given.
   `find_scene_parents` identically and `kana_fold`'s translation table matches
   the Katakana codepoint specification.
 - **Scale proof** (Ring 3): 1000 selected notes on a copy of the real
-  collection — plan 2.2 s, apply 1.5 s with a backup, verification clean, the
+  collection — plan 2.2 s, apply 1.5 s (then with a backup; backups were later
+  removed from the interactive path, Q-P1), verification clean, the
   793 untouched notes byte-identical, re-run a no-op, undo restoring all 1000
   exactly.
 - **Acceptance runs use a curated battery, not bulk 1000-note runs** (owner
@@ -393,16 +394,16 @@ not have and must never be given.
 
 `test_preview_dialog_imports_with_real_anki` needs the real Anki/PyQt6 stack.
 Where that is absent (CI) it **skips** via `pytest.importorskip`; it never
-falls back to a stub, because a stub would not catch a broken Qt name. So the
-expected counts are:
+falls back to a stub, because a stub would not catch a broken Qt name. Both
+environments must be green; the collected count differs because the author's
+machine also collects the Anki-only checks (the dialog modules need a real
+`aqt`). **Test counts are never hard-coded in docs** — they drift with every
+commit. Derive the current count in the environment you are in:
 
-| Environment | Result |
-|---|---|
-| Author's machine (`python3 -m pytest`, Anki present) | **559 passed** |
-| CI / a venv without Anki | **green — the Anki-only import checks self-skip** |
-
-Both are green; the difference is the Anki-only import checks (the dialog
-modules need a real `aqt`).
+```bash
+python3 -m pytest --collect-only -q   # per-file collected counts
+python3 -m pytest                      # the gate itself
+```
 
 ## Performance Ratchet (Latency Budget)
 

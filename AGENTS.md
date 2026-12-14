@@ -131,7 +131,7 @@ enriched siblings. Two halves:
 
 ```bash
 ruff check . && ruff format --check . && pyright   # must be clean
-python3 -m pytest                                  # 576 tests with Anki installed
+python3 -m pytest                                  # Anki-only checks self-skip without Anki; derive the count at read time (`--collect-only`), never hard-code it
 ```
 
 Then push and watch CI — it is the gate, and it runs without Anki (the
@@ -159,8 +159,10 @@ ad-hoc script against a *copy* (see `TEST_STRATEGY.md`, Ring 3).
 A behaviour change updates the document that owns it in the same commit:
 a new invariant → `QUALITY.md`; a new check → `TEST_STRATEGY.md` and the
 invariant row it verifies; a shipped slice → `IMPLEMENTATION_PLAN.md`;
-user-facing usage → `README.md`. Numbers quoted in docs (test counts, config
-defaults, field names) are facts — re-verify or drop them.
+user-facing usage → `README.md`. Numbers quoted in docs (config
+defaults, field names) are facts — re-verify or drop them. Test counts are
+never hard-coded (they drift with every commit): derive them at read time
+(`python3 -m pytest --collect-only -q`) or omit them.
 
 **Settings registry.** A new user-facing config key is registered in
 `settings_model.py` — a `Setting` in a `FRIENDLY_GROUPS` group, or an

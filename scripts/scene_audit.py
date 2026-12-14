@@ -29,7 +29,7 @@ Invariants (a card fails if any is broken):
      would referee itself. Ground truth, not planner opinion.
 
 Output is a count per class with examples. Zero on every line means the
-corpus is coherent; the author's reported cards would appear under B, C, D.
+corpus is coherent; the author's reported cards would appear under C or D.
 """
 
 from __future__ import annotations

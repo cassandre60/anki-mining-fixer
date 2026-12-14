@@ -282,7 +282,8 @@ overwrite content; a test asserts nothing else ever does.
 `mining_fixer/config.json` is both the shippable default and Anki's config
 default; user edits live in `meta.json` and are merged over it by
 `mw.addonManager.getConfig`. Keys: `config_version`, `deck_name`,
-`note_type_name`, `window_days`, `preview_last_n`, `scene_auto_gap_hours`,
+`note_type_name`, `shortcut_fix`, `reviewer_control`, `window_days`,
+`preview_last_n`, `scene_auto_gap_hours`,
 `batch_expand_sentence`, `batch_replace_source`, `batch_scene_propagation`,
 `batch_repair_sentence`, `sentence_repair_rules`, `batch_regenerate_furigana`,
 `batch_repair_expression`, `batch_copy_definition`, `batch_bold_inflected`,
