@@ -849,6 +849,10 @@ def _bold_repair_for(
         if morph_tokenizer is not None:
             for span in span_list:
                 clean_span = strip_renderable(span).strip()
+                # Already recognized verbatim: morphological analysis would
+                # only re-confirm it, at one MeCab call per card (Q-P1).
+                if _fold(clean_span) in wanted:
+                    continue
                 if _is_morph_match(
                     clean_span,
                     expr_raw,
@@ -1351,20 +1355,16 @@ def _furigana_write_for(
     )
     if pending is not None:
         sentence = pending.new_value
-    try:
-        generated = generator(sentence)
-    except Exception as exc:  # the engine subprocess is outside our control
-        return None, "furigana-generation-failed", f"reading engine raised: {exc}"
-    if not (generated or "").strip():
-        return (
-            None,
-            "furigana-generation-failed",
-            "the reading engine produced nothing for this sentence",
-        )
-    # Bug 1: Japanese Support pads token boundaries with spaces; strip padding
-    # inside ``[...]`` readings (``[ TV]`` -> ``[TV]``). Base text unchanged.
-    generated = strip_furigana_annotation_space(generated)
     current = target.get(FURIGANA_FIELD) or ""
+    # The engine-free guards run first (Q-P1): in a whole-deck plan most
+    # cards already carry a correct ruby, and the reading engine costs a
+    # MeCab+KaKasi round-trip per token — consulting it for a ruby that will
+    # be kept anyway made whole-deck planning take minutes. The engine is
+    # called only when regeneration can actually be needed: no usable ruby,
+    # a stale one, an inline-reading override, or a queued expansion. Every
+    # return below mirrors the post-generation guard it replaces, so the
+    # planned writes are unchanged; a card whose ruby needs no regeneration
+    # no longer collects a spurious engine-failure reason either.
     # A ruby that no longer describes its sentence (the mining junk
     # この‐たび【…】, or a block copied earlier) is stale: regenerate it in
     # place rather than leaving the mismatch (author report on 此の度).
@@ -1412,6 +1412,19 @@ def _furigana_write_for(
     # so the override can apply if the existing ruby still had dictionary readings.
     if not allow_override and not stale and current.strip() and ("[" in current and "]" in current):
         return None, None, None
+    try:
+        generated = generator(sentence)
+    except Exception as exc:  # the engine subprocess is outside our control
+        return None, "furigana-generation-failed", f"reading engine raised: {exc}"
+    if not (generated or "").strip():
+        return (
+            None,
+            "furigana-generation-failed",
+            "the reading engine produced nothing for this sentence",
+        )
+    # Bug 1: Japanese Support pads token boundaries with spaces; strip padding
+    # inside ``[...]`` readings (``[ TV]`` -> ``[TV]``). Base text unchanged.
+    generated = strip_furigana_annotation_space(generated)
     if not allow_override and generated == current:
         return None, None, None
     if not furigana_base_matches(generated, sentence):
@@ -3080,6 +3093,11 @@ def expand_scope_with_neighbours(
     base_scope = list(dict.fromkeys(int(nid) for nid in selected_ids if int(nid) in by_id))
     if not base_scope:
         return []
+    if len(base_scope) >= len(by_id):
+        # The selection already covers every record: no neighbour can be
+        # added, and scanning every card's window (~quadratic on a dense
+        # deck) would only burn minutes (Q-P1).
+        return base_scope
 
     window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
     min_len = int(cfg.get("min_sentence_len", 6))
@@ -3139,8 +3157,8 @@ def expand_scope_with_neighbours(
 
         if sel_audio:
             for r in window_recs:
-                if r.note_id == sid:
-                    continue
+                if r.note_id == sid or r.note_id in seen:
+                    continue  # already a target: consider() would no-op
                 r_audio = scene_audio_files(r)
                 if sel_audio & r_audio or (
                     is_empty(r.get("Sentence Audio"))
@@ -3168,8 +3186,8 @@ def expand_scope_with_neighbours(
                     consider(r)
             if matched_parents:
                 for r in window_recs:
-                    if r.note_id == sid:
-                        continue
+                    if r.note_id == sid or r.note_id in seen:
+                        continue  # already a target: consider() would no-op
                     r_audio = scene_audio_files(r)
                     if r_audio & parent_audio:
                         consider(r)
@@ -3211,6 +3229,8 @@ def expand_scope_with_definition_duplicates(
     base_scope = list(dict.fromkeys(int(nid) for nid in selected_ids if int(nid) in by_id))
     if not base_scope or not bool(cfg.get("batch_copy_definition", True)):
         return base_scope
+    if len(base_scope) >= len(by_id):
+        return base_scope  # whole deck selected: no duplicate can be added
     groups = word_groups(list(records)) if sources is None else sources.groups
     optout = cfg.get("optout_tag", "no-autofill")
     seen = set(base_scope)
@@ -3402,6 +3422,7 @@ def build_plan(
     neighbour_note_ids: Iterable[int] | None = None,
     word_duplicate_note_ids: Iterable[int] | None = None,
     sources: PreparedSources | None = None,
+    progress: Callable[[str, int, int], None] | None = None,
 ) -> Plan:
     """Build the full plan.
 
@@ -3423,6 +3444,10 @@ def build_plan(
     :class:`PreparedSources`). Pass the same instance for every plan over one
     snapshot; when omitted they are derived here, which is what a one-off
     call wants.
+
+    ``progress``: optional ``(label, done, total)`` callback for long
+    whole-deck plans (Q-P1/Q-A13, the same no-op when absent). It may run on
+    a background thread; the caller marshals it to the UI.
     """
     window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
     min_len = int(cfg.get("min_sentence_len", 6))
@@ -3517,7 +3542,10 @@ def build_plan(
             else:
                 parent_index = SceneParentIndex.from_parents(parents_by_id, cache)
 
-    for target in scope:
+    total_targets = len(scope)
+    for index, target in enumerate(scope, 1):
+        if progress is not None and (index == 1 or index % 200 == 0 or index == total_targets):
+            progress("Planning cards", index, total_targets)
         if optout in target.tags:
             reasons[target.note_id] = "opted-out"
             continue
@@ -3933,6 +3961,8 @@ def build_plan(
             reasons.pop(target.note_id, None)
         writes.extend(target_writes)
 
+    if progress is not None and total_targets:
+        progress("Planning cards", total_targets, total_targets)
     for parent_id, uses in parent_usage.items():
         if uses > 20:
             warnings.append(f"parent {parent_id} fills {uses} rows — verify manually")

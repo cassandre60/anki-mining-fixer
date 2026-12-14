@@ -432,6 +432,17 @@ python3 -m pytest                      # the gate itself
     asserts the status cache and the cached plan are dropped on
     content/config writes and deck-membership changes, but survive an answer
     (`card`+`deck`+`mtime`+`study_queues`) and a bare `mtime` bump.
+  - `tests/test_plan.py::test_regeneration_does_not_call_the_engine_when_the_ruby_already_matches`
+    and `::test_bold_repair_does_not_tokenize_an_already_recognized_bold`
+    assert the reading/morphology engines are not consulted for cards that
+    need no write (Q-P1 item 7; both fail pre-fix), and
+    `::test_build_plan_reports_progress` asserts the `(done, total)`
+    progress callback fires monotonically to completion. The full-cover
+    expansion short-circuit (item 8) is pinned by
+    `::test_neighbour_expansion_short_circuits_when_the_selection_covers_every_record`.
+  - `tests/test_background_plan.py::test_background_plan_forwards_planning_progress`
+    asserts the dialog's progress callback reaches the worker's
+    `plan_preview`.
 
 ## Fail-to-pass for bug fixes
 

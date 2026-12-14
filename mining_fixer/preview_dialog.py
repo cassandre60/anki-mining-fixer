@@ -12,6 +12,8 @@ coalesced and cached per scope state by :class:`mining_fixer.replan.ReplanQueue`
 
 from __future__ import annotations
 
+import contextlib
+import queue
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -396,6 +398,15 @@ class PreviewDialog(QDialog):
         self._replan_timer.setInterval(120)
         self._replan_timer.timeout.connect(self._request_current_scope)
 
+        # Planning progress from the QueryOp worker (enqueue there, poll
+        # here), mirroring the batch dialog: a whole-deck plan shows
+        # "N of M cards" instead of an endless "Planning…" (Q-P1).
+        self._progress_queue: queue.SimpleQueue[tuple[int, str, int, int]] = queue.SimpleQueue()
+        self._progress_token = -1
+        self._progress_timer = QTimer(self)
+        self._progress_timer.setInterval(200)
+        self._progress_timer.timeout.connect(self._poll_planning_progress)
+
         self._request_scope(bool(self.cfg.get("fix_neighbours", True)))
 
     # --- planning -----------------------------------------------------
@@ -424,6 +435,13 @@ class PreviewDialog(QDialog):
         self._set_busy(True)
         cfg = {**self.cfg, "fix_neighbours": request.state}
         records = list(self.records_by_id.values()) if self.records_by_id else None
+        token = request.token
+        self._progress_token = token
+
+        def worker_progress(label: str, done: int, total: int) -> None:
+            # Runs on the QueryOp worker thread: enqueue only, never touch Qt.
+            self._progress_queue.put((token, label, done, total))
+
         started = plan_preview_in_background(
             self,
             cfg,
@@ -431,12 +449,20 @@ class PreviewDialog(QDialog):
             records,
             lambda preview: self._worker_done(request, preview),
             lambda exc: self._worker_failed(request, exc),
+            progress=worker_progress,
         )
         if started:
+            self._progress_timer.start()
             return
         # Older host or no task manager: keep the add-on working synchronously.
         try:
-            preview = plan_preview(self.col, cfg, self.scope_note_ids, records=records)
+            preview = plan_preview(
+                self.col,
+                cfg,
+                self.scope_note_ids,
+                records=records,
+                progress=self._sync_planning_progress,
+            )
         except Exception as exc:
             self._worker_failed(request, exc)
             return
@@ -469,6 +495,35 @@ class PreviewDialog(QDialog):
         self.status.setText(f"Re-planning failed: {exc}")
         self.apply_button.setEnabled(False)
 
+    def _poll_planning_progress(self) -> None:
+        """Drain the worker's progress queue onto the status line (UI thread)."""
+        latest: tuple[int, str, int, int] | None = None
+        while True:
+            try:
+                item = self._progress_queue.get_nowait()
+            except queue.Empty:
+                break
+            if item[0] == self._progress_token:
+                latest = item
+        if latest is not None and self._busy and not self._closed:
+            self._show_planning_progress(latest[2], latest[3])
+
+    def _show_planning_progress(self, done: int, total: int) -> None:
+        if total:
+            self.status.setText(f"Planning… {done:,} of {total:,} cards")
+        else:
+            self.status.setText("Planning…")
+
+    def _sync_planning_progress(self, _label: str, done: int, total: int) -> None:
+        """Synchronous-fallback progress (UI thread): repaint as we go."""
+        if self._closed:
+            return
+        self._show_planning_progress(done, total)
+        with contextlib.suppress(Exception):
+            from aqt.qt import QApplication
+
+            QApplication.processEvents()
+
     def _adopt(self, preview: Preview, state: bool) -> None:
         self.preview = preview
         self.cfg = {**self.cfg, "fix_neighbours": state}
@@ -499,6 +554,7 @@ class PreviewDialog(QDialog):
             self.status.setText("Re-planning…")
             self.apply_button.setEnabled(False)
         else:
+            self._progress_timer.stop()
             self._refresh_status()
 
     # --- body ---------------------------------------------------------
@@ -756,6 +812,7 @@ class PreviewDialog(QDialog):
         """Stop accepting worker callbacks once the dialog is gone."""
         self._closed = True
         self._replan_timer.stop()
+        self._progress_timer.stop()
         super().done(result)
 
 

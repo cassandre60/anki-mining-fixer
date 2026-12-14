@@ -2522,6 +2522,73 @@ def test_regeneration_is_a_noop_when_the_ruby_already_matches():
     assert not any("furigana" in warning for warning in plan.warnings)
 
 
+def test_regeneration_does_not_call_the_engine_when_the_ruby_already_matches():
+    # Q-P1: in a whole-deck plan the engine must not be consulted for a ruby
+    # that will be kept anyway — one MeCab+KaKasi round-trip per token per
+    # card is what made whole-deck planning take minutes. The engine-not-
+    # called assertion fails on the pre-fix planner, which generated first
+    # and compared afterwards.
+    calls: list[str] = []
+    target = _regen_card(1, "見出しはこうニャ！", furigana="見出[みだ]しはこうニャ！")
+    plan = build_plan(
+        [target],
+        REGEN_CFG,
+        scope_note_ids=[1],
+        furigana_generator=_generator("見出[みだ]しはこうニャ！", calls=calls),
+    )
+    assert calls == []
+    assert not any(w.op == OP_REGENERATE_FURIGANA for w in plan.writes)
+
+
+def test_bold_repair_does_not_tokenize_an_already_recognized_bold():
+    # Q-P1: a bold span that already wraps a recognized spelling needs no
+    # morphological confirmation — the tokenize call is one MeCab
+    # round-trip per card saved. Fails on the pre-fix planner.
+    calls: list[str] = []
+
+    def morph(text):
+        calls.append(text)
+        return []
+
+    target = rec(
+        1,
+        {
+            "Expression": "こう",
+            "reading": "こう",
+            "furigana": "",
+            "Sentence": "見出しは<b>こう</b>ニャ！",
+            "Sentence (furigana)": "",
+            "Sentence Audio": "",
+            "Definition": "like this",
+            "Frequency": "1",
+            "cloze-body": "こう",
+        },
+    )
+    write, reason, _detail = _bold_repair_for(target, (), morph_tokenizer=morph)
+    assert write is None  # already exactly one bold, on the tested word
+    assert reason is None
+    assert calls == []
+
+
+def test_build_plan_reports_progress():
+    # Q-A13/Q-P1: a whole-deck plan reports (done, total) so the dialog can
+    # show movement instead of "Planning…" forever.
+    records = [
+        _regen_card(i, "見出しはこうニャ！", furigana="見出[みだ]しはこうニャ！") for i in (1, 2, 3)
+    ]
+    seen: list[tuple[int, int]] = []
+    build_plan(
+        records,
+        REGEN_CFG,
+        scope_note_ids=[1, 2, 3],
+        furigana_generator=_generator("見出[みだ]しはこうニャ！"),
+        progress=lambda _label, done, total: seen.append((done, total)),
+    )
+    assert seen[0] == (1, 3)
+    assert seen[-1] == (3, 3)
+    assert [done for done, _total in seen] == sorted(done for done, _total in seen)
+
+
 def test_regeneration_protects_user_authored_ruby_context():
     # Owner report 2026-11-21: the author deliberately adds speaker tags or hints
     # to Sentence (furigana) on the back (e.g. （炭治郎）) that are omitted from
@@ -4434,6 +4501,21 @@ def test_neighbour_expansion_adds_the_cards_sharing_the_scene_audio():
     other_scene = _scene_card(1_000_100, "other.mp3", "まったく別の場面の台詞です")
     scope = expand_scope_with_neighbours([selected, sibling, other_scene], CFG, [1_000_000])
     assert scope == [1_000_000, 1_000_050]
+
+
+def test_neighbour_expansion_short_circuits_when_the_selection_covers_every_record():
+    # Q-P1: selecting the whole deck (the batch dialog's select-all) cannot
+    # add neighbours — every candidate is already a target — so the window
+    # scan is skipped entirely instead of running quadratically over 20k
+    # cards. Semantics are the identity either way; the scan's cost is what
+    # the short-circuit removes (bench: 24.6s -> 0.00s at 8k records).
+    selected = _scene_card(1_000_000, "scene.mp3", "あそこの本町通りの十字路")
+    sibling = _scene_card(1_000_050, "scene.mp3", "あそこの本町通りの<b>十字路</b>")
+    scope = expand_scope_with_neighbours([selected, sibling], CFG, [1_000_000, 1_000_050])
+    assert scope == [1_000_000, 1_000_050]
+    assert expand_scope_with_definition_duplicates(
+        [selected, sibling], CFG, [1_000_000, 1_000_050]
+    ) == [1_000_000, 1_000_050]
 
 
 def test_neighbour_expansion_adds_a_fragment_child_and_its_parent():

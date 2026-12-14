@@ -669,6 +669,35 @@ below, never as silent scope creep inside a coding session.
   fill). No collection edit made by the fix itself — the wrong value on
   the reported card is cleared by undo, not by script.
 
+- **T56 — Whole-deck planning is fast and visibly moving (owner report
+  2026-12-14: select-all batch planning "forever").** Three costs, each
+  measured on synthetic records before the fix: (1) `_furigana_write_for`
+  called the Japanese Support engine *before* the already-correct-ruby
+  guard — one MeCab+KaKasi round-trip per token for nearly every card
+  (8,000 calls / 8,000 synthetic cards); the engine-free guards now run
+  first and the engine is consulted only when regeneration can be needed
+  (planned writes unchanged; engine-failure reasons for cards needing no
+  regeneration disappear). (2) `_bold_repair_for` tokenized every existing
+  bold span even when already recognized verbatim (8,000 calls); verbatim
+  spans now skip morphological analysis. (3)
+  `expand_scope_with_neighbours` scanned every selected card's ±window
+  slice even when the selection was the whole deck (24.6s at 8k dense
+  synthetic records, ~quadratic); both scope expansions now return the
+  selection unchanged when it covers every record, and already-target
+  candidates are skipped before per-pair work. Post-fix synthetic:
+  expansions 0.00s, engine/tokenizer calls 0 on already-correct cards,
+  `build_plan` linear (~0.6 ms/card). Plus planning progress end-to-end:
+  `build_plan(progress=...)` reports `(label, done, total)` every 200
+  targets; `plan_preview`/`plan_preview_in_background` thread it through
+  (worker-thread callback enqueues only); the batch and preview dialogs
+  poll it onto their status label ("Planning… N of M cards") and the
+  synchronous fallbacks repaint via `processEvents`, mirroring the
+  apply-phase progress bar (Q-A13). QUALITY Q-P1 items 7–8; pinned in
+  `tests/test_plan.py` (engine-not-called, tokenize-not-called,
+  progress-reporting, full-cover short-circuit — the first three fail
+  pre-fix) and `tests/test_background_plan.py` (progress forwarding). No
+  collection edit; live whole-deck timing is the owner's next dry run.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

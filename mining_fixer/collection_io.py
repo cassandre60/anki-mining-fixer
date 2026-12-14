@@ -432,6 +432,7 @@ def plan_preview(
     expand_definition_duplicates: bool = True,
     media_checker: MediaExistenceChecker | None = None,
     sources: PreparedSources | None = None,
+    progress: Callable[[str, int, int], None] | None = None,
 ) -> Preview:
     """Build the plan for a Browser selection, or for the newest notes.
 
@@ -463,6 +464,11 @@ def plan_preview(
 
     ``media_checker`` lets one Apply share a single media-existence cache
     across its re-plans; a standalone preview builds its own.
+
+    ``progress`` is forwarded to :func:`plan.build_plan`: a whole-deck plan
+    can take tens of seconds, and the dialog shows ``done/total`` instead of
+    an endless "Planning…" (Q-P1). It may be invoked from a background
+    thread (see :func:`plan_preview_in_background`).
     """
     deck_name = str(cfg.get("deck_name") or "")
     note_type_name = str(cfg.get("note_type_name") or "")
@@ -561,6 +567,7 @@ def plan_preview(
         neighbour_note_ids=neighbours,
         word_duplicate_note_ids=word_duplicates,
         sources=sources,
+        progress=progress,
     )
     return Preview(
         plan=plan,
@@ -585,6 +592,7 @@ def plan_preview_in_background(
     on_failure: Callable[[Exception], None],
     *,
     sources: PreparedSources | None = None,
+    progress: Callable[[str, int, int], None] | None = None,
 ) -> bool:
     """Run :func:`plan_preview` off the UI thread; ``False`` when unavailable.
 
@@ -592,6 +600,10 @@ def plan_preview_in_background(
     worker may read models/media/notes safely while the dialog stays
     responsive. The record snapshot is copied before the worker starts; the
     caller keeps ownership of the original.
+
+    ``progress`` is invoked from the worker thread with
+    ``(label, done, total)``; it must be thread-safe and must not touch Qt.
+    The batch dialog enqueues the updates and polls them onto its label.
 
     Returns ``False`` (without raising) when Anki's task manager is not
     available, so the caller can fall back to a synchronous plan — the add-on
@@ -610,7 +622,7 @@ def plan_preview_in_background(
         QueryOp(
             parent=parent,
             op=lambda col: plan_preview(
-                col, cfg, scope_note_ids, records=snapshot, sources=sources
+                col, cfg, scope_note_ids, records=snapshot, sources=sources, progress=progress
             ),
             success=on_success,
         ).failure(on_failure).run_in_background()

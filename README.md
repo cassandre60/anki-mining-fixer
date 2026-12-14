@@ -295,7 +295,9 @@ nothing left to do get the `auto-filled` tag; a half-fixed card does not.
   `translation_autocheck`, `notes_autocheck`, `replaces_autocheck`,
   `fix_neighbours` — **all default true** (automatic mode: every dimension on).
   Without the Japanese Support add-on the furigana step reports itself
-  unavailable and writes nothing. A big run shows Anki's own **progress bar**
+  unavailable and writes nothing. Planning a large selection shows its
+  progress in the window ("Planning… N of M cards") rather than sitting
+  silent. A big run shows Anki's own **progress bar**
   with a **Cancel**: cancelling stops between chunks, and Undo still reverses
   exactly whatever was written.
   **Report…** opens the full one-page human-readable summary inside Anki

@@ -918,6 +918,27 @@ first, with the reason.
      serialized collection worker; never a full-deck `deck_records` read or
      a whole-deck `build_plan` for the automatic per-card probe. The click
      reuses the probe's bounded plan (Q-A12).
+  7. **The reading/morphology engines run only when a write is actually
+     possible:** `_furigana_write_for` checks the user-context (Q-D11) and
+     already-describes-the-sentence guards *before* calling the furigana
+     generator, and `_bold_repair_for` skips morphological tokenization for
+     a bold span already recognized verbatim. Consulting Japanese Support's
+     MeCab+KaKasi pipes for every card in a whole-deck plan (measured: one
+     generator call and one tokenizer call per card at 8k synthetic cards,
+     made whole-deck planning take minutes) is refused. Planned writes are
+     unchanged; a card needing no regeneration no longer collects a
+     spurious engine-failure reason.
+  8. **Long plans report progress; whole-deck selections skip the scope
+     expansions:** `build_plan` accepts a `(label, done, total)` progress
+     callback (every 200 targets), threaded by `plan_preview` /
+     `plan_preview_in_background` (worker-thread safe: the dialogs
+     enqueue and poll it onto their status label; the synchronous fallback
+     repaints directly), so a 20k-card plan shows movement instead of an
+     endless "Planning…". When the selection already covers every record,
+     `expand_scope_with_neighbours` and
+     `expand_scope_with_definition_duplicates` return it unchanged without
+     the window scan (identity semantics — nothing can be added — measured
+     24.6s → 0.00s at 8k dense synthetic records).
 
 ## System
 

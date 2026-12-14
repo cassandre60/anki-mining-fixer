@@ -162,7 +162,13 @@ non-corresponding `Translation` row is dropped at plan time and never
 reaches the batch at all — Q-D19). The
 dialog shows the resulting counts — filled notes, tag-only notes, untouched,
 review — and the run itself: preflight, undo log **before**
-the first write, chunked apply, post-write verification.
+the first write, chunked apply, post-write verification. Planning is
+background work with progress: `build_plan(progress=...)` reports
+`(label, done, total)` every 200 targets, `plan_preview_in_background`
+forwards it from the worker thread (enqueue-only), and the batch/preview
+dialogs poll it onto their status label; the furigana/morphology engines are consulted
+only for cards that can actually receive a write (Q-P1 items 7–8), and a
+selection covering the whole deck skips both scope expansions.
 
 ## Data model
 

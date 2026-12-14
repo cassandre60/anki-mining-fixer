@@ -59,8 +59,15 @@ def test_background_plan_wires_the_operation_and_copies_the_snapshot(controller,
     _install_operations(monkeypatch)
     seen: dict = {}
 
-    def plan_preview(col, cfg, scope_note_ids=None, records=None, *, sources=None):
-        seen.update(col=col, cfg=cfg, scope=scope_note_ids, records=records, sources=sources)
+    def plan_preview(col, cfg, scope_note_ids=None, records=None, *, sources=None, progress=None):
+        seen.update(
+            col=col,
+            cfg=cfg,
+            scope=scope_note_ids,
+            records=records,
+            sources=sources,
+            progress=progress,
+        )
         return "planned"
 
     ci.plan_preview = plan_preview
@@ -87,6 +94,35 @@ def test_background_plan_wires_the_operation_and_copies_the_snapshot(controller,
     assert seen["scope"] == [1]
     assert seen["records"] == records
     assert seen["records"] is not records  # the worker owns a copy
+
+
+def test_background_plan_forwards_planning_progress(controller, monkeypatch):
+    # Q-P1: the batch dialog's progress callback must reach the worker's
+    # plan_preview, or a whole-deck plan reports nothing while it runs.
+    ci = controller
+    _install_operations(monkeypatch)
+    seen: dict = {}
+
+    def plan_preview(col, cfg, scope_note_ids=None, records=None, *, sources=None, progress=None):
+        seen["progress"] = progress
+        return "planned"
+
+    ci.plan_preview = plan_preview
+    progress = lambda label, done, total: None  # noqa: E731
+
+    started = ci.plan_preview_in_background(
+        parent=object(),
+        cfg={},
+        scope_note_ids=[1],
+        records=None,
+        on_success=lambda preview: None,
+        on_failure=lambda exc: None,
+        progress=progress,
+    )
+    assert started is True
+    (op,) = _FakeQueryOp.instances
+    assert op.op("collection") == "planned"
+    assert seen["progress"] is progress
 
 
 def test_background_plan_falls_back_when_the_task_manager_is_missing(controller):
