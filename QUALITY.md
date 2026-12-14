@@ -947,6 +947,19 @@ first, with the reason.
      no-ops for the candidate branches, and selected parents are still
      collected via the parent index), measured 0.37s at 7,900/8,000
      selected on the same dense synthetic deck.
+  9. **Engine results are cached per plan, keyed by their exact input:**
+     the furigana generator (`japanese_support_furigana_generator`) and the
+     morphological tokenizer (`japanese_support_morph_tokenizer`) memoize
+     *successful* results per sentence/text within one plan — scene
+     siblings repeat sentences, and both engines are deterministic per
+     input. Failures (empty or raised results) are never cached and retry
+     on the next card, exactly as an uncached call would. Measured on a
+     synthetic deck with each sentence repeated 5×: 4,000 cards → 800
+     engine calls instead of 4,000, planned writes unchanged. Relatedly,
+     `_bold_repair_for` generates kana-mix/mixed-form candidates only when
+     the cheap verbatim candidates do not already recognize the single
+     bold span, and `PreparedSources.inline` carries each card's
+     inline-reading detection from the snapshot build into `build_plan`.
 
 ## System
 

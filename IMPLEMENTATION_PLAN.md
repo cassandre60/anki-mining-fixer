@@ -711,6 +711,28 @@ below, never as silent scope creep inside a coding session.
   `test_neighbour_expansion_adds_siblings_of_an_already_selected_parent`),
   0.37s at 7,900/8,000 selected on the dense synthetic deck.
 
+- **T57 — Per-plan engine caches and deferred candidate generation (owner
+  ask 2026-12-14: safest low-hanging planning wins only).** Whole-deck
+  planning measured ~20s for 17,747 notes (fast for 30,692 planned writes
+  incl. 6,501 real furigana rebuilds; the synthetic no-engine floor is
+  ~0.63ms/card vs ~1.1ms/card real, so per-card Python work dominates and
+  the engines cost only where actually called). The safe wins, each
+  semantics-preserving: (1) the furigana generator and morph tokenizer
+  bridges memoize successful per-input results within one plan (scene
+  siblings repeat sentences: 4,000 calls → 800 distinct on the synthetic
+  repeated-sentence deck through the production bridges, writes
+  unchanged; failures never cached, so a dead pipe still retries per
+  card); (2) `_bold_repair_for` defers kana-mix/mixed-form candidate
+  generation until the cheap verbatim candidates fail to recognize the
+  single bold span; (3) `PreparedSources.inline` carries inline-reading
+  detection from the snapshot build into `build_plan` (target and
+  expansion-parent lookups), the parents build parses each record's
+  audio files once, and each target's `word_key` is computed once instead
+  of twice. QUALITY Q-P1 item 9; pinned in
+  `tests/test_background_plan.py` (caches + failure retry) and
+  `tests/test_plan.py` (deferral, inline reuse — all fail pre-fix). No
+  collection edit.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

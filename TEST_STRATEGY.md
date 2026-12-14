@@ -449,6 +449,14 @@ python3 -m pytest                      # the gate itself
     `::test_neighbour_expansion_adds_siblings_of_an_already_selected_parent`
     pins that the unselected-only candidate scans still add a selected
     parent's siblings (the equivalence the optimisation relies on).
+  - `tests/test_background_plan.py::test_furigana_generator_is_cached_per_sentence`,
+    `::test_furigana_generator_does_not_cache_failures` and
+    `::test_morph_tokenizer_is_cached_per_text` pin the per-plan engine
+    caches and their failure-retry semantics (Q-P1 item 9);
+    `tests/test_plan.py::test_bold_repair_skips_kana_mix_generation_when_verbatim_already_matches`
+    pins the deferred candidate generation, and
+    `::test_prepared_sources_caches_inline_readings_for_build_plan` pins
+    the inline-detection reuse.
 
 ## Fail-to-pass for bug fixes
 

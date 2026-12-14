@@ -68,6 +68,7 @@ __all__ = [
     "load_config",
     "media_exists",
     "notify_collection_changed",
+    "open_note_in_browser",
     "plan_preview",
     "plan_preview_in_background",
     "plan_reviewer_in_background",
@@ -280,13 +281,25 @@ def japanese_support_furigana_generator(col):
     if mecab is None:
         return None
     media_strip = col.media.strip
+    # Per-plan memo keyed by the exact sentence (Q-P1): scene siblings share
+    # sentences, and the engine is deterministic per input, so a repeated
+    # sentence never pays a second MeCab+KaKasi round-trip. Only successful
+    # results are cached — a failure retries on the next card, exactly as
+    # an uncached call would.
+    cache: dict[str, str] = {}
 
     def generate(sentence: str) -> str | None:
+        cached = cache.get(sentence)
+        if cached is not None:
+            return cached
         try:
             out = mecab.reading(media_strip(sentence or ""))
         except Exception:
             return None
-        return out or None
+        if out:
+            cache[sentence] = out
+            return out
+        return None
 
     return generate
 
@@ -414,10 +427,22 @@ def japanese_support_morph_tokenizer(col) -> Callable[[str], Sequence[MorphToken
             tok = JapaneseSupportMorphTokenizer(support_dir)
             _MORPH_TOKENIZERS[support_dir] = tok
     media_strip = col.media.strip if col is not None and hasattr(col, "media") else (lambda s: s)
+    # Per-plan memo keyed by the stripped text (Q-P1), same reasoning as the
+    # furigana generator cache: scene siblings repeat spans and sentences.
+    # Only non-empty results are cached, so a failed tokenization (empty
+    # return) retries on the next call instead of pinning the failure.
+    cache: dict[str, tuple[MorphToken, ...]] = {}
 
     def tokenize(text: str) -> Sequence[MorphToken]:
         with _MORPH_TOKENIZER_LOCK:
-            return tok.tokenize(media_strip(text or ""))
+            stripped = media_strip(text or "")
+            cached = cache.get(stripped)
+            if cached is not None:
+                return list(cached)
+            tokens = tok.tokenize(stripped)
+            if tokens:
+                cache[stripped] = tuple(tokens)
+            return tokens
 
     return tokenize
 
@@ -910,6 +935,60 @@ def notify_collection_changed(
                         editor.set_note(note)
     except Exception as exc:
         print(f"Mining Fixer: EditCurrent refresh failed: {exc}")
+
+
+def open_note_in_browser(col, note_id: int):
+    """Open Anki's Browser on ``note_id``'s first card; return the Browser.
+
+    Read-only navigation — nothing is written to the collection. Goes
+    through ``DialogManager.open`` (the entry point ``mw.onBrowse`` uses),
+    so an open Browser is reused: it searches by note id and selects the
+    card, which puts the note in its editor firsthand; a closed Browser is
+    created on the same terms. Returns ``None`` when there is no main
+    window, the note no longer exists, or the Browser cannot be opened —
+    callers show that failure instead of raising.
+    """
+    if mw is None or col is None:
+        return None
+    try:
+        nid = int(note_id)
+    except (TypeError, ValueError):
+        return None
+    try:
+        note = col.get_note(nid)
+    except Exception:
+        return None
+    card = None
+    for card_ids in (
+        lambda: note.card_ids(),
+        lambda: [existing.id for existing in note.cards()],
+        lambda: col.card_ids_of_note(nid),
+    ):
+        try:
+            ids = list(card_ids())
+        except Exception:
+            continue
+        if ids:
+            try:
+                card = col.get_card(ids[0])
+            except Exception:
+                card = None
+            break
+    search_term: Any
+    try:
+        from anki.collection import SearchNode
+
+        search_term = SearchNode(nids=SearchNode.IdList(ids=[nid]))
+    except Exception:
+        search_term = f"nid:{nid}"
+    try:
+        from aqt import dialogs
+
+        browser = dialogs.open("Browser", mw, card=card, search=(search_term,))
+    except Exception as exc:
+        print(f"Mining Fixer: could not open the Browser at note {nid}: {exc}")
+        return None
+    return browser
 
 
 def undo_folder() -> Path:

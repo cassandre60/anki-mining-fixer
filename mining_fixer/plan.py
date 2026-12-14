@@ -836,16 +836,23 @@ def _bold_repair_for(
         recognized = [strip_renderable(target.get("cloze-body")).strip()]
         if word_like_expr:
             recognized.append(expr_raw)
+            if reading:
+                recognized.append(reading)
+        span_list = _BOLD_RE.findall(sentence)
+        wanted = {_fold(strip_renderable(cand).strip()) for cand in recognized if cand}
+        if len(span_list) == 1 and _fold(strip_renderable(span_list[0]).strip()) in wanted:
+            # Already exactly one bold, on a verbatim-recognized spelling:
+            # done without generating the kana-mix / mixed-form candidates
+            # (Q-P1 — they are only needed when the cheap spellings miss).
+            return None, None, None
+        if word_like_expr:
             recognized += kana_spelling_candidates(
                 target.get("Expression") or "", target.get("furigana") or ""
             )
             recognized += _mixed_form_candidates(
                 target.get("Expression") or "", target.get("reading") or ""
             )
-            if reading:
-                recognized.append(reading)
-        span_list = _BOLD_RE.findall(sentence)
-        wanted = {_fold(strip_renderable(cand).strip()) for cand in recognized if cand}
+            wanted.update(_fold(strip_renderable(cand).strip()) for cand in recognized if cand)
         if morph_tokenizer is not None:
             for span in span_list:
                 clean_span = strip_renderable(span).strip()
@@ -3000,6 +3007,11 @@ class PreparedSources:
     groups: dict[tuple[str, str], list[NoteRecord]]
     cache: dict[int, str]
     sorted_ids: tuple[int, ...]
+    # note_id -> (cleaned sentence, inline-reading annotations) for cards
+    # whose Sentence carries a show-specific reading (issue #9). Computed
+    # once here so build_plan need not re-run detect_inline_readings per
+    # target (Q-P1); read-only afterwards.
+    inline: dict[int, tuple[str, list[dict]]]
 
     @classmethod
     def build(
@@ -3023,6 +3035,7 @@ class PreparedSources:
             progress("Indexing deck sources", 0, total_records)
         by_id = {r.note_id: r for r in snapshot}
         cache: dict[int, str] = {}
+        inline: dict[int, tuple[str, list[dict]]] = {}
         if bool(cfg.get("batch_strip_inline_readings", True)):
             # A show-specific reading annotation is a reading aid, not spoken
             # text: the scene key must compare what the clip says. Without this
@@ -3036,21 +3049,22 @@ class PreparedSources:
                 if "(" not in sentence and "\uff08" not in sentence:
                     continue
                 cleaned, annotations = detect_inline_readings(sentence)
-                if annotations and cleaned != sentence:
-                    cache[record.note_id] = norm_sentence_match(cleaned)
+                if annotations:
+                    inline[record.note_id] = (cleaned, annotations)
+                    if cleaned != sentence:
+                        cache[record.note_id] = norm_sentence_match(cleaned)
 
-        parents_by_id = {
-            r.note_id: r
-            for r in snapshot
-            if sound_files(r.get("Sentence Audio"))
-            and r.get("Sentence Audio") is not None
-            and not is_word_media(r.get("Sentence Audio"))
-            and not is_word_media(r.get("Picture"))
-            and (
-                media_exists is None
-                or all(media_exists(f) for f in sound_files(r.get("Sentence Audio")))
-            )
-        }
+        parents_by_id = {}
+        for r in snapshot:
+            audio_files = sound_files(r.get("Sentence Audio"))
+            if (
+                audio_files
+                and r.get("Sentence Audio") is not None
+                and not is_word_media(r.get("Sentence Audio"))
+                and not is_word_media(r.get("Picture"))
+                and (media_exists is None or all(media_exists(f) for f in audio_files))
+            ):
+                parents_by_id[r.note_id] = r
         # Audio-bearing cards grouped by the episode their timestamped Source
         # names — the fallback for a card whose own sentence is a mis-mine.
         episodes: dict[str, list[NoteRecord]] = {}
@@ -3071,6 +3085,7 @@ class PreparedSources:
             groups=word_groups(list(snapshot)),
             cache=cache,
             sorted_ids=tuple(sorted(by_id)),
+            inline=inline,
         )
         if progress is not None:
             progress("Indexing deck sources", total_records, total_records)
@@ -3534,11 +3549,13 @@ def build_plan(
     # the Expression rewrite must not land in the same run as them.
     word_fields = frozenset({*cfg.get("word_fill_fields", ()), "Expression"})
 
-    target_keys: set[tuple[str, str]] = {
-        key
-        for t in scope
-        if (key := word_key(t.get("Expression"), t.get("reading"), t.get("furigana"))) is not None
-    }
+    # Computed once per target here and reused in the loop below (Q-P1).
+    key_by_id: dict[int, tuple[str, str]] = {}
+    for t in scope:
+        word_key_value = word_key(t.get("Expression"), t.get("reading"), t.get("furigana"))
+        if word_key_value is not None:
+            key_by_id[t.note_id] = word_key_value
+    target_keys: set[tuple[str, str]] = set(key_by_id.values())
     groups: dict[tuple[str, str], list[NoteRecord]] = {
         key: sources.groups[key] for key in target_keys if key in sources.groups
     }
@@ -3588,8 +3605,12 @@ def build_plan(
             continue
         target_writes: list[PlannedWrite] = []
         # Inline subtitle readings (issue #9): show-specific reading in parens.
+        # PreparedSources already detected them once (Q-P1); the fallback
+        # recomputes for any record the snapshot scan did not store.
         if strip_inline_enabled:
-            inline_cleaned, inline_anns = detect_inline_readings(target.get("Sentence") or "")
+            inline_cleaned, inline_anns = sources.inline.get(
+                target.note_id
+            ) or detect_inline_readings(target.get("Sentence") or "")
         else:
             inline_cleaned, inline_anns = target.get("Sentence") or "", []
         scene_writes, reason = [], None
@@ -3696,7 +3717,7 @@ def build_plan(
                 else "scene source is far away in time"
             )
             warnings.append(f"note {target.note_id} ({expr}): {why} — rows left unchecked")
-        key = word_key(target.get("Expression"), target.get("reading"), target.get("furigana"))
+        key = key_by_id.get(target.note_id)
         if key is not None:
             group = groups.get(key, [])
             if len(group) > 1:
@@ -3791,9 +3812,10 @@ def build_plan(
                 and exp_write.source_note_id is not None
                 and exp_write.source_note_id in by_id
             ):
-                _, active_anns = detect_inline_readings(
-                    by_id[exp_write.source_note_id].get("Sentence") or ""
-                )
+                _parent_sentence = by_id[exp_write.source_note_id].get("Sentence") or ""
+                _cleaned, active_anns = sources.inline.get(
+                    exp_write.source_note_id
+                ) or detect_inline_readings(_parent_sentence)
         else:
             active_anns = inline_anns
 

@@ -2570,6 +2570,53 @@ def test_bold_repair_does_not_tokenize_an_already_recognized_bold():
     assert calls == []
 
 
+def test_bold_repair_skips_kana_mix_generation_when_verbatim_already_matches(monkeypatch):
+    # Q-P1: when the cheap verbatim candidates already recognize the single
+    # bold span, the kana-mix/mixed-form candidate generation (per kanji,
+    # per card) never runs. Fails on the pre-fix planner.
+    from mining_fixer import plan as plan_module
+
+    calls: list[tuple] = []
+    original = plan_module.kana_spelling_candidates
+
+    def counting(*args):
+        calls.append(args)
+        return original(*args)
+
+    monkeypatch.setattr(plan_module, "kana_spelling_candidates", counting)
+    target = rec(
+        1,
+        {
+            "Expression": "こう",
+            "reading": "こう",
+            "furigana": "",
+            "Sentence": "見出しは<b>こう</b>ニャ！",
+            "Sentence (furigana)": "",
+            "Sentence Audio": "",
+            "Definition": "like this",
+            "Frequency": "1",
+            "cloze-body": "こう",
+        },
+    )
+    write, reason, _detail = _bold_repair_for(target, (), morph_tokenizer=lambda _t: [])
+    assert write is None
+    assert reason is None
+    assert calls == []
+
+
+def test_prepared_sources_caches_inline_readings_for_build_plan():
+    # PreparedSources detects inline readings once during the build; the
+    # stored (cleaned, annotations) must match a fresh detection exactly.
+    from mining_fixer.normalize import detect_inline_readings
+
+    card = _inline_card(7)
+    sources = PreparedSources.build([card], CFG)
+    assert 7 in sources.inline
+    cleaned, annotations = sources.inline[7]
+    assert (cleaned, annotations) == detect_inline_readings(card.get("Sentence") or "")
+    assert annotations
+
+
 def test_build_plan_reports_progress():
     # Q-A13/Q-P1: a whole-deck plan reports (done, total) so the dialog can
     # show movement instead of "Planning…" forever.

@@ -267,3 +267,78 @@ def test_reviewer_background_plan_wires_the_bounded_operation(controller, monkey
     assert op.ran is True
     assert op.op("collection") == "preview"
     assert seen == {"col": "collection", "cfg": {"deck_name": "Deck"}, "note_id": 42}
+
+
+def _fake_col():
+    return types.SimpleNamespace(media=types.SimpleNamespace(strip=lambda s: s))
+
+
+def test_furigana_generator_is_cached_per_sentence(controller, monkeypatch):
+    # Q-P1: scene siblings repeat sentences; the deterministic engine must
+    # not be consulted twice for the same input within one plan.
+    ci = controller
+    calls: list[str] = []
+
+    class FakeMecab:
+        def reading(self, text):
+            calls.append(text)
+            return "ruby:" + text
+
+    monkeypatch.setattr(ci, "_japanese_support_mecab", lambda: FakeMecab())
+    generate = ci.japanese_support_furigana_generator(_fake_col())
+    assert generate("あ") == "ruby:あ"
+    assert generate("あ") == "ruby:あ"
+    assert generate("い") == "ruby:い"
+    assert calls == ["あ", "い"]
+
+
+def test_furigana_generator_does_not_cache_failures(controller, monkeypatch):
+    # A raised engine error returns None and is NOT cached: the next card
+    # with the same sentence retries the engine, as an uncached call would.
+    ci = controller
+    attempts: list[str] = []
+
+    class FlakyMecab:
+        def reading(self, text):
+            attempts.append(text)
+            if len(attempts) == 1:
+                raise RuntimeError("pipe died")
+            return "ruby"
+
+    monkeypatch.setattr(ci, "_japanese_support_mecab", lambda: FlakyMecab())
+    generate = ci.japanese_support_furigana_generator(_fake_col())
+    assert generate("あ") is None
+    assert generate("あ") == "ruby"
+    assert attempts == ["あ", "あ"]
+
+
+def test_morph_tokenizer_is_cached_per_text(controller, monkeypatch):
+    # Q-P1: repeated spans/sentences are tokenized once per plan; empty
+    # (failure-shaped) results are not cached and retry next call.
+    ci = controller
+    monkeypatch.setattr(ci, "_japanese_support_support_dir", lambda: "/fake/support")
+    monkeypatch.setattr(ci, "_MORPH_TOKENIZERS", {})
+    seen: list[str] = []
+
+    class FakeTokenizer:
+        def __init__(self, support_dir):
+            pass
+
+        def tokenize(self, text):
+            seen.append(text)
+            if text == "empty":
+                return []
+            return [ci.MorphToken(text, "名詞", text, text)]
+
+    monkeypatch.setattr(ci, "JapaneseSupportMorphTokenizer", FakeTokenizer)
+    tokenize = ci.japanese_support_morph_tokenizer(_fake_col())
+
+    first = tokenize("走る")
+    second = tokenize("走る")
+    tokenize("見る")
+    assert list(first) == list(second)
+    assert seen == ["走る", "見る"]
+
+    tokenize("empty")
+    tokenize("empty")
+    assert seen == ["走る", "見る", "empty", "empty"]
