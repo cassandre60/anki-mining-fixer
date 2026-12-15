@@ -816,6 +816,22 @@ below, never as silent scope creep inside a coding session.
   Sentence+ruby porting rows for the neighbour. No collection edit;
   the owner's next Fixed click (or Browser Apply) writes them.
 
+- **T61 — Batch Fix is not gated on the detected count (owner report
+  2026-12-15: card 1743779085442 "says nothing to fix").** Selecting the
+  already-fixed 折り入って card alone in the batch dialog detected zero
+  own-field issues, and the dialog disabled Fix (`cards_with_issues > 0`
+  in both the button enablement and `_on_apply`), so solving — the only
+  stage that discovers same-line neighbour work (Q-C13) — could never
+  run for that selection and the T60 neighbour port stayed unreachable
+  from the batch window. Detection now never gates solving: once it has
+  run without error, Fix is enabled and always plans the whole
+  selection (batch selection policy still drops every guarded row).
+  Pinned in `tests/test_addon_load.py`
+  (`test_batch_fix_button_is_not_gated_on_detected_issue_count`, fails
+  pre-fix). No collection edit; restart Anki and press Fix on the
+  selected card in the batch window, or use the reviewer answer side /
+  per-row preview, which plan the neighbour directly.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

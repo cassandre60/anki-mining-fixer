@@ -375,6 +375,45 @@ def test_batch_dialog_runs_non_modal_and_never_hides_for_the_browser():
     assert ("self", "hide") not in click_calls
 
 
+def test_batch_fix_button_is_not_gated_on_detected_issue_count():
+    # Owner report 2026-12-15 (card 1743779085442): selecting the clean
+    # 折り入って card alone said "No issues detected" and Fix stayed
+    # disabled, so its same-audio neighbour (1743779171814) could never be
+    # completed from the batch window. Detection is own-fields only by
+    # design (QUALITY Q-C13: cross-card conditions are discovered at solve
+    # time and detection never gates the solve scope), so neither the
+    # button's enablement nor _on_apply may key on cards_with_issues.
+    source = (
+        Path(__file__).resolve().parent.parent / "mining_fixer" / "batch_dialog.py"
+    ).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    dialog_class = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef) and node.name == "BatchDialog"
+    )
+    on_apply = next(
+        node
+        for node in dialog_class.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_on_apply"
+    )
+    assert "cards_with_issues" not in ast.dump(on_apply)
+    refresh = next(
+        node
+        for node in dialog_class.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_refresh_detection"
+    )
+    for node in ast.walk(refresh):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "setEnabled"
+            and isinstance(node.func.value, ast.Attribute)
+            and node.func.value.attr == "apply_button"
+        ):
+            assert "cards_with_issues" not in ast.dump(node), ast.unparse(node)
+
+
 def test_batch_dialog_imports_with_real_anki():
     pytest.importorskip("aqt", reason="needs a real Anki/PyQt6 install")
     importlib.import_module("aqt.qt")

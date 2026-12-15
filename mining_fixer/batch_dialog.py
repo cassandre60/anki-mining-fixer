@@ -366,7 +366,11 @@ class BatchDialog(QDialog):
 
         self.preview_button.setEnabled(True)
         self.apply_button.setText("Fix selected cards")
-        self.apply_button.setEnabled(not self._busy and report.cards_with_issues > 0)
+        # Detection is own-fields only (QUALITY Q-C13): a clean selected
+        # card can still owe same-line neighbour work that only solving
+        # discovers, so Fix is enabled once detection has run — the
+        # detected count never gates the solve scope.
+        self.apply_button.setEnabled(not self._busy)
 
     def _toggle_left_alone(self) -> None:
         self._toggle(self.left_button, self.left_list, self._left_total, "opted-out cards")
@@ -415,9 +419,9 @@ class BatchDialog(QDialog):
         # full plan under the progress bar before writing anything.
         if self.detection is None or self.detection.report is None:
             return
-        if not self.detection.report.cards_with_issues:
-            showInfo("No issues detected in this selection.", parent=self)
-            return
+        # No detected-issue gate (QUALITY Q-C13): cross-card work such as
+        # same-line neighbour completion is discovered by solving, which
+        # always plans the whole selection from here.
         self.pending = (dict(self.cfg), tuple(self.scope_note_ids or ()))
         self.accept()
 
