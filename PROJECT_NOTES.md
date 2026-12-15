@@ -509,3 +509,22 @@ Durable, verified facts. Append; do not duplicate. Prune when superseded.
   `test_a_finite_ending_at_the_expansion_end_is_answer_side`, retention
   `test_an_object_fragment_at_the_expansion_end_still_marks_the_front`, and
   a read-only bounded-window reproduction (`front=True` → `False`).
+- [2026-12-15, Muse Ember 1.1 Free] Two more front-button shapes: note
+  1735563869593 (恋人) — its expansion inserts the speaker tag `（マキマ）`
+  *inside* the stored block and rewraps `<div>` to `<br>` with the space
+  moved out of `<b>恋人 </b>`; the preserved-span check needs contiguity and
+  the raw diff is replace/delete, so it still fired. The containment keys are
+  now also diffed directly (`_normalized_expansion_is_answer_side`):
+  formatting folds away in the key, leaving the speaker-tag insertion, while
+  a material rewrite stays a replace opcode and still marks the front.
+  Note 1735489962122 (勝つ) — the only row is `bold-normalized-to-one`
+  stripping a stray `<b>発想</b>` behind a correct first `<b>勝つ</b>`;
+  `_bold_repair_touches_the_front` now keys on the first bold (the span the
+  front template highlights), so de-duplication behind an already-correct
+  first bold is answer-side cleanup, while a foreign first bold still marks
+  the front. Verified by: `test_a_mid_sentence_speaker_tag_with_formatting_rewrites_is_answer_side`,
+  `test_a_stray_bold_behind_a_correct_first_bold_is_answer_side` (both fail
+  pre-fix), retentions `test_a_mid_sentence_material_rewrite_still_marks_the_front_broken`
+  and `test_a_foreign_first_bold_still_marks_the_front_broken`, and
+  read-only bounded-window planner reproductions of both notes
+  (`front=True` → `False`, answer-side `NEEDS` unchanged).

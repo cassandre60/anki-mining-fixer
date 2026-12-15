@@ -134,6 +134,62 @@ def test_a_wrong_bold_is_a_front_defect():
     assert status_for(plan, target=target).front is True
 
 
+def test_a_stray_bold_behind_a_correct_first_bold_is_answer_side():
+    # Note 1735489962122 (勝つ): the front already bolds the mined word first;
+    # the bold repair only strips a later stray bold (発想) at the block tail.
+    # That is markup cleanup, like a cosmetic sentence repair — the tested
+    # word was already the highlighted one as mined.
+    sentence = (
+        "<b>勝つ</b>算段があるのか？<br>くそ痛いてえけど<br>チェンソーになる<br>"
+        "あの悪魔 何だか知らねえが<br>俺のチェンソーに ビビってやがる<br>"
+        "悪魔みたいな<b>発想</b>じゃな"
+    )
+    target = record(
+        {
+            "Expression": "勝つ",
+            "Sentence": sentence,
+            "reading": "かつ",
+            "furigana": "勝[か]つ",
+        }
+    )
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_BOLD_CLOZE_WORD,
+        old_value=sentence,
+        new_value=sentence.replace("<b>発想</b>", "発想"),
+        default_checked=True,
+        badges=("bold-normalized-to-one",),
+    )
+    assert not rs.front_is_broken(target, [row])
+    status = status_for(Plan(writes=(row,)), target=target)
+    assert status.state is rs.State.NEEDS
+    assert status.front is False
+    assert rs.should_show_on_question(status) is False
+
+
+def test_a_foreign_first_bold_still_marks_the_front_broken():
+    # The effective (first) bold is another word, even though the tested word
+    # is also bolded later: the highlight a learner finds first is wrong.
+    target = record(
+        {
+            "Expression": "勝つ",
+            "Sentence": "<b>発想</b>じゃな。<br><b>勝つ</b>算段があるのか？",
+            "reading": "かつ",
+            "furigana": "勝[か]つ",
+        }
+    )
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_BOLD_CLOZE_WORD,
+        old_value=target.get("Sentence"),
+        new_value="<b>勝つ</b>算段があるのか？",
+        badges=("bold-normalized-to-one",),
+    )
+    assert rs.front_is_broken(target, [row])
+
+
 def test_a_complete_correctly_bold_sentence_is_not_a_front_defect_for_extra_scene():
     sentence = (
         "（夜）ラヘルも感じてるよね？<br>（ラヘル）えっ？<br>ええ<br>"
@@ -460,6 +516,75 @@ def test_an_object_fragment_at_the_expansion_end_still_marks_the_front():
         op=OP_EXPAND_SENTENCE,
         old_value=sentence,
         new_value="前置きです｡<br>" + sentence,
+    )
+    assert rs.front_is_broken(target, [row])
+
+
+def test_a_mid_sentence_speaker_tag_with_formatting_rewrites_is_answer_side():
+    # Note 1735563869593 (恋人): the expansion inserts the speaker tag
+    # mid-block, rewraps <div> to <br>, and moves the space out of the bold
+    # (<b>恋人 </b> -> <b>恋人</b> ). Under the containment key every change
+    # except the speaker tag folds away; the stored front is complete.
+    sentence = (
+        "はした金じゃあ 仲間は売れんよ?<div><br>これは お金じゃありません。<br>"
+        "ここにいる皆さんの<br>父や母<br>おばあちゃん おじいちゃん<br>"
+        "兄弟 姉妹 <b>恋人 </b>奥さんの<br>目 です。</div>"
+    )
+    target = record(
+        {
+            "Expression": "恋人",
+            "Sentence": sentence,
+            "reading": "こいびと",
+            "furigana": "恋人[こいびと]",
+        }
+    )
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value=(
+            "はした金じゃあ 仲間は売れんよ?<br>（マキマ）これは お金じゃありません。<br>"
+            "ここにいる皆さんの<br>父や母<br>おばあちゃん おじいちゃん<br>"
+            "兄弟 姉妹 <b>恋人</b> 奥さんの<br>目 です。"
+        ),
+        default_checked=True,
+    )
+    assert row.new_value != row.old_value
+    assert not rs.front_is_broken(target, [row])
+    status = status_for(Plan(writes=(row,)), target=target)
+    assert status.state is rs.State.NEEDS
+    assert status.front is False
+    assert rs.should_show_on_question(status) is False
+
+
+def test_a_mid_sentence_material_rewrite_still_marks_the_front_broken():
+    # Same shape as above, but the expansion also rewrites stored material
+    # (目です -> 目でした): formatting folding must not hide a real rewrite
+    # of a complete sentence behind the speaker-tag insertion.
+    sentence = (
+        "はした金じゃあ 仲間は売れんよ?<div><br>これは お金じゃありません。<br>"
+        "ここにいる皆さんの<br>父や母<br>おばあちゃん おじいちゃん<br>"
+        "兄弟 姉妹 <b>恋人 </b>奥さんの<br>目 です。</div>"
+    )
+    target = record(
+        {
+            "Expression": "恋人",
+            "Sentence": sentence,
+            "reading": "こいびと",
+            "furigana": "恋人[こいびと]",
+        }
+    )
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value=(
+            "はした金じゃあ 仲間は売れんよ?<br>（マキマ）これは お金じゃありません。<br>"
+            "ここにいる皆さんの<br>父や母<br>おばあちゃん おじいちゃん<br>"
+            "兄弟 姉妹 <b>恋人</b> 奥さんの<br>目 でした。"
+        ),
     )
     assert rs.front_is_broken(target, [row])
 

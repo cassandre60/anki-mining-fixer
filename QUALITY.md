@@ -824,19 +824,25 @@ first, with the reason.
   - **The side follows the defect.** The answer side shows any selected row
     (`reviewAnswer`). The question side (`reviewQuestion`) shows a control only
     when the card's **own front** is critically broken: the bold on the mined
-    word is missing, on the wrong word, or duplicated (a `bold_cloze_word` row
-    adds, relocates or de-duplicates it; when the stored `Sentence` has no
+    word is missing, or the bold the front highlights (the first `b`/`strong`)
+    is on the wrong word (a `bold_cloze_word` row adds or relocates it; when
+    the stored `Sentence` has no
     `<b>`, a complete cloze trio already supplies the bold, so that card stays
-    answer-side), a fragment sentence (`expand_sentence`) that changes sentence
+    answer-side; a de-duplication row that only strips later stray bolds
+    behind an already-correct first bold is answer-side markup cleanup,
+    note 1735489962122), a fragment sentence (`expand_sentence`) that changes sentence
     *material*, not one that merely inserts nonessential interjections or
     parenthesized spans (readings, speaker tags, stage directions) into an
     already correctly bold Sentence, and not
     an expansion that preserves an already correctly bold sentence (stored,
     or rendered by a complete cloze trio) at a sentence-boundary span under
     normalization — following scene lines, a backchannel or speaker line,
-    line breaks, and formatting-only rewrites around a complete sentence
+    line breaks, formatting-only rewrites around a complete sentence, and a
+    speaker tag inserted inside the stored block with only formatting-only
+    rewrites beside it (judged on the containment-key diff, where the
+    formatting folds away)
     are answer-side enrichment (notes 1739217195419, 1792677735046,
-    1747138594429), a blank
+    1747138594429, 1735563869593), a blank
     front (`fill` into `Sentence` while `Expression` is empty), or a headword
     the front shows instead of a sentence (`repair_expression` while `Sentence`
     is empty). A neighbour's repair, a back-only or cosmetic row, and a

@@ -40,6 +40,7 @@ from .plan import (
     OP_REPAIR_EXPRESSION,
     Plan,
     PlannedWrite,
+    _fold,
     _placeable_bold_candidates,
     _single_bold,
     is_listening_front,
@@ -165,6 +166,10 @@ def should_show_on_question(status: Status) -> bool:
 
 #: The front template's bold selector is `document.querySelector('b, strong')`.
 _FRONT_BOLD_RE = re.compile(r"<(?:b(?:\s|>)|strong\b)", re.IGNORECASE)
+#: One complete bold span at a time, in document order (the same simple shape
+#: the planner's `_BOLD_RE` uses; attributed or nested markup simply does not
+#: match, which keeps the front verdict conservative).
+_BOLD_SPAN_RE = re.compile(r"<(?:b|strong)>([^<]{1,80})</(?:b|strong)>", re.IGNORECASE)
 _INSERTED_INTERJECTIONS = frozenset({"あ", "あっ", "え", "えっ", "うん", "はい"})
 _INSERTED_READING_RE = re.compile(r"[\(（][ぁ-ゖァ-ヺー・ヽヾ]+[\)）]")
 #: A parenthesized or bracketed insertion is attribution/presentation — a
@@ -261,6 +266,43 @@ def _expansion_preserves_stored_sentence(sentence: str, new_value: str) -> bool:
         start = pos + 1
 
 
+def _normalized_expansion_is_answer_side(sentence: str, new_value: str) -> bool:
+    """True when the containment-key diff is insertion-only and nonessential.
+
+    The preserved-span check needs the stored sentence contiguous in the
+    expansion; a speaker tag inserted *inside* the stored block (note
+    1735563869593: `（マキマ）` between its two sentences) breaks that
+    contiguity while leaving every stored character in place. Diffing the
+    containment keys instead folds the formatting-only rewrites that ride
+    along (`<div>` -> `<br>`, the space moved out of `<b>恋人 </b>`) away,
+    so they cannot manufacture a front defect either. The two shapes mirror
+    the raw-diff paths in ``_nonessential_expansion_of_readable_front``:
+    insert-only around a sentence that already ends at a boundary
+    (following scene lines are enrichment), or every insertion itself
+    nonessential (a speaker tag, a reading). A material rewrite or a
+    deletion is a replace/delete opcode and still fails.
+    """
+    old_key = _containment_key(sentence)
+    new_key = _containment_key(new_value)
+    if not old_key:
+        return False
+    opcodes = SequenceMatcher(None, old_key, new_key, autojunk=False).get_opcodes()
+    if (
+        _ends_at_sentence_boundary(sentence)
+        and any(tag != "equal" for tag, *_ in opcodes)
+        and all(tag in ("equal", "insert") for tag, *_ in opcodes)
+    ):
+        return True
+    changed = False
+    for tag, _a1, _a2, b1, b2 in opcodes:
+        if tag == "equal":
+            continue
+        changed = True
+        if tag != "insert" or not _nonessential_insertion(new_key[b1:b2]):
+            return False
+    return changed
+
+
 def _nonessential_expansion_of_readable_front(target: NoteRecord, row: PlannedWrite) -> bool:
     """Whether `expand_sentence` only adds detail a readable front does not need.
 
@@ -280,7 +322,10 @@ def _nonessential_expansion_of_readable_front(target: NoteRecord, row: PlannedWr
     line breaks (notes 1739217195419, 1792677735046, 1747138594429). The
     stored front
     is complete and reviewable as mined; the expansion is answer-side
-    enrichment, not a fragment repair. An expansion that does not preserve
+    enrichment, not a fragment repair. A speaker tag inserted inside the
+    stored block likewise breaks contiguity without touching stored text,
+    so the containment keys are diffed directly as well (note
+    1735563869593). An expansion that does not preserve
     the stored text keeps the conservative verdict.
     """
     sentence = target.get("Sentence")
@@ -296,6 +341,8 @@ def _nonessential_expansion_of_readable_front(target: NoteRecord, row: PlannedWr
     elif not _complete_cloze_trio(target):
         return False
     if _expansion_preserves_stored_sentence(sentence, row.new_value):
+        return True
+    if _normalized_expansion_is_answer_side(sentence, row.new_value):
         return True
     matcher = SequenceMatcher(None, row.old_value, row.new_value)
     opcodes = matcher.get_opcodes()
@@ -323,14 +370,36 @@ def _complete_cloze_trio(target: NoteRecord) -> bool:
     )
 
 
+def _front_highlights_the_word(target: NoteRecord) -> bool:
+    """True when the front's effective bold already wraps the mined word.
+
+    The front template keys its highlight (and its cloze fallback) on the
+    first `b`/`strong` in the sentence, so the first bold span is the one
+    the learner reads as the tested word. A later stray bold does not
+    change that highlight.
+    """
+    spans = _BOLD_SPAN_RE.findall(target.get("Sentence"))
+    if not spans:
+        return False
+    wanted = {_fold(strip_renderable(cand).strip()) for cand in _placeable_bold_candidates(target)}
+    first = _fold(strip_renderable(spans[0]).strip())
+    return bool(first) and first in wanted
+
+
 def _bold_repair_touches_the_front(target: NoteRecord) -> bool:
     """True when the bold repair changes what the question side renders.
 
-    A stored bold renders even when it marks the wrong word, so relocating it
-    is a visible front change. With no stored bold, the template's cloze
-    fallback supplies a target only when the trio is complete; otherwise the
-    repair adds a bold that was not there, also visible.
+    The front is already readable when its first bold wraps the mined word:
+    a repair that only strips later stray bolds (note 1735489962122, a stray
+    `発想` behind a correct `<b>勝つ</b>`) is markup cleanup, like a cosmetic
+    sentence repair. A stored bold on any other word renders as the tested
+    word, so relocating it is a visible front change. With no stored bold,
+    the template's cloze fallback supplies a target only when the trio is
+    complete; otherwise the repair adds a bold that was not there, also
+    visible.
     """
+    if _front_highlights_the_word(target):
+        return False
     if _FRONT_BOLD_RE.search(target.get("Sentence")):
         return True
     return not _complete_cloze_trio(target)
@@ -340,11 +409,12 @@ def front_is_broken(target: NoteRecord | None, rows: Iterable[PlannedWrite]) -> 
     """True when these selected rows repair what this card's front renders.
 
     The question-side control exists for a front that cannot be reviewed as
-    mined: the bold on the mined word is missing, wrong or duplicated; the
-    sentence is a fragment; or the front shows a headword instead of a
-    sentence. A listening front renders audio only, so none of its sentence
-    repairs are front defects. Back-only writes, neighbour writes and
-    cosmetic cleanups are not front defects either.
+    mined: the bold on the mined word is missing, or the highlighted (first)
+    bold is on the wrong word; the sentence is a fragment; or the front
+    shows a headword instead of a sentence. A listening front renders audio
+    only, so none of its sentence repairs are front defects. Back-only
+    writes, neighbour writes and cosmetic cleanups are not front defects
+    either.
     """
     if target is None or is_listening_front(target):
         return False
