@@ -832,6 +832,20 @@ below, never as silent scope creep inside a coding session.
   selected card in the batch window, or use the reviewer answer side /
   per-row preview, which plan the neighbour directly.
 
+- **T62 — Zero-detection batch title points at solving (owner report
+  2026-12-15, screenshot of card 1743779085442's batch window).** With
+  T61 applied the Fix button was enabled, but the window still titled a
+  zero-detection selection "No issues detected", which reads as
+  "nothing to fix" even though pressing Fix is what discovers same-line
+  neighbour work. The zero-detection title now reads "No issues
+  detected on selected cards — Fix also completes same-line
+  neighbours". Pinned in `tests/test_addon_load.py`
+  (`test_batch_dialog_zero_detection_title_points_at_solving`, fails
+  pre-fix). Headless replay of the exact `plan_preview` solve path
+  (prebuilt sources, media checker, live-config values, MeCab morph
+  tokens) on the bounded window around the reported card plans both
+  checked neighbour rows. No collection edit.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

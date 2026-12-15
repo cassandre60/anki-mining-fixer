@@ -312,7 +312,9 @@ class BatchDialog(QDialog):
             noun = "card" if report.cards_with_issues == 1 else "cards"
             self.title.setText(f"{report.cards_with_issues} {noun} with detected issues")
         else:
-            self.title.setText("No issues detected")
+            self.title.setText(
+                "No issues detected on selected cards — Fix also completes same-line neighbours"
+            )
 
         parts = [preview.scope_label] if preview.scope_label else []
         breakdown = detection_breakdown(report)

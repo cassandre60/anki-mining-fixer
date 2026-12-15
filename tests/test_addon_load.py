@@ -414,6 +414,43 @@ def test_batch_fix_button_is_not_gated_on_detected_issue_count():
             assert "cards_with_issues" not in ast.dump(node), ast.unparse(node)
 
 
+def test_batch_dialog_zero_detection_title_points_at_solving():
+    # Owner report 2026-12-15 (screenshot, card 1743779085442): with the
+    # detection gate gone (T61) the window still titled a zero-detection
+    # selection "No issues detected", which reads as "nothing to fix"
+    # even though pressing Fix is exactly what discovers same-line
+    # neighbour work. The zero-detection title must say solving can
+    # still complete neighbours.
+    source = (
+        Path(__file__).resolve().parent.parent / "mining_fixer" / "batch_dialog.py"
+    ).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    dialog_class = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef) and node.name == "BatchDialog"
+    )
+    refresh = next(
+        node
+        for node in dialog_class.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_refresh_detection"
+    )
+    titles = [
+        node.args[0].value
+        for node in ast.walk(refresh)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "setText"
+        and isinstance(node.func.value, ast.Attribute)
+        and node.func.value.attr == "title"
+        and node.args
+        and isinstance(node.args[0], ast.Constant)
+        and isinstance(node.args[0].value, str)
+    ]
+    zero_titles = [t for t in titles if t.startswith("No issues detected")]
+    assert zero_titles and all("neighbour" in title for title in zero_titles)
+
+
 def test_batch_dialog_imports_with_real_anki():
     pytest.importorskip("aqt", reason="needs a real Anki/PyQt6 install")
     importlib.import_module("aqt.qt")
