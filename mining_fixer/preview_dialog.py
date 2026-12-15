@@ -69,6 +69,7 @@ from .report import (
     badge_explanation,
     change_summary,
     guard_reason,
+    print_problems,
     safety_label,
 )
 
@@ -877,6 +878,17 @@ def _finish_apply(
         # ``writes`` counts planned rows; with no run log the pass aborted
         # before touching SQLite, so nothing actually changed.
         wrote = writes if log_path is not None else 0
+        if wrote:
+            # Writes landed: confirm quietly and leave the problems in the
+            # debug console, never a modal (owner decision 2026-12-15).
+            print_problems(problems)
+            if decision.skipped:
+                print(
+                    f"Mining Fixer: {len(decision.skipped)} card(s) edited since the "
+                    "preview were left alone"
+                )
+            tooltip(apply_result_tooltip(modified, wrote), parent=parent)
+            return
         showInfo(
             "\n".join(
                 apply_result_lines(

@@ -48,6 +48,7 @@ __all__ = [
     "guard_reason",
     "op_breakdown",
     "plain_problem",
+    "print_problems",
     "render_batch_summary",
     "render_detection_summary",
     "render_markdown",
@@ -380,6 +381,17 @@ def apply_result_lines(
     if wrote:
         lines.append("Undo: Tools → “Mining Fixer: undo last run”.")
     return lines
+
+
+def print_problems(problems: Sequence[str]) -> None:
+    """Post-write problems to the debug console, one plain line per problem.
+
+    A landed fix is confirmed with a quiet tooltip, never a modal (owner
+    decision 2026-12-15): the problems stay recorded here instead of
+    interrupting the review, and the Reviewer chip carries the caveat.
+    """
+    for problem in problems:
+        print(f"Mining Fixer: {plain_problem(problem)}")
 
 
 def apply_result_tooltip(modified: int, writes: int) -> str:

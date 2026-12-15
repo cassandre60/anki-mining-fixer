@@ -1115,6 +1115,47 @@ def test_a_front_fix_with_a_warning_keeps_the_fixed_confirmation(loaded_addon, m
     assert "Fixed ✓" in out
 
 
+def test_a_landed_fix_with_problems_tooltips_instead_of_a_modal(loaded_addon, monkeypatch, capsys):
+    # Owner decision 2026-12-15: writes landed -> quiet tooltip + console
+    # problems, no modal interrupting the review; the warning chip stays.
+    _configure_reviewer_mw(loaded_addon)
+    reviewer, _ = _reviewer_stub("answer")
+    monkeypatch.setattr(loaded_addon, "_refresh_after_fix", lambda _reviewer: None)
+    infos: list[str] = []
+    tooltips: list[str] = []
+    monkeypatch.setattr(loaded_addon, "_show_info", infos.append)
+    monkeypatch.setattr(loaded_addon, "_tooltip", tooltips.append)
+    result = types.SimpleNamespace(
+        writes=2,
+        modified=1,
+        problems=("note 123 Sentence (furigana): ruby does not match the sentence",),
+        log_path="run.json",
+    )
+    loaded_addon._fix_applied(reviewer, 123, result)
+    assert infos == []
+    assert tooltips == ["Mining Fixer: fixed 1 card · 2 changes · undo in Tools."]
+    assert "furigana no longer matches" in capsys.readouterr().out
+    slot = loaded_addon._FIXED_SLOT
+    assert slot is not None and slot[1].state is loaded_addon.reviewer_status.State.FIXED
+
+
+def test_a_fix_that_wrote_nothing_still_shows_the_problem_modal(loaded_addon, monkeypatch):
+    _configure_reviewer_mw(loaded_addon)
+    reviewer, _ = _reviewer_stub("answer")
+    monkeypatch.setattr(loaded_addon, "_refresh_after_fix", lambda _reviewer: None)
+    infos: list[str] = []
+    monkeypatch.setattr(loaded_addon, "_show_info", infos.append)
+    result = types.SimpleNamespace(
+        writes=1,
+        modified=0,
+        problems=("nothing was written",),
+        log_path=None,
+    )
+    loaded_addon._fix_applied(reviewer, 123, result)
+    assert len(infos) == 1
+    assert "Nothing was changed." in infos[0]
+
+
 def test_card_will_show_ignores_other_note_types(loaded_addon):
     _configure_reviewer_mw(loaded_addon, mid=42)
     out = loaded_addon._on_card_will_show(

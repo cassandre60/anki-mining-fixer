@@ -70,6 +70,7 @@ from .report import (
     apply_result_tooltip,
     detection_breakdown,
     detection_lines_with_notes,
+    print_problems,
     render_detection_summary,
 )
 
@@ -601,13 +602,24 @@ def _finish_batch(col, pending, browser=None, parent=None) -> None:
             parent=parent,
         )
         return
-    if result.problems or decision.skipped:
+    if result.problems:
+        # Writes landed (the nothing-written case returned above): confirm
+        # quietly and leave the problems in the debug console, never a modal
+        # (owner decision 2026-12-15).
+        print_problems(result.problems)
+        if decision.skipped:
+            print(
+                f"Mining Fixer: {len(decision.skipped)} card(s) edited since the "
+                "preview were left alone"
+            )
+        tooltip(apply_result_tooltip(result.modified, wrote), parent=parent)
+        return
+    if decision.skipped:
         showInfo(
             "\n".join(
                 apply_result_lines(
                     modified=result.modified,
                     writes=wrote,
-                    problems=result.problems,
                     skipped=len(decision.skipped),
                 )
             ),

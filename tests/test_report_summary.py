@@ -30,6 +30,7 @@ from mining_fixer.report import (
     guard_reason,
     op_breakdown,
     plain_problem,
+    print_problems,
     render_batch_summary,
     safety_label,
 )
@@ -788,3 +789,10 @@ def test_apply_result_reports_skipped_cards_in_plain_words():
 
 def test_apply_result_tooltip_is_the_quiet_success():
     assert apply_result_tooltip(1, 3) == ("Mining Fixer: fixed 1 card · 3 changes · undo in Tools.")
+
+
+def test_print_problems_writes_plain_lines_to_the_console(capsys):
+    print_problems(["note 1 Sentence (furigana): ruby does not match the sentence"])
+    assert capsys.readouterr().out == (
+        "Mining Fixer: The furigana no longer matches the sentence (card 1).\n"
+    )

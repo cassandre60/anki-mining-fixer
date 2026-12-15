@@ -794,11 +794,21 @@ def _fix_applied(reviewer, note_id: int, result) -> None:
     problems = list(getattr(result, "problems", ()) or ())
     wrote = writes if getattr(result, "log_path", None) is not None else 0
     if problems:
-        from .report import apply_result_lines
+        if wrote:
+            # The fix landed: confirm quietly like a clean run and leave the
+            # problems in the debug console (plus the warning chip below);
+            # a modal listing neighbour bookkeeping interrupts the review
+            # (owner decision 2026-12-15).
+            from .report import apply_result_tooltip, print_problems
 
-        _show_info(
-            "\n".join(apply_result_lines(modified=modified, writes=wrote, problems=problems))
-        )
+            print_problems(problems)
+            _tooltip(apply_result_tooltip(modified, wrote))
+        else:
+            from .report import apply_result_lines
+
+            _show_info(
+                "\n".join(apply_result_lines(modified=modified, writes=wrote, problems=problems))
+            )
         status = (
             reviewer_status.fixed_with_warning(
                 note_id, "the fix was written, but one thing still needs a look", front=front
