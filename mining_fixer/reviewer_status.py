@@ -40,7 +40,6 @@ from .plan import (
     OP_REPAIR_EXPRESSION,
     Plan,
     PlannedWrite,
-    _fold,
     _placeable_bold_candidates,
     _single_bold,
     is_listening_front,
@@ -166,10 +165,6 @@ def should_show_on_question(status: Status) -> bool:
 
 #: The front template's bold selector is `document.querySelector('b, strong')`.
 _FRONT_BOLD_RE = re.compile(r"<(?:b(?:\s|>)|strong\b)", re.IGNORECASE)
-#: One complete bold span at a time, in document order (the same simple shape
-#: the planner's `_BOLD_RE` uses; attributed or nested markup simply does not
-#: match, which keeps the front verdict conservative).
-_BOLD_SPAN_RE = re.compile(r"<(?:b|strong)>([^<]{1,80})</(?:b|strong)>", re.IGNORECASE)
 _INSERTED_INTERJECTIONS = frozenset({"あ", "あっ", "え", "えっ", "うん", "はい"})
 _INSERTED_READING_RE = re.compile(r"[\(（][ぁ-ゖァ-ヺー・ヽヾ]+[\)）]")
 #: A parenthesized or bracketed insertion is attribution/presentation — a
@@ -370,36 +365,16 @@ def _complete_cloze_trio(target: NoteRecord) -> bool:
     )
 
 
-def _front_highlights_the_word(target: NoteRecord) -> bool:
-    """True when the front's effective bold already wraps the mined word.
-
-    The front template keys its highlight (and its cloze fallback) on the
-    first `b`/`strong` in the sentence, so the first bold span is the one
-    the learner reads as the tested word. A later stray bold does not
-    change that highlight.
-    """
-    spans = _BOLD_SPAN_RE.findall(target.get("Sentence"))
-    if not spans:
-        return False
-    wanted = {_fold(strip_renderable(cand).strip()) for cand in _placeable_bold_candidates(target)}
-    first = _fold(strip_renderable(spans[0]).strip())
-    return bool(first) and first in wanted
-
-
 def _bold_repair_touches_the_front(target: NoteRecord) -> bool:
     """True when the bold repair changes what the question side renders.
 
-    The front is already readable when its first bold wraps the mined word:
-    a repair that only strips later stray bolds (note 1735489962122, a stray
-    `発想` behind a correct `<b>勝つ</b>`) is markup cleanup, like a cosmetic
-    sentence repair. A stored bold on any other word renders as the tested
-    word, so relocating it is a visible front change. With no stored bold,
+    A stored bold renders even when it marks the wrong word, and a second
+    stored bold renders alongside the tested word, so relocating or
+    de-duplicating either is a visible front change. With no stored bold,
     the template's cloze fallback supplies a target only when the trio is
     complete; otherwise the repair adds a bold that was not there, also
     visible.
     """
-    if _front_highlights_the_word(target):
-        return False
     if _FRONT_BOLD_RE.search(target.get("Sentence")):
         return True
     return not _complete_cloze_trio(target)
@@ -409,12 +384,11 @@ def front_is_broken(target: NoteRecord | None, rows: Iterable[PlannedWrite]) -> 
     """True when these selected rows repair what this card's front renders.
 
     The question-side control exists for a front that cannot be reviewed as
-    mined: the bold on the mined word is missing, or the highlighted (first)
-    bold is on the wrong word; the sentence is a fragment; or the front
-    shows a headword instead of a sentence. A listening front renders audio
-    only, so none of its sentence repairs are front defects. Back-only
-    writes, neighbour writes and cosmetic cleanups are not front defects
-    either.
+    mined: the bold on the mined word is missing, wrong or duplicated; the
+    sentence is a fragment; or the front shows a headword instead of a
+    sentence. A listening front renders audio only, so none of its sentence
+    repairs are front defects. Back-only writes, neighbour writes and
+    cosmetic cleanups are not front defects either.
     """
     if target is None or is_listening_front(target):
         return False

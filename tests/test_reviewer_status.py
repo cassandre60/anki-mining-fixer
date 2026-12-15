@@ -134,11 +134,11 @@ def test_a_wrong_bold_is_a_front_defect():
     assert status_for(plan, target=target).front is True
 
 
-def test_a_stray_bold_behind_a_correct_first_bold_is_answer_side():
-    # Note 1735489962122 (勝つ): the front already bolds the mined word first;
-    # the bold repair only strips a later stray bold (発想) at the block tail.
-    # That is markup cleanup, like a cosmetic sentence repair — the tested
-    # word was already the highlighted one as mined.
+def test_a_duplicated_bold_is_a_front_defect():
+    # Note 1735489962122 (勝つ): two bold words on the front (<b>勝つ</b> and a
+    # later <b>発想</b>) — the highlighted word is ambiguous as mined, so the
+    # de-duplication repair belongs on the question side (owner correction
+    # 2026-12-15: a correct first bold does not excuse the second).
     sentence = (
         "<b>勝つ</b>算段があるのか？<br>くそ痛いてえけど<br>チェンソーになる<br>"
         "あの悪魔 何だか知らねえが<br>俺のチェンソーに ビビってやがる<br>"
@@ -161,33 +161,11 @@ def test_a_stray_bold_behind_a_correct_first_bold_is_answer_side():
         default_checked=True,
         badges=("bold-normalized-to-one",),
     )
-    assert not rs.front_is_broken(target, [row])
+    assert rs.front_is_broken(target, [row])
     status = status_for(Plan(writes=(row,)), target=target)
     assert status.state is rs.State.NEEDS
-    assert status.front is False
-    assert rs.should_show_on_question(status) is False
-
-
-def test_a_foreign_first_bold_still_marks_the_front_broken():
-    # The effective (first) bold is another word, even though the tested word
-    # is also bolded later: the highlight a learner finds first is wrong.
-    target = record(
-        {
-            "Expression": "勝つ",
-            "Sentence": "<b>発想</b>じゃな。<br><b>勝つ</b>算段があるのか？",
-            "reading": "かつ",
-            "furigana": "勝[か]つ",
-        }
-    )
-    row = PlannedWrite(
-        note_id=1,
-        field="Sentence",
-        op=OP_BOLD_CLOZE_WORD,
-        old_value=target.get("Sentence"),
-        new_value="<b>勝つ</b>算段があるのか？",
-        badges=("bold-normalized-to-one",),
-    )
-    assert rs.front_is_broken(target, [row])
+    assert status.front is True
+    assert rs.should_show_on_question(status) is True
 
 
 def test_a_complete_correctly_bold_sentence_is_not_a_front_defect_for_extra_scene():

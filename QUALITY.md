@@ -824,13 +824,12 @@ first, with the reason.
   - **The side follows the defect.** The answer side shows any selected row
     (`reviewAnswer`). The question side (`reviewQuestion`) shows a control only
     when the card's **own front** is critically broken: the bold on the mined
-    word is missing, or the bold the front highlights (the first `b`/`strong`)
-    is on the wrong word (a `bold_cloze_word` row adds or relocates it; when
-    the stored `Sentence` has no
+    word is missing, on the wrong word, or duplicated (a `bold_cloze_word` row
+    adds, relocates or de-duplicates it — a second bold renders alongside the
+    tested word, so de-duplication is a front repair even when the first bold
+    is already correct, note 1735489962122; when the stored `Sentence` has no
     `<b>`, a complete cloze trio already supplies the bold, so that card stays
-    answer-side; a de-duplication row that only strips later stray bolds
-    behind an already-correct first bold is answer-side markup cleanup,
-    note 1735489962122), a fragment sentence (`expand_sentence`) that changes sentence
+    answer-side), a fragment sentence (`expand_sentence`) that changes sentence
     *material*, not one that merely inserts nonessential interjections or
     parenthesized spans (readings, speaker tags, stage directions) into an
     already correctly bold Sentence, and not
