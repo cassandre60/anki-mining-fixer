@@ -863,6 +863,17 @@ below, never as silent scope creep inside a coding session.
   (`test_batch_dialog_lists_neighbour_cards_before_fix`) — both fail
   pre-fix. No collection edit.
 
+- **T64 — Speaker-tag inner padding stripped (owner report 2026-12-15:
+  `（ 光彦）蘭さん` should be `（光彦）蘭さん`).** The `normalize-parens`
+  repair converted paren width but kept whitespace just inside the
+  parens, in both `Sentence` and its ruby. `_speaker_tag_to_fullwidth`
+  now strips spaces/tabs at both inner edges (a padding-only name keeps
+  its shape), for full-width, western and mixed pairs alike; the
+  transform stays idempotent and speaker-tag-scoped (line-opening,
+  ≤16 chars, Q-D10). Pinned in `tests/test_normalize.py`
+  (`test_normalize_parens_strips_padding_inside_speaker_tag`, fails
+  pre-fix; replays note 1743779085441's sentence). No collection edit.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

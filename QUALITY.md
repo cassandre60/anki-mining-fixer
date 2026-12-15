@@ -156,9 +156,12 @@ first, with the reason.
    Added also: `normalize-parens` (speaker/stage tags — short parenthesised
    names, the repo's speaker-paren notion — are rewritten to the
    Japanese-style full-width `（name）`, including a mixed pair
-   full-width-open + old-western-close `（name)`, and a line-opening tag
+   full-width-open + old-western-close `（name)`, a line-opening tag
    after a square source tag `[TV](name)`/`[TEL](name)` → `[TV]（name）`
-   with the square tag kept verbatim; pairs that are not speaker tags
+   with the square tag kept verbatim, and padding just inside the parens
+   stripped (`（ 光彦）` → `（光彦）`, in the ruby too —
+   `（ 光彦[みつひこ]）` → `（光彦[みつひこ]）`; owner report 2026-12-15);
+   pairs that are not speaker tags
    (longer than 16 chars, nested or unbalanced) stay as mined; owner
    addition 2026-11-25, issue #16) and `strip-inline-readings` (a subtitle's
    show-specific kana reading after a kanji run leaves the sentence together
@@ -768,7 +771,11 @@ first, with the reason.
   inverse log records the exact prior values and is written before SQLite is
   touched, an interrupted or crashed run is immediately reversible via Tools →
   Mining Fixer: undo last run without multi-second UI freezing or review history
-  loss. A partial write is reported rather than silently accepted.
+  loss. A partial write is reported rather than silently accepted — but when
+writes landed, the report is a quiet tooltip plus the problems in the debug
+console (and, in the Reviewer, the warning chip), never a modal interrupting
+the review; the modal is reserved for runs that wrote nothing (owner
+decision 2026-12-15).
   Verification is scoped to the fields this Apply wrote: a pre-existing quirk
   elsewhere on the note (a media file that was already missing, an old double
   bold) is not reported as this run's failed check, so the result answers

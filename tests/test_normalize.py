@@ -440,6 +440,34 @@ def test_normalize_parens_converts_speaker_after_square_source_tag():
     assert repair_sentence("[TV](好美） ずっと", ALL_RULES)[0] == "[TV]（好美） ずっと"
 
 
+def test_normalize_parens_strips_padding_inside_speaker_tag():
+    # Owner report 2026-12-15: `（ 光彦）蘭さん` must be `（光彦）蘭さん`.
+    # The padding just inside a speaker tag's parens is mining/engine
+    # layout, not content — in the Sentence and in its ruby alike
+    # (``（ 光彦[みつひこ]）``). Full-width, western and mixed pairs all
+    # strip it; the converted value is the fixpoint.
+    for text, expected in (
+        ("（ 光彦）蘭さん", "（光彦）蘭さん"),
+        ("( 光彦)蘭さん", "（光彦）蘭さん"),
+        ("（光彦 ）蘭さん", "（光彦）蘭さん"),
+        ("（ 光彦[みつひこ]） 蘭[らん]さん", "（光彦[みつひこ]） 蘭[らん]さん"),
+    ):
+        new, applied = repair_sentence(text, ALL_RULES)
+        assert applied == ("normalize-parens",), text
+        assert new == expected, text
+        assert repair_sentence(new, ALL_RULES) == (new, ())
+    # The real scene sentence (note 1743779085441): only the padding goes.
+    text = (
+        "（ 光彦）蘭さん<br>実は <b>折り入って</b>ご相談したいことがあるんですが<br>"
+        "明日 会っていただけませんか？<br>（蘭）ええ　いいけど<br>"
+        "（ 光彦）時間と場所は 後ほど"
+    )
+    new, applied = repair_sentence(text, ALL_RULES)
+    assert applied == ("normalize-parens",)
+    assert new == text.replace("（ 光彦）", "（光彦）")
+    assert repair_sentence(new, ALL_RULES) == (new, ())
+
+
 def test_normalize_parens_with_rule_off():
     text = "(葉子)"
     assert repair_sentence(text, ()) == (text, ())

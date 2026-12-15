@@ -546,10 +546,21 @@ _SOURCE_TAG_RE = re.compile(r"[ \t]*\[[^\[\]\n]*\]")
 
 
 def _speaker_tag_to_fullwidth(match: re.Match[str]) -> str:
-    """Replacement for :data:`_SPEAKER_TAG_RE`: the pair -> full-width."""
+    """Replacement for :data:`_SPEAKER_TAG_RE`: the pair -> full-width.
+
+    Padding just inside the parens (``（ 光彦）``, ``( 光彦)``, and the
+    ruby's ``（ 光彦[みつひこ]）``) is mining/engine layout, not content
+    (owner report 2026-12-15, card 1743779085441): it is stripped, in
+    both fields the rule runs on. A name that is only padding keeps its
+    shape rather than collapsing to an empty pair.
+    """
     pair = match.group(0)
     lead = len(pair) - len(pair.lstrip(" \t"))
-    return pair[:lead] + "（" + pair[lead + 1 : -1] + "）"
+    inner = pair[lead + 1 : -1]
+    stripped = inner.strip(" \t")
+    if stripped:
+        inner = stripped
+    return pair[:lead] + "（" + inner + "）"
 
 
 def _normalize_parens(text: str) -> str:
@@ -681,7 +692,9 @@ def repair_sentence(text: str, rules: Iterable[str]) -> tuple[str, tuple[str, ..
     - ``strip-arrows`` — remove continuation arrows only at line tails;
     - ``normalize-parens`` — convert speaker/stage tags (short
       parenthesised names, the repo's speaker-paren notion) to the
-      Japanese-style full-width ``（name）``; pairs that are not speaker
+      Japanese-style full-width ``（name）``, stripping padding just
+      inside the parens (``（ 光彦）`` -> ``（光彦）``, owner report
+      2026-12-15); pairs that are not speaker
       tags (longer than 16 chars, nested or unbalanced) stay as mined
       (issue #16; runs before ``join-speaker-lines`` so a tag is converted
       while it is still alone on its line).
