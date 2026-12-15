@@ -148,7 +148,10 @@ class DetectionPreview:
     """Detection-only preview for the batch dialog (QUALITY Q-C13).
 
     ``report`` flags issues on the selected notes' own fields; solving
-    (the full plan) runs only when the user agrees to Fix.
+    (the full plan) runs only when the user agrees to Fix. ``neighbours``
+    lists the same-line cards solving will also plan for (the scope
+    expansion Fix runs), so the window can name them before the user
+    agrees — owner report 2026-12-15: fixing blind is not acceptable.
     """
 
     report: DetectionReport | None = None
@@ -157,6 +160,8 @@ class DetectionPreview:
     excluded: int = 0
     missing: int = 0
     error: str | None = None
+    neighbours: tuple[int, ...] = ()
+    neighbour_records_by_id: dict[int, NoteRecord] = field(default_factory=dict)
 
 
 def deck_records(col, deck_name: str, note_type_name: str) -> list[NoteRecord] | None:
@@ -849,12 +854,43 @@ def detect_preview(
     if missing:
         scope_label += f" · {missing} selected note(s) no longer exist"
     report = detect_issues(targets, cfg, progress=progress)
+    neighbours: tuple[int, ...] = ()
+    neighbour_records_by_id: dict[int, NoteRecord] = {}
+    deck_name = str(cfg.get("deck_name") or "")
+    if targets and deck_name and bool(cfg.get("fix_neighbours", True)):
+        # Name the same-line neighbours solving will plan for, from the
+        # bounded window around the selection (the reviewer's shape).
+        # This is scope expansion only — pure record logic, no scene
+        # matching, no engines — so detection stays engine-free (Q-C13).
+        window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
+        margin = REVIEWER_WINDOW_FACTOR * window_ms
+        target_ids = [t.note_id for t in targets]
+        bounded = deck_records_between(
+            col, deck_name, note_type_name, min(target_ids) - margin, max(target_ids) + margin
+        )
+        if bounded is not None:
+            expand_records = list(bounded)
+            present = {r.note_id for r in expand_records}
+            # A selected note outside the configured deck is planned by
+            # solving from its own record; include it here too.
+            expand_records.extend(t for t in targets if t.note_id not in present)
+            expanded = expand_scope_with_neighbours(
+                expand_records, cfg, target_ids, progress=progress
+            )
+            selected_ids = set(target_ids)
+            neighbours = tuple(nid for nid in expanded if nid not in selected_ids)
+            expand_by_id = {r.note_id: r for r in expand_records}
+            neighbour_records_by_id = {
+                nid: expand_by_id[nid] for nid in neighbours if nid in expand_by_id
+            }
     return DetectionPreview(
         report=report,
         records_by_id=by_id,
         scope_label=scope_label,
         excluded=excluded,
         missing=missing,
+        neighbours=neighbours,
+        neighbour_records_by_id=neighbour_records_by_id,
     )
 
 

@@ -846,6 +846,23 @@ below, never as silent scope creep inside a coding session.
   tokens) on the bounded window around the reported card plans both
   checked neighbour rows. No collection edit.
 
+- **T63 — Batch window names the neighbour cards Fix will check (owner
+  report 2026-12-15: "clicking fix without knowing what cards will get
+  fixed is stupid").** `detect_preview` now also loads the bounded
+  window around the selection and runs the same
+  `expand_scope_with_neighbours` solving uses (pure record logic, no
+  engines, no scene matching beyond that expansion), returning the
+  neighbours on `DetectionPreview.neighbours` /
+  `neighbour_records_by_id`. The dialog lists them by expression + note
+  id (clickable into the Browser, capped like the other glance lists)
+  whenever the neighbour checkbox is on, and the summary counts them.
+  Detection flags themselves are unchanged (own fields only, Q-C13).
+  Pinned in `tests/test_background_plan.py`
+  (`test_detect_preview_lists_same_line_neighbours`) and
+  `tests/test_addon_load.py`
+  (`test_batch_dialog_lists_neighbour_cards_before_fix`) — both fail
+  pre-fix. No collection edit.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

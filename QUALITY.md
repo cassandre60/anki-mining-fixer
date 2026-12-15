@@ -679,7 +679,12 @@ first, with the reason.
   card whose own fields show a condition the solver can write.
   Cross-card-only conditions (a fragment under borrowed audio, tag-only
   unions) are discovered at solve time; detection never gates the solve
-  scope — Fix always plans the whole selection. Opted-out notes are
+  scope — Fix always plans the whole selection. The preview does name
+  the same-line neighbour cards solving will plan for, computed at
+  preview time by the same scope expansion over the bounded window
+  around the selection (pure record logic, no solving): pressing Fix
+  must never be blind to which other cards it may write (owner report
+  2026-12-15, cards 1743779085442/1743779171814). Opted-out notes are
   counted, never flagged. Measured: whole-deck detection is a ~1s pure
   pass at 17.7k synthetic cards (vs ~8s engine-free full plan, ~20s on
   the author's deck with engines), plus the selected-records read.
@@ -688,10 +693,12 @@ first, with the reason.
   the deck and is not an actionable issue (solver fills it only on
   correspondence, Q-D19), so detection excludes it from
   missing-scene-field. Flags split into ACTIONABLE categories (drive
-  the headline count and the Fix button) and INFORMATIONAL ones
+  the headline count) and INFORMATIONAL ones
   (empty word fields, blank definition, blob source, word-audio scene:
   real gaps, fixable only when a sibling/source carries the value —
-  shown, never counted as issues). A blank plain `Definition` whose
+  shown, never counted as issues). The Fix button is not gated on the
+  actionable count (owner report 2026-12-15), and the zero-detection
+  title points at solving neighbours. A blank plain `Definition` whose
   `Extended definition` carries a gloss is not flagged at all: the
   template defaults the primary definition to `Extended definition`
   when plain is empty, so the card displays its gloss either way

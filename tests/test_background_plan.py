@@ -466,6 +466,55 @@ def test_detect_preview_counts_excluded_and_missing(controller):
     assert "empty-word-field" in preview.report.flags_by_note[1]
 
 
+def test_detect_preview_lists_same_line_neighbours(controller):
+    # Owner report 2026-12-15: the batch window must show which neighbour
+    # cards Fix will also touch before the user presses it. Detection
+    # loads the bounded window around the selection and runs the same
+    # scope expansion solving uses; a far-away card sharing the audio
+    # file is outside the window and never listed.
+    ci = controller
+    day_ms = 24 * 60 * 60 * 1000
+    t = 1_700_000_000_000
+    audio = "[sound:scene.mp3]"
+    selected = _row(
+        t,
+        {
+            "Expression": "折り入って",
+            "Sentence": "彼は<b>折り入って</b>頼んだ。",
+            "Sentence Audio": audio,
+        },
+    )
+    neighbour = _row(
+        t + 86_000,
+        {
+            "Expression": "後程",
+            "Sentence": "彼は折り入って頼んだ。<b>後程</b>連絡する。",
+            "Sentence Audio": audio,
+        },
+    )
+    far = _row(
+        t + 30 * day_ms,
+        {
+            "Expression": "別",
+            "Sentence": "別の場面。",
+            "Sentence Audio": audio,
+        },
+    )
+    col = _ScopedCollection([selected, neighbour, far])
+    cfg = {
+        "deck_name": "Deck",
+        "note_type_name": "Mining",
+        "fix_neighbours": True,
+        "window_days": 3,
+    }
+    preview = ci.detect_preview(col, cfg, [t])
+    assert preview.error is None
+    assert preview.neighbours == (t + 86_000,)
+    assert preview.neighbour_records_by_id[t + 86_000].get("Expression") == "後程"
+    # The neighbour is listed, not absorbed into the selected targets.
+    assert set(preview.records_by_id) == {t}
+
+
 def test_plan_preview_uses_bounded_reads_and_word_mate_fetch(controller):
     # Q-P1 item 8: a small selection reads time bands around it plus
     # targeted word-mate fetches — not the whole deck. The scene parent

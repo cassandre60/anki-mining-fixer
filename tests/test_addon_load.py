@@ -451,6 +451,30 @@ def test_batch_dialog_zero_detection_title_points_at_solving():
     assert zero_titles and all("neighbour" in title for title in zero_titles)
 
 
+def test_batch_dialog_lists_neighbour_cards_before_fix():
+    # Owner report 2026-12-15: pressing Fix without knowing which
+    # neighbour cards it will touch is blind. The detection refresh must
+    # render the preview's same-line neighbours (from detect_preview's
+    # scope expansion) as their own clickable list.
+    source = (
+        Path(__file__).resolve().parent.parent / "mining_fixer" / "batch_dialog.py"
+    ).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    dialog_class = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef) and node.name == "BatchDialog"
+    )
+    refresh = next(
+        node
+        for node in dialog_class.body
+        if isinstance(node, ast.FunctionDef) and node.name == "_refresh_detection"
+    )
+    dumped = ast.dump(refresh)
+    assert "neighbour_list" in dumped
+    assert "neighbours" in dumped
+
+
 def test_batch_dialog_imports_with_real_anki():
     pytest.importorskip("aqt", reason="needs a real Anki/PyQt6 install")
     importlib.import_module("aqt.qt")

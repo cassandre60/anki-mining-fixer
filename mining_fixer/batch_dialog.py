@@ -101,6 +101,7 @@ class BatchDialog(QDialog):
         self.scope_note_ids = list(scope_note_ids) if scope_note_ids is not None else None
         self.detection: DetectionPreview | None = None
         self.records_by_id: dict[int, NoteRecord] = {}
+        self.neighbour_records_by_id: dict[int, NoteRecord] = {}
         # (cfg, scope) — the decision is built at Fix time, not before.
         self.pending: tuple[dict, tuple[int, ...]] | None = None
         self._left_total = 0
@@ -132,7 +133,7 @@ class BatchDialog(QDialog):
             "Unticked, the same-line neighbours are left alone; same-word "
             "duplicates with an empty Definition are still fixed unless the "
             "setting is off. Detection above covers the selection itself; "
-            "neighbour completion is decided when you press Fix."
+            "the neighbour cards like yours are listed below by name."
         )
         self.neighbour_box.toggled.connect(self._on_scope_toggled)
         layout.addWidget(self.neighbour_box)
@@ -150,6 +151,22 @@ class BatchDialog(QDialog):
         self.changes_list.setToolTip(_OPEN_CARD_HINT)
         self.changes_list.itemClicked.connect(self._on_row_clicked)
         layout.addWidget(self.changes_list)
+
+        self.neighbour_label = QLabel(
+            "Same-line neighbours Fix will also check — click a card to see it in the Browser"
+        )
+        neighbour_font = QFont()
+        neighbour_font.setBold(True)
+        self.neighbour_label.setFont(neighbour_font)
+        self.neighbour_label.setVisible(False)
+        layout.addWidget(self.neighbour_label)
+        self.neighbour_list = QListWidget()
+        self.neighbour_list.setVisible(False)
+        self.neighbour_list.setMaximumHeight(160)
+        self.neighbour_list.setAlternatingRowColors(True)
+        self.neighbour_list.setToolTip(_OPEN_CARD_HINT)
+        self.neighbour_list.itemClicked.connect(self._on_row_clicked)
+        layout.addWidget(self.neighbour_list)
 
         self.left_button = QPushButton("")
         self.left_button.setVisible(False)
@@ -239,6 +256,7 @@ class BatchDialog(QDialog):
         self.detection = preview
         if preview.records_by_id:
             self.records_by_id = preview.records_by_id
+        self.neighbour_records_by_id = getattr(preview, "neighbour_records_by_id", {}) or {}
         self._set_busy(False)
 
     def _detection_failed(self, exc: Exception) -> None:
@@ -303,6 +321,8 @@ class BatchDialog(QDialog):
             self.preview_button.setEnabled(False)
             self.changes_label.setVisible(False)
             self.changes_list.setVisible(False)
+            self.neighbour_label.setVisible(False)
+            self.neighbour_list.setVisible(False)
             self.left_button.setVisible(False)
             self.left_list.setVisible(False)
             return
@@ -328,8 +348,13 @@ class BatchDialog(QDialog):
             parts.append(f"{clean} with no detected issues")
         if report.opted_out:
             parts.append(f"{report.opted_out} opted out")
+        neighbours = tuple(getattr(preview, "neighbours", ()) or ())
         if self.neighbour_box.isChecked():
-            parts.append("solving also completes same-line neighbours")
+            if neighbours:
+                noun = "neighbour card" if len(neighbours) == 1 else "neighbour cards"
+                parts.append(f"{len(neighbours)} same-line {noun} will also be checked")
+            else:
+                parts.append("solving also completes same-line neighbours")
         self.summary.setText(" · ".join(parts))
 
         lines = detection_lines_with_notes(report, self.records_by_id)
@@ -342,6 +367,29 @@ class BatchDialog(QDialog):
                 row_item.setData(Qt.ItemDataRole.UserRole, note_id)
                 row_item.setToolTip(_OPEN_CARD_HINT)
             self.changes_list.addItem(row_item)
+
+        # Same-line neighbours solving will also plan for, named before
+        # Fix is pressed (owner report 2026-12-15). Shown only while the
+        # neighbour checkbox is on — unticked, solving leaves them alone.
+        show_neighbours = bool(neighbours) and self.neighbour_box.isChecked()
+        self.neighbour_label.setVisible(show_neighbours)
+        self.neighbour_list.setVisible(show_neighbours)
+        self.neighbour_list.clear()
+        if show_neighbours:
+            for note_id in neighbours[:GLANCE_LIMIT]:
+                record = self.neighbour_records_by_id.get(note_id)
+                expression = record.get("Expression") if record is not None else ""
+                row_item = QListWidgetItem(f"{expression or note_id} — note {note_id}")
+                row_item.setData(Qt.ItemDataRole.UserRole, note_id)
+                row_item.setToolTip(_OPEN_CARD_HINT)
+                self.neighbour_list.addItem(row_item)
+            if len(neighbours) > GLANCE_LIMIT:
+                self.neighbour_list.addItem(
+                    QListWidgetItem(
+                        f"… and {len(neighbours) - GLANCE_LIMIT} more — "
+                        "the full list is in the apply report"
+                    )
+                )
 
         optout_tag = self.cfg.get("optout_tag", "no-autofill")
         opted_out = [
