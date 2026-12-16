@@ -459,19 +459,34 @@ first, with the reason.
     is either selected or **added by scope expansion**
     (`plan.expand_scope_with_definition_duplicates`): selecting any card of
     the word adds its same-note-type duplicates whose `Definition` is
-    raw-empty and whose rule row can name a donor, so one Apply on any
-    duplicate fixes the broken one. The expansion is computed from the
-    selection itself (never from the added cards), named in the scope label,
-    and badges every row of the added card `word-duplicate`;
+    raw-empty **or holds only an empty-glossary shell** and for which a donor
+    can be named, so one Apply on any duplicate fixes the broken one. A
+    shell duplicate is fillable in the same Apply: the targeted shell is
+    cleared in pass 1 (Q-D13) and the fixpoint fills the now-empty field in
+    pass 2, exactly as a selected shell card already behaved — the expansion
+    predicate must not be stricter than the solver it expands to (owner
+    report 2026-12-16: fixing note 1744829889727 left same-word note
+    1750435145095, whose `Definition` was a shell, untouched until a second
+    Apply targeted it — the cross-run cascade Q-A2 forbids). The expansion
+    is computed from the selection itself (never from the added cards),
+    named in the scope label, and badges every row of the added card
+    `word-duplicate`;
   - the only switch is the GUI setting `batch_copy_definition` (Settings →
     Fixing, default on). A stale `Definition` entry in a legacy
     `never_copy_fields` list is ignored, so an old user config can never
     silently disable the shipped default. The shipped
     `never_copy_fields` keeps only `Extended definition`.
-  The Reviewer probe plans from a bounded note-id window (Q-P1) and keeps the
-  duplicate expansion off: a click fixes the reviewed card and its scene,
-  never another card of the word. The Browser/deck Apply is where the cascade
-  runs. Owner-verified in a live Anki session, 2026-12-10: selecting a
+  The Reviewer probe reads the same bounded shape as a small Browser
+  selection (Q-P1 item 8: ±2 scene bands plus targeted word-mate fetches,
+  never the whole deck) and **does** run the duplicate expansion (owner
+  decision 2026-12-16, reversing the 2026-12-10 reviewer exclusion: a
+  reviewer Fix on 1744829889727 left the same-word 1750435145095 — shell
+  `Definition`/`Extended definition`, empty ruby — for a second Apply on
+  that card, which the owner rejected). The chip names the duplicate
+  before the click (`Fix this card + 1 same-word duplicate`) and the
+  `Fixed ✓` confirmation counts every card written, duplicates included,
+  so the button never claims a one-card fix for a two-card write.
+  Owner-verified in a live Anki session, 2026-12-10: selecting a
   complete duplicate previewed and applied the fill to its blank sibling.
   Verified by
   `test_an_empty_definition_is_filled_from_the_newest_duplicate` (the 縁
@@ -488,7 +503,10 @@ first, with the reason.
   `test_the_duplicate_scope_expansion_only_adds_cards_the_rule_would_fill`,
   `test_the_duplicate_scope_expansion_is_off_with_the_settings_switch`,
   `test_a_duplicate_added_by_scope_carries_the_word_duplicate_badge`,
-  `test_a_shell_definition_is_cleared_then_filled_on_the_next_pass`, and the
+  `test_a_shell_definition_is_cleared_then_filled_on_the_next_pass`,
+  `test_selecting_a_duplicate_adds_the_shell_definition_card_to_the_scope`,
+  the reviewer bounded-read wiring in `tests/test_background_plan.py`,
+  the chip naming in `tests/test_reviewer_status.py`, and the
   preview wiring in `tests/test_preview_scope.py`.
 - **Q-D19 — A translation is copied only for the sentence the card ends up
   with.** Owner report 2026-12-12 (the 続き card, note 1730490184572): the
@@ -657,9 +675,11 @@ first, with the reason.
   merely for sharing the word. The one separate growth is
   `plan.expand_scope_with_definition_duplicates` (Q-D18), which adds the
   selection's same-note-type duplicates whose plain `Definition` is raw-empty
-  and whose rule row can name a donor. That expansion is computed from the
-  selection itself (never from the added cards) and is independent of
-  `fix_neighbours`. `optout_tag` cards are never added (Q-C5). Propagated
+  or an empty-glossary shell and for which a donor can be named. That
+  expansion is computed from the selection itself (never from the added
+  cards), is independent of `fix_neighbours`, and runs in the Browser/deck
+  preview **and** the Reviewer probe alike (owner decision 2026-12-16;
+  the reviewer reads word-mates through the bounded fetch, Q-P1 item 8). `optout_tag` cards are never added (Q-C5). Propagated
   notes are named in the scope label ("N neighbour(s) added from the same
   subtitle line" / "N same-word duplicate(s) added to fill an empty
   Definition") and every one of their rows carries the `scene-neighbour` or

@@ -142,12 +142,17 @@ not have and must never be given.
   (`batch_copy_definition: false`) stops the row, and a stale `Definition`
   entry in `never_copy_fields` is ignored so an old config cannot disable it.
   The shell-clear → fill sequence converges in the same Apply.
-  Selecting any card of the word grows the scope to its raw-empty duplicates
-  (badge `word-duplicate`, named in the scope line), so one Apply on any
-  duplicate fixes the broken one; `tests/test_plan.py` pins the expansion and
-  `tests/test_preview_scope.py` the Browser wiring (donor selection adds the
-  target, `fix_neighbours` does not gate it, and the Reviewer path leaves it
-  out). Owner-verified in a live Anki session, 2026-12-10: a Browser
+  Selecting any card of the word grows the scope to its raw-empty **and
+  shell-`Definition`** duplicates with a donor (badge `word-duplicate`,
+  named in the scope line), so one Apply on any duplicate fixes the broken
+  one — the shell clears in pass 1 and fills in the fixpoint pass 2;
+  `tests/test_plan.py` pins the expansion (including the shell shape of
+  notes 1744829889727/1750435145095) and `tests/test_preview_scope.py` the
+  Browser wiring (donor selection adds the target, `fix_neighbours` does
+  not gate it). The Reviewer path runs the same expansion over its bounded
+  band + word-mate read (`tests/test_background_plan.py`), and the chip
+  names the duplicate before the click (`tests/test_reviewer_status.py`).
+  Owner-verified in a live Anki session, 2026-12-10: a Browser
   selection on a complete duplicate fixed its blank sibling in the same
   Apply.
   The settings registry gate (`test_every_fix_dimension_ships_enabled`) keeps

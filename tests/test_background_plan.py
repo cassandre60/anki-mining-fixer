@@ -190,12 +190,14 @@ def test_deck_records_between_queries_the_note_id_range(controller):
     assert records[0].mod == 99
 
 
-def test_reviewer_preview_reads_only_the_scene_window(controller, monkeypatch):
+def test_reviewer_preview_reads_bounded_bands_and_word_mates(controller, monkeypatch):
     ci = controller
     seen: dict = {}
 
-    def bounded(col, deck_name, note_type_name, low, high):
-        seen.update(col=col, deck=deck_name, note_type=note_type_name, low=low, high=high)
+    def bounded(col, cfg, deck_name, note_type_name, scope_note_ids):
+        seen.update(
+            col=col, cfg=cfg, deck=deck_name, note_type=note_type_name, scope=scope_note_ids
+        )
         return ["near"]
 
     def plan_preview(col, cfg, scope_note_ids=None, records=None, **kwargs):
@@ -207,32 +209,28 @@ def test_reviewer_preview_reads_only_the_scene_window(controller, monkeypatch):
         )
         return "preview"
 
-    monkeypatch.setattr(ci, "deck_records_between", bounded)
+    monkeypatch.setattr(ci, "_bounded_scope_records", bounded)
     monkeypatch.setattr(ci, "plan_preview", plan_preview)
     note_id = 1_700_000_000_000
     cfg = {"deck_name": "Deck", "note_type_name": "Mining", "window_days": 3}
 
     assert ci.plan_reviewer_preview("collection", cfg, note_id) == "preview"
-    # ±2 scene windows: the card's own band plus its neighbours' parent search.
-    assert seen["low"] == note_id - 6 * DAY_MS
-    assert seen["high"] == note_id + 6 * DAY_MS
+    # The bounded read (Q-P1 item 8): ±2 scene bands plus targeted
+    # word-mate fetches, scoped to the reviewed card alone.
+    assert seen["scope"] == [note_id]
+    assert seen["deck"] == "Deck"
+    assert seen["note_type"] == "Mining"
     assert seen["planned_records"] == ["near"]
     assert seen["planned_scope"] == [note_id]
     assert seen["planned_col"] == "collection"
-    # A reviewer click must not fix another card of the word (Q-D18 cascade
-    # belongs to the Browser/deck Apply).
-    assert seen["planned_kwargs"]["expand_definition_duplicates"] is False
-
-    # The window stays capped at MAX_WINDOW_MS (14 days) however it is configured.
-    cfg = {"deck_name": "Deck", "note_type_name": "Mining", "window_days": 99}
-    assert ci.plan_reviewer_preview("collection", cfg, note_id) == "preview"
-    assert seen["low"] == note_id - 28 * DAY_MS
-    assert seen["high"] == note_id + 28 * DAY_MS
+    # Owner decision 2026-12-16 (Q-D18): the reviewer runs the same-word
+    # duplicate expansion, so one click fixes the broken duplicate too.
+    assert seen["planned_kwargs"].get("expand_definition_duplicates", True) is True
 
 
 def test_reviewer_preview_reports_a_missing_deck(controller, monkeypatch):
     ci = controller
-    monkeypatch.setattr(ci, "deck_records_between", lambda *args: None)
+    monkeypatch.setattr(ci, "_bounded_scope_records", lambda *args: None)
 
     preview = ci.plan_reviewer_preview(
         "collection", {"deck_name": "Deck", "note_type_name": "Mining"}, 42

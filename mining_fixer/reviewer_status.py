@@ -416,11 +416,16 @@ def status_from_plan(
     neighbours: tuple[int, ...] | list[int] = (),
     *,
     target: NoteRecord | None = None,
+    word_duplicates: tuple[int, ...] | list[int] = (),
 ) -> Status:
     """Map the batch selection to this card's control state.
 
     ``neighbours`` is the same-line scope added by
-    ``plan.expand_scope_with_neighbours``. ``target`` is the card's own
+    ``plan.expand_scope_with_neighbours``; ``word_duplicates`` is the
+    same-word definition-duplicate scope added by
+    ``plan.expand_scope_with_definition_duplicates`` (QUALITY Q-D18) —
+    both are named on the chip, so a click never writes a card the
+    learner was not told about. ``target`` is the card's own
     ``NoteRecord`` when the caller has it; it decides whether the selected
     rows repair the question side (``Status.front``). A click fixes exactly
     the rows ``selection`` selected — no second policy is invented here.
@@ -433,20 +438,27 @@ def status_from_plan(
     neighbour_ids = {int(nid) for nid in neighbours} - {note_id}
     neighbour_rows = [write for write in selection.rows if write.note_id in neighbour_ids]
     neighbour_notes = len({write.note_id for write in neighbour_rows})
-    writes = len(target_rows) + len(neighbour_rows)
+    duplicate_ids = {int(nid) for nid in word_duplicates} - {note_id} - neighbour_ids
+    duplicate_rows = [write for write in selection.rows if write.note_id in duplicate_ids]
+    duplicate_notes = len({write.note_id for write in duplicate_rows})
+    writes = len(target_rows) + len(neighbour_rows) + len(duplicate_rows)
 
-    if target_rows or neighbour_rows:
+    if target_rows or neighbour_rows or duplicate_rows:
         front = front_is_broken(target, target_rows)
-        noun = "neighbour" if neighbour_notes == 1 else "neighbours"
-        if target_rows and neighbour_notes:
-            label = f"Fix this card + {neighbour_notes} {noun}"
-        elif target_rows:
-            label = "Fix this card"
+        extras: list[str] = []
+        if neighbour_notes:
+            extras.append(_count(neighbour_notes, "neighbour"))
+        if duplicate_notes:
+            extras.append(_count(duplicate_notes, "same-word duplicate"))
+        if target_rows:
+            label = "Fix this card" + (f" + {' + '.join(extras)}" if extras else "")
         else:
-            label = f"Fix {neighbour_notes} {noun}"
+            label = f"Fix {' + '.join(extras)}"
         detail = _count(writes, "change")
         if neighbour_notes:
             detail += f" · {_count(neighbour_notes, 'neighbour')}"
+        if duplicate_notes:
+            detail += f" · {_count(duplicate_notes, 'same-word duplicate')}"
         detail += f" · {_UNDO_HINT}"
         left = next(
             (item for item in selection.left_alone if item.note_id == note_id),

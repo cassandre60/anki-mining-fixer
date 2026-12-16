@@ -85,7 +85,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 17
+PLAN_VERSION = 18
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -2898,9 +2898,41 @@ def _duplicate_definition_write(
     off. A legacy ``Definition`` entry in ``never_copy_fields`` is ignored:
     stale user config must never silently disable a shipped default.
     """
-    if not bool(cfg.get("batch_copy_definition", True)):
-        return None
     if not is_empty(target.get(DUPLICATE_DEFINITION_FIELD)):
+        return None
+    donor = _duplicate_definition_donor(target, group, cfg)
+    if donor is None:
+        return None
+    return PlannedWrite(
+        note_id=target.note_id,
+        field=DUPLICATE_DEFINITION_FIELD,
+        op=OP_FILL,
+        old_value="",
+        new_value=trim_definition_line_breaks(donor.get(DUPLICATE_DEFINITION_FIELD)),
+        source_note_id=donor.note_id,
+        default_checked=True,
+        badges=(
+            "definition-from-newest-duplicate",
+            f"source-note:{donor.note_id}",
+        ),
+    )
+
+
+def _duplicate_definition_donor(
+    target: NoteRecord,
+    group: list[NoteRecord],
+    cfg: dict,
+) -> NoteRecord | None:
+    """The newest duplicate that can supply `target`'s plain ``Definition``.
+
+    Same note type, ``eligible_source`` value, edge-trimmed non-empty —
+    the donor half of :func:`_duplicate_definition_write`, split out so
+    scope expansion can ask the same question for a shell-`Definition`
+    candidate whose fill only lands in the fixpoint pass after its shell
+    clears (owner report 2026-12-16, QUALITY Q-D18). ``None`` when the
+    GUI switch is off or no duplicate in the group is usable.
+    """
+    if not bool(cfg.get("batch_copy_definition", True)):
         return None
     for donor in sorted(group, key=lambda record: record.note_id, reverse=True):
         if donor.note_id == target.note_id or donor.notetype_id != target.notetype_id:
@@ -2913,22 +2945,9 @@ def _duplicate_definition_write(
             reading=donor.get("reading"),
         ):
             continue
-        new_value = trim_definition_line_breaks(value)
-        if is_empty(new_value):
+        if is_empty(trim_definition_line_breaks(value)):
             continue
-        return PlannedWrite(
-            note_id=target.note_id,
-            field=DUPLICATE_DEFINITION_FIELD,
-            op=OP_FILL,
-            old_value="",
-            new_value=new_value,
-            source_note_id=donor.note_id,
-            default_checked=True,
-            badges=(
-                "definition-from-newest-duplicate",
-                f"source-note:{donor.note_id}",
-            ),
-        )
+        return donor
     return None
 
 
@@ -3285,9 +3304,14 @@ def expand_scope_with_definition_duplicates(
     word would otherwise leave its broken duplicate unfixed and need a second
     run on that card — the cross-run cascade QUALITY Q-A2 forbids. So a
     selection grows to the word's other cards of the same note type whose
-    ``Definition`` is raw-empty and for which :func:`_duplicate_definition_write`
-    can actually name a donor. Cards with a usable definition are never added;
-    neither are opted-out cards (Q-C5) or cards of another note type.
+    ``Definition`` is raw-empty **or an empty-glossary shell** and for which
+    :func:`_duplicate_definition_donor` can actually name a donor: a shell
+    duplicate is cleared in pass 1 and filled in the fixpoint pass 2, so it
+    is fillable in this Apply exactly like a selected shell card (owner
+    report 2026-12-16 — the raw-empty-only predicate left note
+    1750435145095's shell `Definition` for a second Apply). Cards with a
+    usable definition are never added; neither are opted-out cards (Q-C5)
+    or cards of another note type.
 
     The choice is deterministic and independent of the selection: a card is
     added when the rule would write it, never because it merely shares a word.
@@ -3328,7 +3352,10 @@ def expand_scope_with_definition_duplicates(
                 continue
             if optout in candidate.tags:
                 continue
-            if _duplicate_definition_write(candidate, group, cfg) is None:
+            definition = candidate.get(DUPLICATE_DEFINITION_FIELD)
+            if not (is_empty(definition) or is_empty_glossary_shell(definition)):
+                continue
+            if _duplicate_definition_donor(candidate, group, cfg) is None:
                 continue
             added.add(nid)
     return base_scope + sorted(added)

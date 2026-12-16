@@ -671,6 +671,39 @@ def test_status_from_preview_passes_the_card_record_for_front_detection(loaded_a
     assert status.front is True
 
 
+def test_status_from_preview_names_word_duplicates(loaded_addon):
+    # Owner report 2026-12-16: the reviewer click writes the same-word
+    # duplicate too (Q-D18), so the chip must name it before the click.
+    from mining_fixer.matching import NoteRecord
+    from mining_fixer.plan import OP_FILL, Plan, PlannedWrite
+
+    _configure_reviewer_mw(loaded_addon)
+    record = NoteRecord(
+        note_id=123,
+        notetype_id=42,
+        fields={"Expression": "縁", "Definition": "gloss"},
+        tags=frozenset(),
+    )
+    row = PlannedWrite(
+        note_id=456,
+        field="Definition",
+        op=OP_FILL,
+        old_value="",
+        new_value="gloss",
+        default_checked=True,
+    )
+    preview = types.SimpleNamespace(
+        plan=Plan(writes=(row,)),
+        records_by_id={123: record},
+        neighbours=(),
+        word_duplicates=(456,),
+    )
+    status = loaded_addon._status_from_preview(123, preview)
+    assert status.state is loaded_addon.reviewer_status.State.NEEDS
+    assert status.label == "Fix 1 same-word duplicate"
+    assert status.writes == 1
+
+
 def test_card_will_show_keeps_a_fixed_status_visible(loaded_addon):
     _configure_reviewer_mw(loaded_addon)
     rs = loaded_addon.reviewer_status

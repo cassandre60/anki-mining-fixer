@@ -874,6 +874,28 @@ below, never as silent scope creep inside a coding session.
   (`test_normalize_parens_strips_padding_inside_speaker_tag`, fails
   pre-fix; replays note 1743779085441's sentence). No collection edit.
 
+- **T65 — One Apply fixes the same-word shell duplicate too, reviewer
+  included (owner report 2026-12-16: fixing 1744829889727 left
+  1750435145095's shell definitions and empty ruby for a second Apply;
+  `PLAN_VERSION` 17→18).** Two gaps against Q-A2/Q-D18: the duplicate
+  expansion only added raw-empty-`Definition` duplicates, so a shell
+  duplicate — which the solver clears and fills in one Apply when
+  targeted — was never added; and the Reviewer probe kept the expansion
+  off and never read word-mates outside its scene window. The expansion
+  predicate now accepts raw-empty *or* empty-glossary-shell definitions
+  with a named donor (`plan._duplicate_definition_donor`), the reviewer
+  probe reads the bounded band + word-mate fetch
+  (`collection_io._bounded_scope_records`) with the expansion on, and
+  the reviewer chip names same-word duplicates before the click and
+  counts cards written after it (`reviewer_status.status_from_plan`).
+  QUALITY Q-D18/Q-C12 amended. Pinned in `tests/test_plan.py`
+  (shell-duplicate expansion + pass-1 clear/pass-2 fill),
+  `tests/test_background_plan.py` (reviewer bounded read + expansion
+  on), `tests/test_reviewer_status.py` and `tests/test_addon_load.py`
+  (chip naming/wiring) — all fail pre-fix. No collection edit; restart
+  Anki and click Fix on the donor duplicate to see the broken sibling
+  named and written in the same Apply.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

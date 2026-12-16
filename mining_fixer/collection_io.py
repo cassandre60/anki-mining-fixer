@@ -933,7 +933,7 @@ REVIEWER_WINDOW_FACTOR = 2
 
 
 def plan_reviewer_preview(col, cfg: dict, note_id: int) -> Preview:
-    """Plan one reviewed card from a bounded scene window, never the whole deck.
+    """Plan one reviewed card from a bounded read, never the whole deck.
 
     The target and its same-subtitle-line neighbours live inside one
     ``window_days`` band around the card (note ids are creation timestamps).
@@ -941,24 +941,24 @@ def plan_reviewer_preview(col, cfg: dict, note_id: int) -> Preview:
     the click's fixpoint sees a stable world. A card outside the configured
     deck is still planned: :func:`plan_preview` loads the selected note itself.
 
-    This is deliberately narrower than the Tools preview: a source far outside
-    the scene window (for example a word sibling mined months later) is not
-    visible here. Green means "nothing left in this scene", not a deck-wide
-    claim (Q-A12). The same-word duplicate cascade is also left out: a click
-    must fix the reviewed card and its scene, never another card of the word,
-    so the duplicate expansion belongs to the Browser/deck Apply.
+    The read is the small-selection shape (:func:`_bounded_scope_records`,
+    QUALITY Q-P1 item 8): the scene bands plus targeted word-mate fetches,
+    so a same-word duplicate mined months later is visible and the
+    definition-duplicate expansion runs here too (owner decision
+    2026-12-16, QUALITY Q-D18 — a reviewer Fix on 1744829889727 used to
+    leave same-word 1750435145095's shell definitions and empty ruby for
+    a second Apply on that card). Green still means "nothing left in
+    this scene plus its definition duplicates", not a deck-wide claim
+    (Q-A12): scene sources remain window-capped exactly as in the Tools
+    preview.
     """
     deck_name = str(cfg.get("deck_name") or "")
     note_type_name = str(cfg.get("note_type_name") or "")
     note_id = int(note_id)
-    window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
-    margin = REVIEWER_WINDOW_FACTOR * window_ms
-    records = deck_records_between(
-        col, deck_name, note_type_name, note_id - margin, note_id + margin
-    )
+    records = _bounded_scope_records(col, cfg, deck_name, note_type_name, [note_id])
     if records is None:
         return Preview(error=f"Deck “{deck_name}” or note type “{note_type_name}” not found.")
-    return plan_preview(col, cfg, [note_id], records=records, expand_definition_duplicates=False)
+    return plan_preview(col, cfg, [note_id], records=records)
 
 
 def plan_reviewer_in_background(

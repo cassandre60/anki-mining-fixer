@@ -187,7 +187,7 @@ targeted word-mate fetches — Q-P1 item 8) instead of the whole deck.
 - `NoteState`, `ApplyDecision` (`applier.py`) — the live values read back at
   apply time and the resulting writes/skips.
 
-`PLAN_VERSION` (currently **17**) is bumped whenever the plan's meaning changes;
+`PLAN_VERSION` (currently **18**) is bumped whenever the plan's meaning changes;
 it is recorded in every audit log so old and new plans are distinguishable.
 
 ## The ten ops
@@ -228,7 +228,8 @@ overwrite content; a test asserts nothing else ever does.
   path, `plan._duplicate_definition_write` (Q-D18): same note type and word
   key, most recent duplicate by note id with an `eligible_source` value,
   edge-trimmed, fill only. Selecting any card of the word adds its
-  raw-empty duplicates as targets (`expand_scope_with_definition_duplicates`),
+  raw-empty and shell-`Definition` duplicates as targets
+  (`expand_scope_with_definition_duplicates`, Browser and Reviewer alike),
   so the broken duplicate is completed in the same Apply. Empty Yomitan `<ol></ol>` shells in definition
   fields are cleared by `strip_empty_glossary`, and a leading/trailing line
   break in `Definition` is trimmed by `trim_definition_breaks` (markup-only).

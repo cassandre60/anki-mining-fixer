@@ -88,6 +88,28 @@ def test_card_and_neighbour_are_named_together():
     assert status.writes == 2
 
 
+def test_a_word_duplicate_fix_is_named_on_the_chip():
+    # Owner report 2026-12-16: a reviewer Fix on the donor card writes its
+    # same-word duplicate too (Q-D18), so the chip must name that card
+    # before the click instead of claiming a one-card fix.
+    plan = Plan(writes=(w(2, "Definition", OP_FILL),))
+    selection = select(plan, default_ops({}))
+    status = rs.status_from_plan(plan, selection, 1, word_duplicates=(2,))
+    assert status.state is rs.State.NEEDS
+    assert status.label == "Fix 1 same-word duplicate"
+    assert status.writes == 1
+    assert "1 same-word duplicate" in status.detail
+
+
+def test_card_and_word_duplicate_are_named_together():
+    plan = Plan(writes=(w(1, "Definition", OP_FILL), w(2, "Definition", OP_FILL)))
+    selection = select(plan, default_ops({}))
+    status = rs.status_from_plan(plan, selection, 1, word_duplicates=(2,))
+    assert status.state is rs.State.NEEDS
+    assert status.label == "Fix this card + 1 same-word duplicate"
+    assert status.writes == 2
+
+
 def test_a_front_bold_repair_marks_the_front_broken():
     plan = Plan(writes=(w(1, "Sentence", OP_BOLD_CLOZE_WORD),))
     status = status_for(plan, target=record())

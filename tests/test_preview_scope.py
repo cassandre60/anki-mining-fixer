@@ -112,7 +112,10 @@ def test_the_duplicate_scope_does_not_depend_on_scene_neighbours(controller):
     assert [w.note_id for w in preview.plan.writes if w.field == "Definition"] == [target.note_id]
 
 
-def test_the_reviewer_path_keeps_the_duplicate_out_of_scope(controller):
+def test_plan_preview_honours_expand_definition_duplicates_off(controller):
+    # The flag itself still works for callers that pass it; the Reviewer
+    # caller no longer does (owner decision 2026-12-16, Q-D18 — pinned in
+    # tests/test_background_plan.py).
     ci = controller
     records = _records()
     donor = records[1]

@@ -572,9 +572,15 @@ def _status_from_preview(note_id: int, preview) -> reviewer_status.Status:
         return reviewer_status.error(note_id, "the plan could not be built")
     selection = select(plan, default_ops(_reviewer_config()))
     neighbours = tuple(getattr(preview, "neighbours", ()) or ())
+    word_duplicates = tuple(getattr(preview, "word_duplicates", ()) or ())
     records = getattr(preview, "records_by_id", None) or {}
     return reviewer_status.status_from_plan(
-        plan, selection, note_id, neighbours, target=records.get(note_id)
+        plan,
+        selection,
+        note_id,
+        neighbours,
+        target=records.get(note_id),
+        word_duplicates=word_duplicates,
     )
 
 
@@ -715,9 +721,15 @@ def _fix_plan_ready(reviewer, note_id: int, preview) -> None:
         cfg = _reviewer_config()
         selection = select(plan, default_ops(cfg))
         neighbours = tuple(getattr(preview, "neighbours", ()) or ())
+        word_duplicates = tuple(getattr(preview, "word_duplicates", ()) or ())
         records = getattr(preview, "records_by_id", None) or {}
         status = reviewer_status.status_from_plan(
-            plan, selection, note_id, neighbours, target=records.get(note_id)
+            plan,
+            selection,
+            note_id,
+            neighbours,
+            target=records.get(note_id),
+            word_duplicates=word_duplicates,
         )
         if not selection.rows:
             _FIX_IN_FLIGHT = None

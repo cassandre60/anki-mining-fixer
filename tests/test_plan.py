@@ -3248,6 +3248,62 @@ def test_selecting_a_duplicate_adds_the_empty_definition_card_to_the_scope():
     ]
 
 
+def test_selecting_a_duplicate_adds_the_shell_definition_card_to_the_scope():
+    # Owner report 2026-12-16 (notes 1744829889727/1750435145095): the broken
+    # duplicate's Definition was a Yomitan shell, not raw-empty, so the
+    # expansion skipped it although a targeted shell card is cleared in
+    # pass 1 and filled from the duplicate in the fixpoint pass 2 — one
+    # Apply on the donor never reached it and a second Apply was needed.
+    shell = '<div style="text-align: left;" class="yomitan-glossary"></div><br>'
+    donor = duplicate_card(1_744_829_889_727, DUPLICATE_DEFINITION)
+    broken = duplicate_card(
+        1_750_435_145_095,
+        shell,
+        extended='<div style="text-align: left;" class="yomitan-glossary"></div>',
+    )
+    records = [broken, donor]
+    assert expand_scope_with_definition_duplicates(records, CFG, [donor.note_id]) == [
+        donor.note_id,
+        broken.note_id,
+    ]
+    # Pass 1 on the expanded scope clears both shells (never overwrites).
+    plan = build_plan(records, CFG, scope_note_ids=[donor.note_id, broken.note_id])
+    clears = [
+        w for w in plan.writes if w.note_id == broken.note_id and w.op == OP_STRIP_EMPTY_GLOSSARY
+    ]
+    assert {w.field for w in clears} == {"Definition", "Extended definition"}
+    assert not [
+        w
+        for w in plan.writes
+        if w.note_id == broken.note_id and w.op == OP_FILL and w.field == "Definition"
+    ]
+    # Pass 2 (the same Apply's fixpoint): the now-empty Definition fills
+    # from the donor duplicate.
+    cleared = dict(broken.fields)
+    cleared["Definition"] = ""
+    cleared["Extended definition"] = ""
+    second = build_plan(
+        [rec(broken.note_id, cleared), donor],
+        CFG,
+        scope_note_ids=[donor.note_id, broken.note_id],
+    )
+    fills = _definition_rows(second, broken.note_id)
+    assert len(fills) == 1
+    assert fills[0].op == OP_FILL
+    assert fills[0].new_value == DUPLICATE_DEFINITION
+    assert fills[0].source_note_id == donor.note_id
+
+
+def test_a_shell_definition_duplicate_without_a_donor_is_not_added():
+    shell = '<div class="yomitan-glossary"><ol></ol></div>'
+    broken = duplicate_card(1_750_435_145_095, shell)
+    other_broken = duplicate_card(1_744_829_889_727, shell)
+    records = [broken, other_broken]
+    assert expand_scope_with_definition_duplicates(records, CFG, [other_broken.note_id]) == [
+        other_broken.note_id
+    ]
+
+
 def test_the_duplicate_scope_expansion_only_adds_cards_the_rule_would_fill():
     donor = duplicate_card(1, DUPLICATE_DEFINITION)
     addable = duplicate_card(2, "")
