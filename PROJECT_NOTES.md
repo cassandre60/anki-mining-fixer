@@ -527,3 +527,16 @@ Durable, verified facts. Append; do not duplicate. Prune when superseded.
   are bolded as mined. An earlier same-day change treated de-duplication
   behind a correct first bold as answer-side cleanup; that was wrong and is
   reverted. Pinned by `test_a_duplicated_bold_is_a_front_defect`.
+- [2026-12-17, Muse Ember 1.1 Free] Card 1732043821005 (note 1732043821004,
+  死に方) still drew the front button: its stored Sentence bolds a single
+  space (`気分<b> </b>悪いな…ろくな<b>死に方</b>しねえぞ`), so the selected
+  `bold-normalized-to-one` row only strips whitespace-only tags — invisible
+  on the front, unlike the visible second word in 1735489962122.
+  `_bold_repair_touches_the_front` now looks at visible spans: exactly one
+  non-whitespace span, on a placeable spelling, is already-correct (strays
+  are answer-side); attributed/nested markup keeps the conservative verdict.
+  Verified by: `test_a_whitespace_only_stray_bold_cleanup_is_answer_side`
+  (fails pre-fix), retention
+  `test_a_visible_stray_bold_before_the_word_is_a_front_defect` plus the
+  duplicated-bold test, and a read-only bounded-window planner reproduction
+  (`front=True` → `False`, answer-side `NEEDS` unchanged).

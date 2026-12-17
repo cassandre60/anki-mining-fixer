@@ -40,6 +40,7 @@ from .plan import (
     OP_REPAIR_EXPRESSION,
     Plan,
     PlannedWrite,
+    _fold,
     _placeable_bold_candidates,
     _single_bold,
     is_listening_front,
@@ -165,6 +166,12 @@ def should_show_on_question(status: Status) -> bool:
 
 #: The front template's bold selector is `document.querySelector('b, strong')`.
 _FRONT_BOLD_RE = re.compile(r"<(?:b(?:\s|>)|strong\b)", re.IGNORECASE)
+#: One complete simple bold span, in document order (the same shape the
+#: planner's `_BOLD_RE` uses), plus every bold opening tag: a span count that
+#: disagrees with the opening count means attributed/nested markup this
+#: check cannot see through, so the verdict stays conservative.
+_BOLD_SPAN_RE = re.compile(r"<(?:b|strong)>([^<]{1,80})</(?:b|strong)>", re.IGNORECASE)
+_BOLD_OPEN_RE = re.compile(r"<(?:b|strong)\b[^>]*>", re.IGNORECASE)
 _INSERTED_INTERJECTIONS = frozenset({"あ", "あっ", "え", "えっ", "うん", "はい"})
 _INSERTED_READING_RE = re.compile(r"[\(（][ぁ-ゖァ-ヺー・ヽヾ]+[\)）]")
 #: A parenthesized or bracketed insertion is attribution/presentation — a
@@ -369,13 +376,24 @@ def _bold_repair_touches_the_front(target: NoteRecord) -> bool:
     """True when the bold repair changes what the question side renders.
 
     A stored bold renders even when it marks the wrong word, and a second
-    stored bold renders alongside the tested word, so relocating or
-    de-duplicating either is a visible front change. With no stored bold,
-    the template's cloze fallback supplies a target only when the trio is
-    complete; otherwise the repair adds a bold that was not there, also
-    visible.
+    stored bold carrying visible text renders alongside the tested word, so
+    relocating or de-duplicating either is a visible front change. A stray
+    bold wrapping only whitespace renders nothing, though: when every
+    visible bold span is exactly the one span on the mined word, stripping
+    the whitespace-only tags behind it (note 1732043821004: ``<b> </b>``
+    ahead of ``<b>死に方</b>``) is invisible cleanup and stays answer-side.
+    With no stored bold, the template's cloze fallback supplies a target
+    only when the trio is complete; otherwise the repair adds a bold that
+    was not there, also visible.
     """
-    if _FRONT_BOLD_RE.search(target.get("Sentence")):
+    sentence = target.get("Sentence")
+    if _FRONT_BOLD_RE.search(sentence):
+        spans = _BOLD_SPAN_RE.findall(sentence)
+        if len(spans) == len(_BOLD_OPEN_RE.findall(sentence)):
+            visible = [text for span in spans if (text := strip_renderable(span).strip())]
+            wanted = {_fold(cand) for cand in _placeable_bold_candidates(target)}
+            if len(visible) == 1 and _fold(visible[0]) in wanted:
+                return False
         return True
     return not _complete_cloze_trio(target)
 

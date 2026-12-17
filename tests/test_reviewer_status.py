@@ -190,6 +190,63 @@ def test_a_duplicated_bold_is_a_front_defect():
     assert rs.should_show_on_question(status) is True
 
 
+def test_a_whitespace_only_stray_bold_cleanup_is_answer_side():
+    # Note 1732043821004 (死に方, card 1732043821005): the stored Sentence
+    # bolds a single space (`<b> </b>`) ahead of the correctly bolded mined
+    # word. The bold-normalized-to-one repair only strips whitespace-only
+    # tags, which render nothing, so the question side is already readable
+    # as mined — unlike a stray bold on a visible word.
+    sentence = "気分<b> </b>悪いな<br>裏切り者の寄せ集めチームか<br>ろくな<b>死に方</b>しねえぞ"
+    target = record(
+        {
+            "Expression": "死に方",
+            "Sentence": sentence,
+            "reading": "しにかた",
+            "furigana": "死[し]に 方[かた]",
+        }
+    )
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_BOLD_CLOZE_WORD,
+        old_value=sentence,
+        new_value=sentence.replace("<b> </b>", " "),
+        default_checked=True,
+        badges=("bold-normalized-to-one",),
+    )
+    assert row.new_value != row.old_value
+    assert not rs.front_is_broken(target, [row])
+    status = status_for(Plan(writes=(row,)), target=target)
+    assert status.state is rs.State.NEEDS
+    assert status.front is False
+    assert rs.should_show_on_question(status) is False
+
+
+def test_a_visible_stray_bold_before_the_word_is_a_front_defect():
+    # Retention for the whitespace-only exemption: a stray bold carrying
+    # visible text is a front defect wherever it sits, including before a
+    # correctly bolded mined word.
+    sentence = "<b>発想</b>じゃな<br><b>勝つ</b>算段があるのか？"
+    target = record(
+        {
+            "Expression": "勝つ",
+            "Sentence": sentence,
+            "reading": "かつ",
+            "furigana": "勝[か]つ",
+        }
+    )
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_BOLD_CLOZE_WORD,
+        old_value=sentence,
+        new_value=sentence.replace("<b>発想</b>", "発想"),
+        default_checked=True,
+        badges=("bold-normalized-to-one",),
+    )
+    assert rs.front_is_broken(target, [row])
+
+
 def test_a_complete_correctly_bold_sentence_is_not_a_front_defect_for_extra_scene():
     sentence = (
         "（夜）ラヘルも感じてるよね？<br>（ラヘル）えっ？<br>ええ<br>"

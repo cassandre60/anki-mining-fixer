@@ -158,9 +158,13 @@ first, with the reason.
    Japanese-style full-width `（name）`, including a mixed pair
    full-width-open + old-western-close `（name)`, a line-opening tag
    after a square source tag `[TV](name)`/`[TEL](name)` → `[TV]（name）`
-   with the square tag kept verbatim, and padding just inside the parens
-   stripped (`（ 光彦）` → `（光彦）`, in the ruby too —
-   `（ 光彦[みつひこ]）` → `（光彦[みつひこ]）`; owner report 2026-12-15);
+   with the square tag kept verbatim, and inner padding field-scoped:
+   stripped in the plain `Sentence` (`（ 光彦）` → `（光彦）`; owner
+   report 2026-12-15), while in the ruby the reading engine's token
+   space after `（` before a kanji-initial annotated name is kept and
+   restored when missing (`（常磐[ときわ]）` → `（ 常磐[ときわ]）`;
+   owner report 2026-12-17, card 1785866845929 — the 2026-12-15 strip
+   wrongly generalised to the ruby), other inner ruby padding dropped;
    pairs that are not speaker tags
    (longer than 16 chars, nested or unbalanced) stay as mined; owner
    addition 2026-11-25, issue #16) and `strip-inline-readings` (a subtitle's
@@ -880,9 +884,12 @@ decision 2026-12-15).
     (`reviewAnswer`). The question side (`reviewQuestion`) shows a control only
     when the card's **own front** is critically broken: the bold on the mined
     word is missing, on the wrong word, or duplicated (a `bold_cloze_word` row
-    adds, relocates or de-duplicates it — a second bold renders alongside the
-    tested word, so de-duplication is a front repair even when the first bold
-    is already correct, note 1735489962122; when the stored `Sentence` has no
+    adds, relocates or de-duplicates it — a second bold carrying visible text
+    renders alongside the tested word, so de-duplication is a front repair
+    even when the first bold is already correct, note 1735489962122; a stray
+    bold wrapping only whitespace renders nothing, so stripping it behind an
+    already-correct visible bold is answer-side cleanup, note 1732043821004;
+    when the stored `Sentence` has no
     `<b>`, a complete cloze trio already supplies the bold, so that card stays
     answer-side), a fragment sentence (`expand_sentence`) that changes sentence
     *material*, not one that merely inserts nonessential interjections or
