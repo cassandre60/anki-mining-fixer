@@ -334,7 +334,12 @@ def find_scene_parents(
 
 DEFAULT_SCENE_FILL_FIELDS = ("Sentence Audio", "Picture", "Sentence (furigana)", "Translation")
 DEFAULT_SCENE_REPLACE_FIELDS = ("Source", "Sentence")
-DEFAULT_SCENE_OPTIN_FIELDS = ("Notes", "context", "Kanji Notes")
+# Scene completion fills only sentence/scene properties. `Notes`, `context`
+# and `Kanji Notes` are per-lookup Yomitan fields tied to the card's own
+# *word* (Kanji Notes is the dictionary entry for that word's kanji), and a
+# scene sibling studies a different word — copying them writes another word's
+# data. The key stays as an escape hatch, but nothing ships opted in.
+DEFAULT_SCENE_OPTIN_FIELDS: tuple[str, ...] = ()
 
 
 def _fillable_and_payload(

@@ -173,7 +173,12 @@ creation timestamps; default ±3 days, hard cap, never widened silently).
 Candidates are ranked: exact-equal sentence first, then tightest containing
 parent, then smallest id gap. When several parents would write identical
 values they collapse into one agreement group (`N-siblings-agree`); genuine
-divergence needs manual review.
+divergence needs manual review. Only sentence/scene properties are completed
+— `Sentence`, `Sentence (furigana)`, `Sentence Audio`, `Picture`,
+`Translation` and the timestamped `Source`. Word- and lookup-scoped fields
+(`Notes`, `context`, `Kanji Notes`) are never copied between siblings: a
+sibling studies a different word, so its `Kanji Notes` are that word's
+kanji, not this card's.
 
 **Word backfill** — notes are grouped by `(Expression, reading)` (with a
 `furigana`-derived reading fallback when `reading` is blank). There is

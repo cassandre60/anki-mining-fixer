@@ -17,7 +17,12 @@ from test_golden_scene import (
     foreign_bold_sibling,
 )
 
-from mining_fixer.matching import NoteRecord, SceneMatch, SceneParentIndex
+from mining_fixer.matching import (
+    DEFAULT_SCENE_OPTIN_FIELDS,
+    NoteRecord,
+    SceneMatch,
+    SceneParentIndex,
+)
 from mining_fixer.normalize import MorphToken, furigana_base_matches, strip_renderable
 from mining_fixer.plan import (
     FURIGANA_FIELD,
@@ -1126,6 +1131,34 @@ def test_translation_fill_and_notes_optin():
     by_field = {w.field: w for w in plan.writes if w.note_id == CHILD.note_id}
     assert by_field["Translation"].default_checked
     assert by_field["Notes"].default_checked is False  # opt-in only
+
+
+def test_scene_completion_never_copies_word_scoped_lookup_fields():
+    """Owner report 2026-12-17: `Notes`, `context` and `Kanji Notes` are
+    per-lookup Yomitan fields tied to the card's *word* — `Kanji Notes` is the
+    dictionary entry for that word's kanji. A scene sibling studies a
+    different word, so copying those fields writes another word's data onto
+    the card. Scene completion is sentence-scoped only, so the shipped opt-in
+    set is empty (the key stays as an escape hatch)."""
+    from mining_fixer import settings_model as sm
+
+    cfg = sm.packaged_defaults()
+    assert cfg["scene_optin_fields"] == []
+    assert DEFAULT_SCENE_OPTIN_FIELDS == ()
+    parent_f = dict(PARENT.fields)
+    parent_f.update(
+        {
+            "Notes": "<div>word-specific note</div>",
+            "context": "extra scene line",
+            "Kanji Notes": "【境】１４画　土部　キョウ／ケイ／さかい",
+        }
+    )
+    p = rec(PARENT.note_id, parent_f, tags=("asbplayer", "yomitan"))
+    plan = build_plan([p, CHILD], cfg, scope_note_ids=[CHILD.note_id])
+    touched = {w.field for w in plan.writes if w.note_id == CHILD.note_id}
+    assert touched, "the scene still completes its sentence-scoped fields"
+    for field_name in ("Notes", "context", "Kanji Notes"):
+        assert field_name not in touched, field_name
 
 
 def test_a_translation_is_not_filled_from_a_longer_parent_sentence_the_card_keeps():
