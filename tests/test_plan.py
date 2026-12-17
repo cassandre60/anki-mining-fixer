@@ -2603,6 +2603,90 @@ def test_empty_reading_filled_from_own_furigana():
     assert write.default_checked is True
 
 
+def test_surface_mined_card_joins_its_dictionary_form_sibling_for_word_audio():
+    # Real card 1725239575555: Yomitan kept the imperative surface こらえろ in
+    # Expression while the note's own furigana records the dictionary form
+    # 堪える[こらえる]. Deriving the reading as えるこらえる gave the card a word
+    # key no sibling shared, so its word audio (and every other word-level
+    # field) was silently never copied. The fixpoint must reach the enriched
+    # dictionary-form sibling within one Apply (QUALITY Q-A2 / Q-D20).
+    target = rec(
+        1725239575555,
+        {
+            "Expression": "こらえろ",
+            "reading": "",
+            "furigana": "堪える[こらえる]",
+            "Sentence": "<b>こらえろ</b>！",
+            "Sentence Audio": "[sound:scene.aac]",
+            "Picture": '<img src="scene.webp">',
+            "Word Audio": "",
+        },
+    )
+    sibling = rec(
+        1732399027389,
+        {
+            "Expression": "堪える",
+            "reading": "こらえる",
+            "furigana": "堪[こら]える",
+            "Sentence": "別の場面の字幕",
+            "Word Audio": "[sound:yomitan_audio_2024-10-23-21-57-06-456.mp3]",
+        },
+    )
+    fields = dict(target.fields)
+    for _ in range(6):  # the applier's fixpoint, in pure plan steps
+        current = NoteRecord(
+            note_id=target.note_id,
+            notetype_id=target.notetype_id,
+            fields=fields,
+            tags=target.tags,
+        )
+        plan = build_plan([current, sibling], CFG, scope_note_ids=[target.note_id])
+        writes = [w for w in plan.writes if w.note_id == target.note_id and w.default_checked]
+        if not writes:
+            break
+        for write in writes:
+            fields[write.field] = write.new_value
+    assert fields["reading"] == "こらえる"
+    assert fields["Expression"] == "堪える"
+    assert "yomitan_audio_2024-10-23-21-57-06-456.mp3" in fields["Word Audio"]
+
+
+def test_a_stale_derived_reading_does_not_block_the_word_audio_fill():
+    # The live post-Apply shape of card 1725239575555: the Expression was
+    # normalized to 堪える but the malformed reading えるこらえる stayed.
+    # The note's own furigana is the oracle, so the stale value must not keep
+    # the card out of the sibling's word group — and it is never overwritten
+    # (Q-D1: fills only touch empty fields).
+    target = rec(
+        1725239575555,
+        {
+            "Expression": "堪える",
+            "reading": "えるこらえる",
+            "furigana": "堪える[こらえる]",
+            "Sentence": "<b>こらえろ</b>！",
+            "Sentence Audio": "[sound:scene.aac]",
+            "Picture": '<img src="scene.webp">',
+            "Word Audio": "",
+        },
+    )
+    sibling = rec(
+        1732399027389,
+        {
+            "Expression": "堪える",
+            "reading": "こらえる",
+            "furigana": "堪[こら]える",
+            "Sentence": "別の場面の字幕",
+            "Word Audio": "[sound:yomitan_audio_2024-10-23-21-57-06-456.mp3]",
+        },
+    )
+    plan = build_plan([target, sibling], CFG, scope_note_ids=[target.note_id])
+    rows = [w for w in plan.writes if w.note_id == target.note_id]
+    word_audio = [w for w in rows if w.field == "Word Audio"]
+    assert len(word_audio) == 1
+    assert "yomitan_audio_2024-10-23-21-57-06-456.mp3" in word_audio[0].new_value
+    assert not [w for w in rows if w.field == "reading"]  # never overwritten
+
+
 def test_scoped_plan_parent_windowing_matches_scene_without_indexing_entire_deck(
     monkeypatch,
 ):

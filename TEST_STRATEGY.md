@@ -278,6 +278,22 @@ not have and must never be given.
   HTML-ruby furigana ignored; deferred while word-level writes are queued),
   and `tests/test_batch.py` (the on-by-default `batch_repair_expression` tier
   with its opt-out key).
+- **The furigana-derived `reading` and word identity** (QUALITY Q-D20) are
+  pinned in `tests/test_normalize.py`
+  (`test_reading_from_furigana_okurigana_inclusive_annotation`: a whole-base
+  annotation whose bracket follows the okurigana — `堪える[こらえる]` — reads
+  `こらえる`, while per-kanji `堪[こら]える` and the interleaved cases are
+  unchanged; `word_key` keeps the dictionary-form reading) and
+  `tests/test_plan.py`
+  (`test_surface_mined_card_joins_its_dictionary_form_sibling_for_word_audio`:
+  the real こらえろ card's pure fixpoint derives `reading` `こらえる`,
+  normalizes `Expression` to `堪える`, and copies the sibling's `Word Audio`;
+  `test_a_stale_derived_reading_does_not_block_the_word_audio_fill`: a card
+  already carrying the malformed `えるこらえる` joins the group through its
+  furigana and receives the word audio, and the non-empty reading is never
+  overwritten). The end-to-end tests fail on the pre-fix derivation, which
+  wrote `えるこらえる` and left the card in a singleton word group, so no
+  word-level field could ever be copied.
 - **Write timing** is pinned in the same file with fake editors: writes wait
   for `call_after_note_saved`, a doubled editor callback writes once, a lost
   callback is covered by the scheduler safety net, and a raising or missing

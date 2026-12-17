@@ -12,7 +12,8 @@ first, with the reason.
   like `<hr>` count as occupied. When `reading` is empty and no sibling fills it,
   the note's own `furigana` field serves as a self-contained oracle
   (`reading_from_furigana`, badge `reading-derived-from-furigana`), filling
-  `reading` with the derived kana reading without needing sibling cards.
+  `reading` with the derived kana reading without needing sibling cards (the
+  derivation must spell the annotated base exactly once — Q-D20).
   `cloze-*` and `Extended definition` belong to `FIELD_NEVER_COPY` and are
   never copied from sibling cards. Plain `Definition` is also in
   `FIELD_NEVER_COPY` for the generic fill, with one dedicated exception: an
@@ -569,6 +570,36 @@ first, with the reason.
   `test_a_translation_is_not_filled_from_a_longer_parent_sentence_the_card_keeps`
   (own audio, longer parent) and
   `test_a_translation_is_not_filled_when_the_sentence_expansion_is_guarded`.
+
+- **Q-D20 — A furigana-derived `reading` spells the annotated base exactly
+  once.** Owner report 2026-12-17 (card 1725239575555, こらえろ → 堪える): the
+  note's own furigana may annotate the **whole base**, bracket after its
+  okurigana (`堪える[こらえる]`), not only each kanji run (`堪[こら]える`).
+  `reading_from_furigana` must read such an annotation as its payload alone
+  (`こらえる`), never keep the base's trailing kana as well (`えるこらえる`).
+  The derived value is the note's word identity (`word_key` = normalized
+  `Expression` + `reading`), and word-level sibling fills — `Word Audio`,
+  `Frequency`, `Pitch Accent`, `furigana`, `reading` — only join cards whose
+  keys match exactly. A duplicated kana therefore silently gives the card a
+  key no sibling shares, so its word audio is never copied even though an
+  enriched dictionary-form sibling holds it; `repair_expression` compounds
+  the defect by normalizing the Expression while leaving the malformed
+  reading in place. Because the furigana is the ruby the deck renders, it is
+  authoritative for word identity: `word_key` uses its derived reading even
+  when a non-empty `reading` field contradicts it (the two normally agree, so
+  only a stale/derived anomaly changes), and the stale value is never
+  overwritten because fills only touch empty fields (Q-D1). That also heals a
+  card already carrying the malformed value from an earlier Apply. Both
+  annotation shapes are pinned in `tests/test_normalize.py`
+  (`reading_from_furigana`,
+  `test_reading_from_furigana_okurigana_inclusive_annotation`, `word_key`) and
+  end to end in `tests/test_plan.py`
+  (`test_surface_mined_card_joins_its_dictionary_form_sibling_for_word_audio`:
+  the pure fixpoint reaches `Word Audio` from the sibling; and
+  `test_a_stale_derived_reading_does_not_block_the_word_audio_fill`: the
+  already-applied malformed reading still joins the group and is itself left
+  untouched). Per-kanji ruby keeps its existing reading (the interleaved
+  cases in the same test file).
 
 ## Correctness of decisions
 
