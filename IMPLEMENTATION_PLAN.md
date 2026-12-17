@@ -954,6 +954,22 @@ below, never as silent scope creep inside a coding session.
   `tests/test_report_summary.py` and `tests/test_addon_load.py` (fail
   pre-fix). No collection edit.
 
+- **T69 — Scene completion never copies word-scoped lookup fields (owner
+  report 2026-12-17: "copying Kanji Notes from a card with kanji to a sister
+  card with different kanji is stupid").** `Notes`, `context` and
+  `Kanji Notes` were in the default `scene_optin_fields`; with
+  `notes_autocheck` on they were auto-applied from the scene parent. But a
+  scene sibling studies a *different* word, and `Kanji Notes` is the
+  dictionary entry for that word's kanji (read-only sample: note
+  1797345260040, 【境】１４画 土部 …), so the write put another word's data
+  on the card. The shipped default is now empty (`scene_optin_fields: []`,
+  `matching.DEFAULT_SCENE_OPTIN_FIELDS = ()`); the key remains the escape
+  hatch and `notes_autocheck` still governs any fields re-added there. Scene
+  completion carries sentence/scene properties only. QUALITY's scene
+  invariant amended. Pinned in `tests/test_plan.py`
+  (`test_scene_completion_never_copies_word_scoped_lookup_fields`, fails
+  pre-fix). No collection edit; restart Anki to pick up the default.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

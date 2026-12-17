@@ -372,6 +372,16 @@ Durable, verified facts. Append; do not duplicate. Prune when superseded.
   `matching.py`, `plan.py`, `batch.py`, `applier.py`, `report.py` against
   Lean 4 formalization criteria; cross-referenced with QUALITY.md (29
   invariants) and TEST_STRATEGY.md (4 rings + property tests).
+- [2026-12-17, OpenCode] `Notes`, `context` and `Kanji Notes` are per-lookup
+  Yomitan fields tied to the card's own word; `Kanji Notes` holds the
+  dictionary entry for that word's kanji (e.g. 【境】１４画 土部 …). Scene
+  siblings study different words in the same sentence (腕力 vs 天性, 太古 vs
+  神典), so propagating those fields between them writes another word's data.
+  Scene completion is sentence-scoped only; `scene_optin_fields` ships empty
+  and stays as the escape hatch.
+  Verified by: read-only sample of the live collection (note 1797345260040
+  plus same-sentence groups with distinct `Expression`s) and
+  `test_scene_completion_never_copies_word_scoped_lookup_fields`.
 
 ## Lessons Learned
 

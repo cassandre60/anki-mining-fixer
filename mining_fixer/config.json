@@ -36,11 +36,7 @@
     "Source",
     "Sentence"
   ],
-  "scene_optin_fields": [
-    "Notes",
-    "context",
-    "Kanji Notes"
-  ],
+  "scene_optin_fields": [],
   "word_fill_fields": [
     "Pitch Accent",
     "Frequency",

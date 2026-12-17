@@ -220,6 +220,10 @@ overwrite content; a test asserts nothing else ever does.
   instead of re-scanning every parent per target. Ranked by exact match, then
   tightest containing parent, then smallest id gap; identical outcomes collapse
   into agreement groups (`N-siblings-agree`), divergence is left for the user.
+  Completion fills only sentence/scene properties (`scene_fill_fields`,
+  `scene_replace_fields`); `scene_optin_fields` ships empty because `Notes`,
+  `context` and `Kanji Notes` are per-lookup fields tied to the card's own
+  word (see QUALITY's scene invariant).
 - **Word.** Grouped by a key derived from `(Expression, reading, furigana)`
   (`normalize.word_key`). No reading-only matching: 氏/詩/師/死 all read し.
   Empty word-level fields are filled from the best sibling. `Definition` and

@@ -369,7 +369,13 @@ first, with the reason.
   same plan. A scene sibling's hand-corrected values are the scene's source
   of truth for other same-scene cards; `Extended definition` and `cloze-*`
   are still never copied, and plain `Definition` is copied only by the
-  empty-duplicate rule (Q-D18), never as part of scene completion; a target
+  empty-duplicate rule (Q-D18), never as part of scene completion; word- and
+   lookup-scoped fields (`Notes`, `context`, `Kanji Notes`) are never
+   propagated either — a scene sibling studies a *different* word, and
+   `Kanji Notes` is the dictionary entry for **that** word's kanji, so copying
+   it writes another word's data (owner report 2026-12-17). The
+   `scene_optin_fields` escape hatch ships empty
+   (`test_scene_completion_never_copies_word_scoped_lookup_fields`); a target
   whose sentence is neither
   the old fragment nor contained in the corrected sentence, or that was
   itself hand-edited in a conflicting way, is skipped with a reason; one

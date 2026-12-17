@@ -186,8 +186,9 @@ FRIENDLY_GROUPS: tuple[Group, ...] = (
             ),
             Setting(
                 "notes_autocheck",
-                "Auto-check Notes fills",
-                "Notes and context rows arrive checked by default (automatic mode).",
+                "Auto-check optional scene fields",
+                "Any extra scene fields configured in Advanced arrive checked. "
+                "None are configured out of the box.",
             ),
             Setting(
                 "replaces_autocheck",
