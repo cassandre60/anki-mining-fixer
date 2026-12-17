@@ -7,6 +7,7 @@ from mining_fixer.normalize import (
     detect_inline_readings,
     furigana_base,
     furigana_base_matches,
+    gloss_content_tokens,
     is_empty_glossary_shell,
     is_ordered_subsequence,
     kana_fold,
@@ -556,6 +557,28 @@ def test_trim_definition_preserves_markup_and_media():
 def test_trim_definition_is_idempotent():
     once = trim_definition_line_breaks("<br>いっぱく【一白】<br>")
     assert trim_definition_line_breaks(once) == once
+
+
+# --- gloss_content_tokens (duplicate-Definition redundancy, Q-D18) --------
+
+
+def test_gloss_content_tokens_drop_short_latin_and_markup():
+    # "I" and "is" are below the length floor; markup renders away and the
+    # comparison is case-insensitive.
+    assert gloss_content_tokens("I-adjective, is-red") == frozenset({"adjective", "red"})
+    assert gloss_content_tokens("<div>RED</div> gloss") == frozenset({"red", "gloss"})
+    assert gloss_content_tokens("") == frozenset()
+
+
+def test_gloss_content_tokens_use_cjk_bigrams_and_drop_bracket_readings():
+    tokens = gloss_content_tokens("人力[じんりき]を超えた不思議な力。")
+    assert "人力" in tokens
+    assert "を超" in tokens
+    # The bracketed reading is annotation, not gloss content.
+    assert "じん" not in tokens
+    assert "りき" not in tokens
+    # A lone CJK character still contributes itself.
+    assert gloss_content_tokens("赤、") == frozenset({"赤"})
 
 
 # --- furigana_base (bulk-fix dimension 4: the Expression-repair oracle) -------

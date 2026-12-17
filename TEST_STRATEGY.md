@@ -141,6 +141,11 @@ not have and must never be given.
   trimmed so the next plan is a no-op, the GUI setting
   (`batch_copy_definition: false`) stops the row, and a stale `Definition`
   entry in `never_copy_fields` is ignored so an old config cannot disable it.
+  A donor whose gloss adds no content beyond the target's own eligible
+  `Extended definition` is skipped for the next donor (the 赤い replica:
+  `test_a_duplicate_definition_that_adds_nothing_over_the_extended_gloss_is_not_copied`,
+  plus the informative-older-donor and shell-Extended cases; the token-set
+  comparison itself is pinned in `tests/test_normalize.py`).
   The shell-clear → fill sequence converges in the same Apply.
   Selecting any card of the word grows the scope to its raw-empty **and
   shell-`Definition`** duplicates with a donor (badge `word-duplicate`,

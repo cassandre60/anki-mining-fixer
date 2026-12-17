@@ -42,6 +42,7 @@ __all__ = [
     "trim_definition_line_breaks",
     "furigana_base_matches",
     "furigana_format_matches",
+    "gloss_content_tokens",
     "strip_furigana_annotation_space",
     "word_key",
     "strip_renderable",
@@ -470,6 +471,48 @@ def trim_definition_line_breaks(value: str) -> str:
     if trimmed != text and strip_renderable(trimmed) != strip_renderable(text):
         return text
     return trimmed
+
+
+# --- gloss content tokens (duplicate-Definition redundancy) -----------------
+#
+# The template renders `Extended definition` as the primary meaning while the
+# plain `Definition` is empty, so copying a duplicate's plain gloss into the
+# empty field demotes the Extended gloss to the card's hidden detail section.
+# That demotion is only worth making when the duplicate gloss carries content
+# the Extended gloss does not already carry (QUALITY Q-D18) — e.g. the 赤い
+# duplicate's "I-adjective, is-red" against a Jitendex Extended gloss that
+# already lists "adjective … red crimson scarlet …" adds nothing. The
+# comparison is token-set inclusion, deliberately conservative: a donor is
+# redundant only when *every* content token it carries already appears in the
+# Extended gloss.
+
+_BRACKET_READING_RE = re.compile(r"\[[^\[\]]*\]")
+_LATIN_WORD_RE = re.compile(r"[a-z]+")
+_CJK_RUN_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]+")
+_MIN_GLOSS_TOKEN_CHARS = 3
+
+
+def gloss_content_tokens(value: str) -> frozenset[str]:
+    """Rendered content tokens of a gloss, for redundancy comparison.
+
+    Markup is stripped and bracketed readings dropped (``人力[じんりき]``
+    contributes ``人力``, not its reading); Latin words count at three or
+    more letters (``I-adjective, is-red`` -> ``{adjective, red}``); a CJK run
+    contributes its character bigrams (a lone character contributes itself).
+    Tags become separators first: a Yomitan gloss list stores one gloss per
+    ``<li>``, and stripping the tags without a separator would fuse the
+    glosses into a single token. Pure.
+    """
+    spaced = _TAG_RE.sub(" ", value or "")
+    text = unicodedata.normalize("NFKC", strip_renderable(spaced)).lower()
+    text = _BRACKET_READING_RE.sub("", text)
+    tokens = {word for word in _LATIN_WORD_RE.findall(text) if len(word) >= _MIN_GLOSS_TOKEN_CHARS}
+    for run in _CJK_RUN_RE.findall(text):
+        if len(run) == 1:
+            tokens.add(run)
+        else:
+            tokens.update(run[i : i + 2] for i in range(len(run) - 1))
+    return frozenset(tokens)
 
 
 # --- sentence repair (bulk-fix dimension 2: subtitle noise) -----------------

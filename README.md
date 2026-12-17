@@ -106,7 +106,10 @@ and covered by tests, not just intended:
      duplicate card of the same word (same note type, `Expression` and
      reading) whose own `Definition` is usable. Older duplicates lose to a
      newer one; junk or empty donors are skipped. `Extended definition` is
-     never copied, and a non-empty `Definition` is never overwritten.
+     never copied, and a non-empty `Definition` is never overwritten. If the
+     card's own `Extended definition` already carries the gloss and a
+     duplicate's gloss adds nothing beyond it, that duplicate is skipped —
+     filling it would hide the fuller gloss in the card's detail section.
      Selecting any duplicate of the word also adds its blank siblings to the
      same preview — they are badged `word-duplicate` and named in the scope
      line, so one Apply on any duplicate fixes the broken one. On by default;
@@ -179,9 +182,10 @@ word-level fields (`Pitch Accent`, `Frequency`, `Word Audio`, `furigana`,
 `reading`) are filled from the highest-provenance / highest-consensus sibling;
 `Extended definition` is unique per card and never copied. A blank plain
 `Definition` is filled from the newest duplicate of the same word whose
-`Definition` is usable — older duplicates never win, a non-empty value is
-never overwritten, and selecting any duplicate of the word fixes its blank
-siblings in the same preview.
+`Definition` is usable — older duplicates lose, a non-empty value is
+never overwritten, a duplicate whose gloss adds nothing beyond the card's
+own `Extended definition` is skipped, and selecting any duplicate of the
+word fixes its blank siblings in the same preview.
 
 ## Installing it in Anki
 

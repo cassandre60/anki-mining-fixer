@@ -896,6 +896,29 @@ below, never as silent scope creep inside a coding session.
   Anki and click Fix on the donor duplicate to see the broken sibling
   named and written in the same Apply.
 
+- **T66 — A duplicate definition that adds nothing over the card's own
+  Extended gloss is not copied (owner report: note 1732041617880, 赤い;
+  `PLAN_VERSION` 18→19).** The card's plain `Definition` was blank, so Q-D18
+  proposed filling it from its only duplicate (1724415847619):
+  `I-adjective, is-red`. But the card's `Extended definition` already carries
+  the full Jitendex gloss, and the template renders Extended as the primary
+  meaning while plain is empty — the fill would have demoted that gloss to
+  the hidden detail section while adding no content beyond it.
+  `plan._duplicate_definition_donor` now skips, in favour of the next newest
+  donor, any donor whose gloss tokens are all already present in the
+  target's eligible `Extended definition` gloss
+  (`normalize.gloss_content_tokens`: Latin words of 3+ letters, CJK bigrams,
+  bracket readings dropped, tags as separators so `<li>` glosses do not
+  fuse). A shell/junk Extended renders nothing and never blocks; a donor
+  carrying any new content still fills checked, so the 縁 behaviour is
+  unchanged. The gate lives in the donor helper, so scope expansion never
+  adds a card the rule would leave unfixed. QUALITY Q-D18 amended. Pinned
+  in `tests/test_plan.py` (the 赤い replica — no row and no scope addition —
+  fails pre-fix; redundant-newest/informative-older and shell-Extended
+  cases) and `tests/test_normalize.py` (tokenizer). Verified against the
+  live pair read-only: the target now plans no Definition write. No
+  collection edit; restart Anki to pick up the change.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

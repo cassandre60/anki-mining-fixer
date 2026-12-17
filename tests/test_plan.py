@@ -3154,6 +3154,54 @@ def test_a_non_empty_definition_is_never_overwritten_by_a_duplicate():
     assert _definition_rows(plan, target.note_id) == []
 
 
+def test_a_duplicate_definition_that_adds_nothing_over_the_extended_gloss_is_not_copied():
+    # Owner report (note 1732041617880, 赤い): the card's plain Definition is
+    # blank but its Extended definition already carries the full gloss, and
+    # the template renders Extended as the primary meaning while plain is
+    # empty. The only duplicate's plain Definition ("I-adjective, is-red")
+    # adds no gloss content beyond that Extended text, so filling it would
+    # only demote the rich gloss to the card's hidden detail section.
+    extended = (
+        '<div class="yomitan-glossary">adjective<ol><li>red</li><li>crimson</li>'
+        "<li>scarlet</li></ol></div>"
+    )
+    donor = duplicate_card(1_724_415_847_619, "I-adjective, is-red", expr="赤い", reading="あかい")
+    target = duplicate_card(1_732_041_617_880, "", expr="赤い", reading="あかい", extended=extended)
+    plan = build_plan([target, donor], CFG, scope_note_ids=[target.note_id])
+    assert _definition_rows(plan, target.note_id) == []
+    # Selecting the donor must not add the redundant card to the scope either.
+    assert expand_scope_with_definition_duplicates([target, donor], CFG, [donor.note_id]) == [
+        donor.note_id
+    ]
+
+
+def test_a_redundant_newest_duplicate_is_skipped_for_an_informative_older_one():
+    extended = (
+        '<div class="yomitan-glossary">adjective<ol><li>red</li><li>crimson</li>'
+        "<li>scarlet</li></ol></div>"
+    )
+    older = duplicate_card(1, "bright red")
+    newest = duplicate_card(2, "red")
+    target = duplicate_card(3, "", extended=extended)
+    plan = build_plan([target, newest, older], CFG, scope_note_ids=[target.note_id])
+    rows = _definition_rows(plan, target.note_id)
+    assert len(rows) == 1
+    assert rows[0].source_note_id == older.note_id
+    assert rows[0].new_value == "bright red"
+
+
+def test_a_shell_extended_definition_does_not_block_the_duplicate_fill():
+    # A shell Extended renders nothing, so the card truly has no gloss: the
+    # duplicate fill still applies (the shell itself is cleared separately).
+    shell = '<div class="yomitan-glossary"><ol></ol></div>'
+    donor = duplicate_card(1_724_415_847_619, "I-adjective, is-red")
+    target = duplicate_card(1_732_041_617_880, "", extended=shell)
+    plan = build_plan([target, donor], CFG, scope_note_ids=[target.note_id])
+    rows = _definition_rows(plan, target.note_id)
+    assert len(rows) == 1
+    assert rows[0].new_value == "I-adjective, is-red"
+
+
 def test_extended_definition_is_never_copied_from_a_duplicate():
     donor = duplicate_card(
         1_758_826_213_607,

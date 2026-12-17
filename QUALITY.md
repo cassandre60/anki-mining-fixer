@@ -451,6 +451,22 @@ first, with the reason.
     millisecond creation timestamps, so the highest id is the deterministic
     newest. A newer duplicate with an empty, junk-only or shell definition is
     skipped in favour of the next newest usable one;
+  - when the target's own `Extended definition` already carries a usable
+    gloss (passes `eligible_source`), a donor whose gloss adds **no content
+    beyond it** is skipped in favour of the next newest donor: while plain
+    `Definition` is empty the template renders `Extended definition` as the
+    primary meaning, so filling plain from a redundant donor would demote
+    the fuller gloss to the hidden detail section while adding nothing
+    (owner report: note 1732041617880, 赤い — the only duplicate's
+    `I-adjective, is-red` against its Jitendex Extended gloss listing
+    *adjective … red, crimson, scarlet, vermilion*). Redundancy is token-set
+    inclusion over the rendered glosses (`normalize.gloss_content_tokens`:
+    Latin words of 3+ letters, CJK character bigrams, bracket readings
+    dropped) — conservative by construction: a donor carrying any content
+    token the Extended gloss lacks still fills, checked, exactly as before;
+    a shell/junk `Extended definition` renders nothing and never blocks the
+    fill. The same gate sits in `_duplicate_definition_donor`, so scope
+    expansion never adds a card the rule would leave unfixed;
   - every donor value passes `eligible_source` (Q-D8), and the copied value
     is edge-trimmed with `trim_definition_line_breaks`, so the next pass has
     no leftover trim (Q-A2);
@@ -505,6 +521,11 @@ first, with the reason.
   `test_a_duplicate_added_by_scope_carries_the_word_duplicate_badge`,
   `test_a_shell_definition_is_cleared_then_filled_on_the_next_pass`,
   `test_selecting_a_duplicate_adds_the_shell_definition_card_to_the_scope`,
+  `test_a_duplicate_definition_that_adds_nothing_over_the_extended_gloss_is_not_copied`
+  (the 赤い replica: no row, and the scope expansion does not add the card),
+  `test_a_redundant_newest_duplicate_is_skipped_for_an_informative_older_one`,
+  `test_a_shell_extended_definition_does_not_block_the_duplicate_fill`, and
+  the `test_gloss_content_tokens_*` tokenizer cases in `tests/test_normalize.py`,
   the reviewer bounded-read wiring in `tests/test_background_plan.py`,
   the chip naming in `tests/test_reviewer_status.py`, and the
   preview wiring in `tests/test_preview_scope.py`.

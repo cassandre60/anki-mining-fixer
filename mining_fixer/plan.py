@@ -53,6 +53,7 @@ from .normalize import (
     furigana_base,
     furigana_base_matches,
     furigana_format_matches,
+    gloss_content_tokens,
     is_empty_glossary_shell,
     is_ordered_subsequence,
     kana_fold,
@@ -85,7 +86,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 18
+PLAN_VERSION = 19
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -113,6 +114,11 @@ DEFINITION_BREAK_FIELD = "Definition"
 #: The only definition field a duplicate may fill (owner ask 2026-12-09).
 #: `Extended definition` is deliberately out of scope.
 DUPLICATE_DEFINITION_FIELD = "Definition"
+#: The target's own full gloss. While the plain `Definition` is empty the
+#: template renders this field as the primary meaning, so a duplicate fill
+#: demotes it to the hidden detail section — only worth it when the donor
+#: gloss adds content this field does not already carry (QUALITY Q-D18).
+EXTENDED_DEFINITION_FIELD = "Extended definition"
 # The ruby layer this op rebuilds (the deck's own field name convention).
 FURIGANA_FIELD = "Sentence (furigana)"
 # Expression spelling repair (bulk-fix dimension 4, self-oracled variant):
@@ -2890,6 +2896,12 @@ def _duplicate_definition_write(
       junk and shells), the most recently mined one wins: note ids are
       millisecond creation timestamps, so the highest id is the deterministic
       "newest" choice;
+    - when the target's own ``Extended definition`` already carries a usable
+      gloss, a donor whose gloss adds no content beyond it is skipped (the
+      next donor is tried): filling the plain field would demote that
+      Extended gloss from the card's primary meaning to its hidden detail
+      section without adding anything (owner report: note 1732041617880,
+      赤い — "I-adjective, is-red" against its Jitendex Extended gloss);
     - the copied value is edge-trimmed (:func:`trim_definition_line_breaks`),
       so the next pass has no leftover trim to write (QUALITY Q-A2);
     - ``Extended definition`` is never copied.
@@ -2918,6 +2930,24 @@ def _duplicate_definition_write(
     )
 
 
+def _target_extended_gloss_tokens(target: NoteRecord) -> frozenset[str] | None:
+    """Content tokens of `target`'s own ``Extended definition`` gloss.
+
+    ``None`` when the field holds no usable gloss (empty, shell or junk —
+    the same :func:`eligible_source` gate donors pass), meaning the card
+    truly has no gloss and a duplicate fill demotes nothing.
+    """
+    extended = target.get(EXTENDED_DEFINITION_FIELD)
+    if not eligible_source(
+        EXTENDED_DEFINITION_FIELD,
+        extended,
+        expression=target.get("Expression"),
+        reading=target.get("reading"),
+    ):
+        return None
+    return gloss_content_tokens(extended)
+
+
 def _duplicate_definition_donor(
     target: NoteRecord,
     group: list[NoteRecord],
@@ -2931,9 +2961,17 @@ def _duplicate_definition_donor(
     candidate whose fill only lands in the fixpoint pass after its shell
     clears (owner report 2026-12-16, QUALITY Q-D18). ``None`` when the
     GUI switch is off or no duplicate in the group is usable.
+
+    A donor whose gloss adds no content beyond the target's own usable
+    ``Extended definition`` gloss is not usable *for this target* (the
+    token-set inclusion in :func:`normalize.gloss_content_tokens`): the
+    fill would demote that gloss from the primary meaning to the hidden
+    detail section while adding nothing (note 1732041617880, 赤い), so the
+    next-newest donor is tried instead.
     """
     if not bool(cfg.get("batch_copy_definition", True)):
         return None
+    extended_tokens = _target_extended_gloss_tokens(target)
     for donor in sorted(group, key=lambda record: record.note_id, reverse=True):
         if donor.note_id == target.note_id or donor.notetype_id != target.notetype_id:
             continue
@@ -2946,6 +2984,8 @@ def _duplicate_definition_donor(
         ):
             continue
         if is_empty(trim_definition_line_breaks(value)):
+            continue
+        if extended_tokens is not None and gloss_content_tokens(value) <= extended_tokens:
             continue
         return donor
     return None
@@ -3658,7 +3698,9 @@ def detect_issues(
         # renders nothing either: the template defaults the primary
         # definition to Extended when plain is empty (owner report
         # 2026-12-14, 本隊 card), so an Extended-carried gloss already
-        # displays. The Q-D18 duplicate fill stays solver-side.
+        # displays. The solver may still fill it when a duplicate gloss adds
+        # content beyond that Extended gloss (Q-D18) — a cross-card
+        # condition detection cannot see from the card's own fields.
         extended = record.get("Extended definition") or ""
         if is_empty(definition) and (is_empty(extended) or is_empty_glossary_shell(extended)):
             found.add("blank-definition")
