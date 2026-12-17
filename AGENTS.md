@@ -183,3 +183,46 @@ Core durable facts:
 - **Templates & Listening:** Mining note type has one template (`Card 1`); audio-only front is template behavior when tags or fields match listening predicates.
 - **Ruby generation:** Japanese Support add-on engine accessed via `collection_io._japanese_support_mecab`.
 
+## 8. Parallel agents and git worktrees
+
+Multiple agents or sessions may work on this repository concurrently. Keep
+each task isolated in its own **git worktree** so agents never clobber each
+other's files, git index, or branches:
+
+1. **Always check before touching the primary checkout.** Run
+   `git worktree list` and `git status` first. If the primary checkout has
+   uncommitted edits or another agent/session may be active, **never** edit,
+   `git stash`, `git reset`, `git checkout`, or commit there — leave the
+   primary checkout untouched and work in a dedicated worktree.
+2. **One worktree and branch per task.** Create a sibling worktree **outside**
+   the repository root (for example,
+   `git worktree add ../anki-mining-fixer-<topic> -b <type>/<topic>`) or via
+   your harness worktree tool (`tools.oc.worktree_create` +
+   `tools.oc.session.move`). Placing worktrees outside the repo root prevents
+   `ruff`, `pyright`, `pytest`, and `git status` in one checkout from scanning
+   another worktree.
+3. **Never touch another worktree's state.** Only stage, commit, and run
+   gates inside your own worktree. Never `--force` remove a worktree owned by
+   another task.
+4. **Keep shared host paths single-owner.**
+   - `~/.local/share/Anki2/addons21/mining_fixer` is symlinked to the primary
+     checkout's `mining_fixer/` for the author's manual testing. **Never**
+     repoint that symlink to a worktree or copy edits into the primary
+     checkout as a shortcut.
+   - Use a unique per-run directory under `/tmp/opencode/` (e.g.,
+     `mktemp -d /tmp/opencode/mf-XXXXXX`) for `--work-dir` or scratch
+     `ANKI_BASE` fixtures so concurrent runs never collide, and delete it
+     when finished (rule 3).
+   - Multiple read-only probes (`mode=ro&immutable=1`) against `collection.anki2`
+     are safe, but avoid running heavy scans or full copies concurrently
+     (rule 3).
+5. **Clean-checkout expectations.** A new worktree does not contain
+   gitignored artefacts (`.venv/`, `dist/`, `mining_fixer/meta.json`,
+   `mining_fixer/user_files/`). Do not copy `meta.json` or `user_files/` into
+   a worktree; run the fast gates (`ruff check . && ruff format --check . &&
+   pyright` and `python3 -m pytest`) inside your worktree using a shared
+   read-only dev venv or a temporary `.venv` that you clean up if needed.
+6. **Clean up after merge.** Once a worktree's branch is merged, remove the
+   worktree (`git worktree remove <path>` or `tools.oc.worktree_remove`) and
+   delete the merged branch.
+
