@@ -252,6 +252,14 @@ _FURIGANA_ANNOTATION_RE = re.compile(r"\[[^\[\]]*\]")
 #: deck convention has no padding inside ``[ ]``. Bug 1.
 _FURIGANA_ANNOTATION_PADDING_RE = re.compile(r"\[\s*([^\[\]]*?)\s*\]")
 
+#: A trailing kana run of a ruby segment (``堪える`` -> ``える``). An
+#: okurigana-inclusive annotation puts the bracket after the *whole* base
+#: (``堪える[こらえる]``), so its payload already contains that run and the
+#: base's copy must not be emitted again (``えるこらえる``). This marker and
+#: :func:`reading_from_furigana` pair; the deck's per-kanji ruby
+#: (``堪[こら]える``) has no kana before the bracket and is unaffected.
+_KANA_TAIL_RE = re.compile(r"[ぁ-ゖァ-ヺー]+$")
+
 
 def strip_furigana_annotation_space(furigana: str) -> str:
     """Strip padding whitespace inside ``[...]`` reading annotations.
@@ -271,6 +279,13 @@ def reading_from_furigana(furigana: str) -> str | None:
     the following bracket payload), brackets dissolve into their payload,
     bare kana survives. ``死[し]に 至[いた]る`` -> ``しにいたる``.
 
+    An okurigana-inclusive annotation (the bracket follows the whole base,
+    ``堪える[こらえる]``) is read as its payload alone -> ``こらえる``: the
+    payload already spells the base's trailing kana, so keeping the base's
+    copy as well would duplicate it (``えるこらえる``), corrupting the note's
+    word identity and blocking every word-level sibling fill. Per-kanji ruby
+    (``堪[こら]える``) is unchanged.
+
     Returns ``None`` when the markup is malformed (unbalanced brackets) or
     the payload contains characters a reading cannot have (kanji or Latin
     beyond the long-vowel mark, the ・ separator and iteration marks).
@@ -283,8 +298,12 @@ def reading_from_furigana(furigana: str) -> str | None:
     pos = 0
     for match in _FURIGANA_BRACKET_RE.finditer(furigana):
         base = furigana[pos : match.start()]
+        payload = match.group(1)
+        tail = _KANA_TAIL_RE.search(base)
+        if tail is not None and payload.endswith(tail.group(0)):
+            base = base[: tail.start()]
         out.append(_KANJI_RE.sub("", base))
-        out.append(match.group(1))
+        out.append(payload)
         pos = match.end()
     out.append(_KANJI_RE.sub("", furigana[pos:]))
     reading = "".join(out)
@@ -303,19 +322,22 @@ def reading_from_furigana(furigana: str) -> str | None:
 def word_key(expression: str, reading: str, furigana: str = "") -> tuple[str, str] | None:
     """Word-identity key: (normalized expression, normalized reading).
 
-    The reading is normalized; when the reading field is blank it is
-    derived from the furigana field (``None`` on failure). Returns ``None``
-    when no usable expression exists (empty or sentence-length values are
-    the caller's decision).
+    The note's own ``furigana`` is the reading oracle — it is the ruby the
+    deck renders, so it is the reading the card actually shows. When it is
+    well-formed its derived reading wins, even over a non-empty ``reading``
+    field that contradicts it: a stale or malformed stored value must not
+    fracture the word group and silently block every word-level sibling fill
+    (QUALITY Q-D20). With no usable furigana the normalized ``reading`` is
+    used, as before. Returns ``None`` when no usable expression exists
+    (empty or sentence-length values are the caller's decision).
     """
     expr = norm_word_text(expression)
     if not expr:
         return None
-    read = norm_reading(reading)
-    if not read:
-        read = reading_from_furigana(furigana) or ""
-        read = kana_fold(read)
-    return (expr, read)
+    derived = reading_from_furigana(furigana or "")
+    if derived:
+        return (expr, kana_fold(derived))
+    return (expr, norm_reading(reading))
 
 
 def furigana_base(furigana: str) -> str:

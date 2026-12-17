@@ -109,9 +109,29 @@ def test_reading_from_furigana_malformed():
     assert reading_from_furigana("") is None
 
 
+def test_reading_from_furigana_okurigana_inclusive_annotation():
+    # Some Yomitan lookups annotate the whole base, bracket after the base's
+    # okurigana (real card 1725239575555: Expression こらえろ mined under
+    # furigana 堪える[こらえる]). The payload already spells that kana; keeping
+    # the base's copy too produced えるこらえる, which silently corrupted the
+    # note's word key and blocked its Word Audio fill. Count it once.
+    assert reading_from_furigana("堪える[こらえる]") == "こらえる"
+    assert reading_from_furigana("食べ[たべ]る") == "たべる"
+    assert reading_from_furigana("こらえる[こらえる]") == "こらえる"
+    # An all-kanji whole-base annotation already read correctly.
+    assert reading_from_furigana("診察[しんさつ]") == "しんさつ"
+
+
 def test_word_key():
     assert word_key("診察", "しんさつ") == ("診察", "しんさつ")
     assert word_key("診察", "", "診察[しんさつ]") == ("診察", "しんさつ")
+    # The okurigana-inclusive annotation keeps the key aligned with the
+    # dictionary-form sibling's reading (no えるこらえる).
+    assert word_key("堪える", "", "堪える[こらえる]") == ("堪える", "こらえる")
+    # A stale stored reading must not override the rendered ruby's reading:
+    # the furigana is the oracle, so a malformed value cannot fracture the
+    # word group (the live post-apply shape of card 1725239575555).
+    assert word_key("堪える", "えるこらえる", "堪える[こらえる]") == ("堪える", "こらえる")
     assert word_key("", "しんさつ") is None
 
 

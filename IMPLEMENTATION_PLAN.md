@@ -953,6 +953,23 @@ below, never as silent scope creep inside a coding session.
   and `cards_with_issues == 0`). QUALITY Q-C13 updated. Pinned in
   `tests/test_report_summary.py` and `tests/test_addon_load.py` (fail
   pre-fix). No collection edit.
+- **T69 — Whole-base ruby reading counts okurigana once; furigana owns word
+  identity (owner report 2026-12-17, card 1725239575555).** Yomitan mined the
+  imperative surface こらえろ while the note's own furigana recorded the
+  dictionary form `堪える[こらえる]`. `reading_from_furigana` kept the base's
+  trailing kana *and* the payload, deriving `えるこらえる`; the self-oracled
+  `reading` write persisted it, so the card's `word_key` was a singleton and
+  the enriched dictionary-form sibling's `Word Audio` was never copied
+  (`repair_expression` normalized the Expression to 堪える but kept the bad
+  reading). Fixed: an okurigana-inclusive annotation reads as its payload
+  alone (`こらえる`), and the note's furigana is authoritative for
+  `word_key` when it contradicts a non-empty `reading` (the stale value is
+  never overwritten — Q-D1). QUALITY Q-D20; pinned in `tests/test_normalize.py`
+  (`test_reading_from_furigana_okurigana_inclusive_annotation`, `word_key`)
+  and `tests/test_plan.py`
+  (`test_surface_mined_card_joins_its_dictionary_form_sibling_for_word_audio`,
+  `test_a_stale_derived_reading_does_not_block_the_word_audio_fill`) — all
+  fail on the pre-fix code. No collection edit.
 
 - **T69 — Scene completion never copies word-scoped lookup fields (owner
   report 2026-12-17: "copying Kanji Notes from a card with kanji to a sister

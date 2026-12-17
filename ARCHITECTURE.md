@@ -225,7 +225,11 @@ overwrite content; a test asserts nothing else ever does.
   `context` and `Kanji Notes` are per-lookup fields tied to the card's own
   word (see QUALITY's scene invariant).
 - **Word.** Grouped by a key derived from `(Expression, reading, furigana)`
-  (`normalize.word_key`). No reading-only matching: 氏/詩/師/死 all read し.
+  (`normalize.word_key`). The note's own furigana is the reading oracle: when
+  it is well-formed its derived reading wins over a contradictory stored
+  `reading` (a stale derived value must not fracture the group; Q-D20), and
+  the stored `reading` is the fallback when the furigana is absent or
+  unusable. No reading-only matching: 氏/詩/師/死 all read し.
   Empty word-level fields are filled from the best sibling. `Definition` and
   `Extended definition` are not part of that generic fill; `Extended
   definition` is never copied. An empty plain `Definition` has one dedicated
