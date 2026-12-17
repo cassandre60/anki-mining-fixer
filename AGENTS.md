@@ -154,6 +154,21 @@ ad-hoc script against a *copy* (see `TEST_STRATEGY.md`, Ring 3).
 - Stage touched files by name; check `git status` for unrelated dirty files
   first (dev-install artefacts must never be staged).
 
+### Shipping: must land on GitHub `main` **and** in local Anki
+
+The owner runs the add-on from the primary checkout's `main` (via the
+`addons21/mining_fixer` symlink), so a pushed branch is **not** a finished
+change — it is invisible to their Anki. Every add-on update must:
+
+1. reach GitHub `main` through a **pull request** (branch → PR → merge with
+   CI green; never a direct push to `main`); and
+2. update the local primary checkout's `main` (`git -C <primary> pull
+   --ff-only`) so the symlink serves the merged code, then tell the owner to
+   restart Anki when the change affects runtime.
+
+A change that is only committed/pushed on a feature branch or only exists in
+a worktree is useless. Do not stop at "pushed".
+
 ## 6. Docs change with behaviour
 
 A behaviour change updates the document that owns it in the same commit:
