@@ -15,6 +15,7 @@ from mining_fixer.plan import (
     OP_REPAIR_SENTENCE,
     OP_REPLACE_SOURCE,
     OP_TRIM_DEFINITION_BREAKS,
+    DetectionReport,
     Plan,
     PlannedWrite,
 )
@@ -26,6 +27,8 @@ from mining_fixer.report import (
     change_lines,
     change_lines_with_notes,
     change_summary,
+    detection_list_heading,
+    detection_title,
     field_label,
     guard_reason,
     op_breakdown,
@@ -796,3 +799,45 @@ def test_print_problems_writes_plain_lines_to_the_console(capsys):
     assert capsys.readouterr().out == (
         "Mining Fixer: The furigana no longer matches the sentence (card 1).\n"
     )
+
+
+def _detection_report(flags_by_note, cards_with_issues):
+    counts = {}
+    for flags in flags_by_note.values():
+        for flag in flags:
+            counts[flag] = counts.get(flag, 0) + 1
+    return DetectionReport(
+        flags_by_note=flags_by_note,
+        category_counts=counts,
+        cards_with_issues=cards_with_issues,
+        total=len(flags_by_note) + 1,
+        opted_out=0,
+        any_flagged=len(flags_by_note),
+    )
+
+
+def test_detection_title_does_not_claim_no_issues_when_only_informational_cards_flagged():
+    # Owner report 2026-12-17 (screenshot, 殺気 1732041580756 selected, its
+    # only flag the informational empty-word-field): the window titled
+    # "No issues detected on selected cards" over a list headed "Detected
+    # issues" showing the 殺気 row — the title counted actionable issues
+    # only while the list showed every flagged card.
+    report = _detection_report({1732041580756: ("empty-word-field",)}, cards_with_issues=0)
+    title = detection_title(report)
+    assert not title.startswith("No issues detected")
+    assert "needs a sibling" in title
+    assert "neighbour" in title  # solving still completes same-line neighbours
+    assert "neighbour" not in detection_title(report, fix_neighbours=False)
+    assert detection_list_heading(report).startswith("Also detected")
+
+
+def test_detection_title_and_heading_for_actionable_and_clean_reports():
+    actionable = _detection_report({1: ("bold",)}, cards_with_issues=1)
+    assert detection_title(actionable) == "1 card with detected issues"
+    assert detection_list_heading(actionable).startswith("Detected issues")
+
+    clean = _detection_report({}, cards_with_issues=0)
+    clean_title = detection_title(clean)
+    assert clean_title.startswith("No issues detected")
+    assert "neighbour" in clean_title
+    assert "neighbour" not in detection_title(clean, fix_neighbours=False)

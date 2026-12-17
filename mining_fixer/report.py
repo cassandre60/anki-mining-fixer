@@ -44,6 +44,8 @@ __all__ = [
     "detection_breakdown",
     "detection_lines",
     "detection_lines_with_notes",
+    "detection_list_heading",
+    "detection_title",
     "field_label",
     "guard_reason",
     "op_breakdown",
@@ -512,6 +514,37 @@ def detection_breakdown(
         if count:
             parts.append(f"{count} {DETECTION_LABELS.get(category, category)}")
     return " · ".join(parts)
+
+
+def detection_title(report: DetectionReport, *, fix_neighbours: bool = True) -> str:
+    """Batch-dialog headline, consistent with both actionable and sibling-gap flags.
+
+    ``cards_with_issues`` counts ACTIONABLE flags only, while ``any_flagged``
+    includes informational gaps (``empty-word-field``, ``blank-definition``,
+    ``blob-or-missing-source``, ``word-audio-scene`` — fixable only when a
+    sibling/source carries the value). Saying "No issues detected" when
+    ``any_flagged > 0`` contradicted the list right underneath it (owner
+    report 2026-12-17, 殺気 screenshot).
+    """
+    if report.cards_with_issues:
+        noun = "card" if report.cards_with_issues == 1 else "cards"
+        return f"{report.cards_with_issues} {noun} with detected issues"
+    if report.any_flagged:
+        noun = "card" if report.any_flagged == 1 else "cards"
+        base = f"No detected fixes — {report.any_flagged} {noun} needs a sibling"
+        if fix_neighbours:
+            return f"{base}; Fix also checks same-line neighbours"
+        return base
+    if fix_neighbours:
+        return "No issues detected on selected cards — Fix also completes same-line neighbours"
+    return "No issues detected on selected cards"
+
+
+def detection_list_heading(report: DetectionReport) -> str:
+    """Heading above the batch dialog's detected-card list."""
+    if report.cards_with_issues:
+        return "Detected issues — click a card to see it in the Browser"
+    return "Also detected (needs a sibling) — click a card to see it in the Browser"
 
 
 def detection_lines(

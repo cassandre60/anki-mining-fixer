@@ -330,11 +330,14 @@ not have and must never be given.
   source-confidence guard leaves the whole note alone, complete notes count as
   untouched, and tag-only notes are reported separately.
 - **The batch window's glimpse** lives in `tests/test_report_summary.py`
-  (`report.change_lines`): one line per changed note with human labels, a
+  (`report.change_lines`, `report.detection_title`,
+  `report.detection_list_heading`): one line per changed note with human labels, a
   short old → new sample only for the sentence rewrites (ruby and
   markup-only bold stay label-only — their values are noise in one line), the
-  40-row cap pointing at the full report, and the note-id fallback when the
-  expression is unknown. The in-app report viewer, the breakdown line and the
+  40-row cap pointing at the full report, the note-id fallback when the
+  expression is unknown, and headline/list-heading alignment when only
+  informational gaps are detected (`any_flagged > 0`, `cards_with_issues == 0`).
+  The in-app report viewer, the breakdown line and the
   list widgets are presentation; they are covered by the dialog import check
   (Ring 2), and anything decision-shaped stays in `applier.py`/`plan.py`.
 - **Source confidence** is pinned in `tests/test_plan.py`: disagreeing parents

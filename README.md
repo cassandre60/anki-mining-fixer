@@ -282,7 +282,9 @@ nothing left to do get the `auto-filled` tag; a half-fixed card does not.
   turn out unfixable then — no scene parent, disagreeing sources — and the
   apply report gives the exact outcome). Gaps that depend on a sibling
   existing (a missing pitch accent, a blank definition, a blob source) are
-  shown separately as “also detected” and don't count toward the headline.
+  shown separately as “also detected” and don't count toward the headline; when
+  those are the only gaps found, the headline and list heading say so directly
+  instead of claiming no issues.
   **Click
   any line in either list to see that card firsthand**: the card opens in
   the Browser in front of this window (its editor shows the fields; the
