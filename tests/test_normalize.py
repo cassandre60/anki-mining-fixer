@@ -443,15 +443,15 @@ def test_normalize_parens_converts_speaker_after_square_source_tag():
 
 def test_normalize_parens_strips_padding_inside_speaker_tag():
     # Owner report 2026-12-15: `（ 光彦）蘭さん` must be `（光彦）蘭さん`.
-    # The padding just inside a speaker tag's parens is mining/engine
-    # layout, not content — in the Sentence and in its ruby alike
-    # (``（ 光彦[みつひこ]）``). Full-width, western and mixed pairs all
-    # strip it; the converted value is the fixpoint.
+    # The padding just inside a speaker tag's parens is mining layout, not
+    # content — in the plain Sentence (the ruby field is the opposite
+    # convention: `test_normalize_parens_ruby_keeps_the_engine_space`).
+    # Full-width, western and mixed pairs all strip it; the converted
+    # value is the fixpoint.
     for text, expected in (
         ("（ 光彦）蘭さん", "（光彦）蘭さん"),
         ("( 光彦)蘭さん", "（光彦）蘭さん"),
         ("（光彦 ）蘭さん", "（光彦）蘭さん"),
-        ("（ 光彦[みつひこ]） 蘭[らん]さん", "（光彦[みつひこ]） 蘭[らん]さん"),
     ):
         new, applied = repair_sentence(text, ALL_RULES)
         assert applied == ("normalize-parens",), text
@@ -467,6 +467,36 @@ def test_normalize_parens_strips_padding_inside_speaker_tag():
     assert applied == ("normalize-parens",)
     assert new == text.replace("（ 光彦）", "（光彦）")
     assert repair_sentence(new, ALL_RULES) == (new, ())
+
+
+def test_normalize_parens_ruby_keeps_the_engine_space():
+    # Owner report 2026-12-17, card 1785866845929 (安い): the ruby line
+    # ``（常磐[ときわ]）`` renders badly; Japanese Support emits
+    # ``（ 常磐[ときわ]）`` — it prefixes every annotated token with a
+    # space — and the 2026-12-15 padding strip, correct for the plain
+    # Sentence, must not remove that space in the ruby. A ruby already
+    # stripped by the 2026-12-15..16 builds regains it; the engine form
+    # is the fixpoint. Padding elsewhere inside the parens still goes,
+    # and an unannotated name (no engine space) stays tight.
+    for text, expected in (
+        ("（常磐[ときわ]） 行[い]くよ", "（ 常磐[ときわ]） 行[い]くよ"),
+        ("（ 常磐[ときわ]） 行[い]くよ", "（ 常磐[ときわ]） 行[い]くよ"),
+        ("（桃子[ももこ]） 今日[きょう]ヒマ？", "（ 桃子[ももこ]） 今日[きょう]ヒマ？"),
+        ("（ 光彦[みつひこ]） 蘭[らん]さん", "（ 光彦[みつひこ]） 蘭[らん]さん"),
+        ("(常磐[ときわ])行くよ", "（ 常磐[ときわ]）行くよ"),
+        ("（常磐[ときわ] ）行くよ", "（ 常磐[ときわ]）行くよ"),
+        ("[TV](好美[よしみ]) 毎日", "[TV]（ 好美[よしみ]） 毎日"),
+        ("（ カナミ） 帰宅部[きたくぶ]で", "（カナミ） 帰宅部[きたくぶ]で"),
+        ("（カナミ） 帰宅部[きたくぶ]で", "（カナミ） 帰宅部[きたくぶ]で"),
+    ):
+        new, applied = repair_sentence(text, ALL_RULES, for_ruby=True)
+        assert new == expected, text
+        if new == text:
+            assert applied == (), text
+        else:
+            assert applied == ("normalize-parens",), text
+        # Idempotent: the converted value is the fixpoint.
+        assert repair_sentence(new, ALL_RULES, for_ruby=True) == (new, ()), text
 
 
 def test_normalize_parens_with_rule_off():

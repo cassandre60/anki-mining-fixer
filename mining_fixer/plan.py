@@ -1281,12 +1281,16 @@ def _ruby_repair_write(
 
     Guards: the field must be non-empty and actually change; a queued
     furigana regeneration or scene fill of the field wins (it replaces the
-    whole value). Returns ``(write, reason, detail)``.
+    whole value). The repair runs in ruby mode, so ``normalize-parens``
+    restores the reading engine's token space inside a speaker tag
+    (``（ 常磐[ときわ]）``) instead of stripping it as it does in the
+    plain Sentence (owner report 2026-12-17, card 1785866845929).
+    Returns ``(write, reason, detail)``.
     """
     value = target.get(FURIGANA_FIELD)
     if is_empty(value):
         return None, None, None
-    new_value, applied = repair_sentence(value, _ruby_repair_rules(rules))
+    new_value, applied = repair_sentence(value, _ruby_repair_rules(rules), for_ruby=True)
     # Bug 1: drop padding whitespace inside ``[...]`` readings (``[ TV]``).
     new_value = strip_furigana_annotation_space(new_value)
     if new_value == value:
@@ -2562,7 +2566,9 @@ def _scene_writes_for(
                 field_rules = (
                     _ruby_repair_rules(repair_rules) if fname == FURIGANA_FIELD else repair_rules
                 )
-                fill_value, _applied = repair_sentence(value, field_rules)
+                fill_value, _applied = repair_sentence(
+                    value, field_rules, for_ruby=fname == FURIGANA_FIELD
+                )
         writes.append(
             PlannedWrite(
                 note_id=candidate.note_id,
@@ -2715,7 +2721,7 @@ def _scene_writes_for(
             parent_ruby = parent_furigana
             if repair_rules:
                 parent_ruby, _applied_ruby = repair_sentence(
-                    parent_furigana, _ruby_repair_rules(repair_rules)
+                    parent_furigana, _ruby_repair_rules(repair_rules), for_ruby=True
                 )
             # The ruby must describe the sentence this card ends up with — the
             # parent's ruby belongs to the parent's line and is only usable
@@ -3668,7 +3674,9 @@ def detect_issues(
             and repair_sentence(sentence, noise_rules)[0] != sentence
         )
         ruby_noisy = (
-            bool(ruby_rules) and bool(ruby) and repair_sentence(ruby, ruby_rules)[0] != ruby
+            bool(ruby_rules)
+            and bool(ruby)
+            and repair_sentence(ruby, ruby_rules, for_ruby=True)[0] != ruby
         )
         if sentence_noisy or ruby_noisy:
             found.add("sentence-noise")

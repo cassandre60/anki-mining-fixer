@@ -56,7 +56,10 @@ not have and must never be given.
   inline parts and spacing, drops whitespace between block tags),
   `normalize-parens` converts speaker/stage tags (short parenthesised names,
   the repo's speaker-paren notion) to the Japanese-style full-width
-  `（name）`; longer or nested pairs stay (issue #16),
+  `（name）`; longer or nested pairs stay (issue #16); inner padding is
+  stripped in the plain Sentence but the engine token space inside a ruby
+  speaker tag is kept and restored (`test_normalize_parens_ruby_keeps_the_engine_space`,
+  owner report 2026-12-17),
   `tests/test_plan.py` (checked write
   with rule badges, off without rules, exclusivity with expansion/bold,
   tested-word occurrence guard, unknown-rule warning; the strip is
