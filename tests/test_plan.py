@@ -23,7 +23,12 @@ from mining_fixer.matching import (
     SceneMatch,
     SceneParentIndex,
 )
-from mining_fixer.normalize import MorphToken, furigana_base_matches, strip_renderable
+from mining_fixer.normalize import (
+    REPAIR_RULES,
+    MorphToken,
+    furigana_base_matches,
+    strip_renderable,
+)
 from mining_fixer.plan import (
     FURIGANA_FIELD,
     OP_ADD_TAGS,
@@ -47,6 +52,7 @@ from mining_fixer.plan import (
     _furigana_write_for,
     _mixed_form_candidates,
     _retarget_bold,
+    _ruby_repair_write,
     build_plan,
     expand_scope_with_definition_duplicates,
     expand_scope_with_neighbours,
@@ -1041,6 +1047,29 @@ def test_furigana_regeneration_strips_annotation_padding():
     assert write is not None
     assert "[ TV]" not in write.new_value and "[TV]" in write.new_value
     assert " はじめまして" in write.new_value  # leading space OUTSIDE [] kept
+
+
+def test_ruby_repair_restores_the_engine_space_inside_a_speaker_tag():
+    # Owner report 2026-12-17, card 1785866845929 (安い): the ruby landed as
+    # ``（常磐[ときわ]）`` and renders badly; Japanese Support emits
+    # ``（ 常磐[ときわ]）``. The 2026-12-15 speaker-paren padding strip is
+    # Sentence-field behaviour — the ruby repair must restore the engine
+    # space on an already-stripped ruby and leave the engine form alone,
+    # so the fixpoint converges in one Apply (Q-A2).
+    stripped = rec(
+        1785866845929,
+        {**BASE, "Sentence (furigana)": "（常磐[ときわ]） 行[い]くよ　どうすんの？"},
+    )
+    write, _reason, _detail = _ruby_repair_write(stripped, REPAIR_RULES)
+    assert write is not None
+    assert write.new_value == "（ 常磐[ときわ]） 行[い]くよ　どうすんの？"
+    assert "normalize-parens" in write.badges
+    restored = rec(
+        stripped.note_id,
+        {**stripped.fields, "Sentence (furigana)": write.new_value},
+    )
+    again, _reason, _detail = _ruby_repair_write(restored, REPAIR_RULES)
+    assert again is None
 
 
 def test_bold_moves_onto_a_half_width_katakana_spelling():

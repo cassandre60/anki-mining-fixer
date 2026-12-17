@@ -751,8 +751,12 @@ first, with the reason.
   (empty word fields, blank definition, blob source, word-audio scene:
   real gaps, fixable only when a sibling/source carries the value —
   shown, never counted as issues). The Fix button is not gated on the
-  actionable count (owner report 2026-12-15), and the zero-detection
-  title points at solving neighbours. A blank plain `Definition` whose
+  actionable count (owner report 2026-12-15), and a clean selection points
+  at solving neighbours; when only informational gaps are flagged (`any_flagged
+  > 0`, `cards_with_issues == 0`), the headline and list heading label them as
+  gaps needing a sibling rather than saying "No issues detected" over a
+  non-empty list (`report.detection_title`, `report.detection_list_heading`,
+  owner report 2026-12-17, 殺気 screenshot). A blank plain `Definition` whose
   `Extended definition` carries a gloss is not flagged at all: the
   template defaults the primary definition to `Extended definition`
   when plain is empty, so the card displays its gloss either way

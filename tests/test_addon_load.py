@@ -420,7 +420,12 @@ def test_batch_dialog_zero_detection_title_points_at_solving():
     # selection "No issues detected", which reads as "nothing to fix"
     # even though pressing Fix is exactly what discovers same-line
     # neighbour work. The zero-detection title must say solving can
-    # still complete neighbours.
+    # still complete neighbours. The wording itself lives in the pure
+    # report helpers (pinned in tests/test_report_summary.py); this pin
+    # only guards that the refresh renders through them — including the
+    # list heading, so an informational-only selection cannot show a
+    # "no issues" title over a "Detected issues" list (owner report
+    # 2026-12-17, 殺気 screenshot).
     source = (
         Path(__file__).resolve().parent.parent / "mining_fixer" / "batch_dialog.py"
     ).read_text(encoding="utf-8")
@@ -435,20 +440,13 @@ def test_batch_dialog_zero_detection_title_points_at_solving():
         for node in dialog_class.body
         if isinstance(node, ast.FunctionDef) and node.name == "_refresh_detection"
     )
-    titles = [
-        node.args[0].value
+    called = {
+        node.func.id
         for node in ast.walk(refresh)
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Attribute)
-        and node.func.attr == "setText"
-        and isinstance(node.func.value, ast.Attribute)
-        and node.func.value.attr == "title"
-        and node.args
-        and isinstance(node.args[0], ast.Constant)
-        and isinstance(node.args[0].value, str)
-    ]
-    zero_titles = [t for t in titles if t.startswith("No issues detected")]
-    assert zero_titles and all("neighbour" in title for title in zero_titles)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    }
+    assert "detection_title" in called
+    assert "detection_list_heading" in called
 
 
 def test_batch_dialog_lists_neighbour_cards_before_fix():

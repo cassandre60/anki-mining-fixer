@@ -919,7 +919,42 @@ below, never as silent scope creep inside a coding session.
   live pair read-only: the target now plans no Definition write. No
   collection edit; restart Anki to pick up the change.
 
-- **T68 — Scene completion never copies word-scoped lookup fields (owner
+- **T67 — Ruby speaker tags keep the engine's token space (owner report
+  2026-12-17: card 1785866845929's `（常磐[ときわ]）` renders badly;
+  should be `（ 常磐[ときわ]）`).** T64 stripped inner padding in both
+  fields; the Sentence half was the owner ask, the ruby half was wrong:
+  Japanese Support prefixes every annotated token with a space, so its
+  own ruby carries `（ 常磐[ときわ]）`, and stripping it (in the ruby
+  repair, the copied parent ruby and the fixpoint re-plan) left cards
+  the 2026-12-15..16 builds touched with the space gone.
+  `normalize-parens` is now field-scoped via
+  `repair_sentence(..., for_ruby=True)` at every ruby call site:
+  `Sentence` still strips (`（ 光彦）` → `（光彦）`), the ruby ensures
+  exactly one space after `（` before a kanji-initial annotated name
+  and drops other inner padding, so an already-stripped ruby is
+  restored in one Apply (Q-A2) and the engine form is the fixpoint.
+  QUALITY Q-D10 amended. Pinned in `tests/test_normalize.py`
+  (`test_normalize_parens_ruby_keeps_the_engine_space`, card-shaped;
+  the T64 test's ruby case moved there) and `tests/test_plan.py`
+  (`test_ruby_repair_restores_the_engine_space_inside_a_speaker_tag`)
+  — both fail pre-fix. No collection edit; restart Anki and click Fix
+  on 1785866845929 to see the space restored.
+
+- **T68 — Batch headline never says "No issues detected" when informational
+  gaps are listed (owner report 2026-12-17, 殺気 screenshot).** Selecting
+  card 1732041580756 (殺気, whose only gap is informational `Frequency: ""`)
+  showed `No issues detected on selected cards — Fix also completes same-line
+  neighbours` above a `Detected issues` list showing `殺気 — detected: empty
+  word fields`. `cards_with_issues` counts actionable flags only while the
+  list displays `any_flagged`. Pure helpers `report.detection_title` and
+  `report.detection_list_heading` now align the headline, list heading, and
+  `fix_neighbours` checkbox state (`No detected fixes — N card(s) needs a
+  sibling...` / `Also detected (needs a sibling)` when `any_flagged > 0`
+  and `cards_with_issues == 0`). QUALITY Q-C13 updated. Pinned in
+  `tests/test_report_summary.py` and `tests/test_addon_load.py` (fail
+  pre-fix). No collection edit.
+
+- **T69 — Scene completion never copies word-scoped lookup fields (owner
   report 2026-12-17: "copying Kanji Notes from a card with kanji to a sister
   card with different kanji is stupid").** `Notes`, `context` and
   `Kanji Notes` were in the default `scene_optin_fields`; with

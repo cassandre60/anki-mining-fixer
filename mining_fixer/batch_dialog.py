@@ -70,6 +70,8 @@ from .report import (
     apply_result_tooltip,
     detection_breakdown,
     detection_lines_with_notes,
+    detection_list_heading,
+    detection_title,
     print_problems,
     render_detection_summary,
 )
@@ -329,13 +331,8 @@ class BatchDialog(QDialog):
             return
         report = preview.report
         assert report is not None
-        if report.cards_with_issues:
-            noun = "card" if report.cards_with_issues == 1 else "cards"
-            self.title.setText(f"{report.cards_with_issues} {noun} with detected issues")
-        else:
-            self.title.setText(
-                "No issues detected on selected cards — Fix also completes same-line neighbours"
-            )
+        self.title.setText(detection_title(report, fix_neighbours=self.neighbour_box.isChecked()))
+        self.changes_label.setText(detection_list_heading(report))
 
         parts = [preview.scope_label] if preview.scope_label else []
         breakdown = detection_breakdown(report)
