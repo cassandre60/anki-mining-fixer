@@ -65,6 +65,17 @@ first, with the reason.
   note data is invented to disambiguate. Owner change 2026-12-06 (was: every
   tier required exactly one occurrence; several occurrences were
   `cloze-word-ambiguous`).
+  A stored `cloze-body` is trusted only when it does not run past the
+  tested word: it is distrusted — never bolded, never recognized as an
+  existing bold span — when it strictly contains a tested spelling or is
+  strictly contained by one (note 1778943771977: body `しかと引` for
+  確と/しかと, where `引` belongs to the following verb `引き受ける`), or
+  when morphological analysis proves it continues past the tested token
+  with a content token. Distrust falls through to the lower tiers; when
+  none can prove the bold span the card is reported
+  `cloze-body-overextended`, never guessed. Inconclusive tokenizations
+  (a compound split internally, `響き渡る`) keep trusting the body —
+  this is not the rejected token-count oracle above.
   A single already-bold inflected tested word (e.g. contracted progressive
   <b>演じてる</b> for 演じる, alongside an unbolded 演じる elsewhere) is already
   correct and not rewritten; the auxiliary `てる`, which the bundled MeCab

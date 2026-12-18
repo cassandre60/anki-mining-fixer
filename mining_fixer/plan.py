@@ -677,6 +677,35 @@ def _shares_kanji(a: str, b: str) -> bool:
     return bool(a_kanji and (a_kanji & b_kanji))
 
 
+def _morph_first_token_matches(
+    tok: MorphToken, expr: str, reading: str, furigana: str | None = None
+) -> bool:
+    """True when a token's lemma identifies ``tok`` as the card's word.
+
+    The first-token test shared by :func:`_is_morph_match` (whole-span
+    recognition) and the cloze-body over-extension guard (a body whose
+    first token matches but which continues with content tokens runs past
+    the tested word). Pure.
+    """
+    if tok.pos not in ("動詞", "形容詞", "名詞", "副詞", "連体詞"):
+        return False
+    target_reading = kana_fold(norm_reading(reading or ""))
+    if len(target_reading) < 2 and furigana:
+        target_reading = kana_fold(reading_from_furigana(furigana) or "")
+    tok_lemma_norm = kana_fold(norm_reading(tok.lemma))
+    expr_norm = kana_fold(norm_reading(expr))
+    if tok.lemma == expr or tok_lemma_norm == expr_norm:
+        return True
+    if target_reading and len(target_reading) >= 2 and tok_lemma_norm == target_reading:
+        return True
+    return bool(
+        target_reading
+        and len(target_reading) >= 2
+        and kana_fold(norm_reading(tok.reading)) == target_reading
+        and _shares_kanji(tok.surface, expr)
+    )
+
+
 def _is_morph_match(
     span_text: str,
     expr: str,
@@ -693,9 +722,8 @@ def _is_morph_match(
         return False
     try:
         tokens = morph_tokenizer(span_text)
-        if tokens and tokens[0].pos in ("動詞", "形容詞", "名詞", "副詞", "連体詞"):
-            tok = tokens[0]
-            if len(tokens) > 1 and not all(
+        if tokens and _morph_first_token_matches(tokens[0], expr, reading, furigana):
+            return all(
                 t.pos == "助動詞"
                 or (
                     t.pos == "動詞"
@@ -703,27 +731,133 @@ def _is_morph_match(
                 )
                 or (t.pos == "名詞" and t.surface in ("さ", "み", "げ"))
                 for t in tokens[1:]
-            ):
-                return False
-            target_reading = kana_fold(norm_reading(reading or ""))
-            if len(target_reading) < 2 and furigana:
-                target_reading = kana_fold(reading_from_furigana(furigana) or "")
-            tok_lemma_norm = kana_fold(norm_reading(tok.lemma))
-            expr_norm = kana_fold(norm_reading(expr))
-            if tok.lemma == expr or tok_lemma_norm == expr_norm:
-                return True
-            if target_reading and len(target_reading) >= 2 and tok_lemma_norm == target_reading:
-                return True
-            if (
-                target_reading
-                and len(target_reading) >= 2
-                and kana_fold(norm_reading(tok.reading)) == target_reading
-                and _shares_kanji(tok.surface, expr)
-            ):
-                return True
+            )
     except Exception:
         pass
     return False
+
+
+def _tested_spellings(target: NoteRecord) -> list[str]:
+    """Spellings of the tested word derived from its own fields — never the
+    stored ``cloze-body``: the word-like Expression, its kana-mix and
+    mixed-kana forms, and a long-enough reading. Empty when the Expression
+    is not word-like (no oracle to judge a body against). Pure.
+    """
+    expr = strip_renderable(target.get("Expression")).strip()
+    if not _expression_is_word_like(expr):
+        return []
+    reading = kana_fold(norm_reading(target.get("reading") or ""))
+    if len(reading) < 3:
+        furi_reading = kana_fold(reading_from_furigana(target.get("furigana")) or "")
+        if len(furi_reading) > len(reading):
+            reading = furi_reading
+    out: list[str] = []
+    for cand in (
+        expr,
+        *(
+            cand
+            for cand in kana_spelling_candidates(
+                target.get("Expression") or "", target.get("furigana") or ""
+            )
+            if len(cand) >= 2
+        ),
+        *_mixed_form_candidates(target.get("Expression") or "", target.get("reading") or ""),
+        *([reading] if len(reading) >= 3 else []),
+    ):
+        if cand and cand not in out:
+            out.append(cand)
+    return out
+
+
+def _cloze_body_overextends(body: str, spellings: Sequence[str]) -> bool:
+    """True when ``body`` strictly contains a tested spelling, or is
+    strictly contained by one — the mined segment ran past (or stopped
+    short of) the tested word, e.g. ``しかと引`` for 確と/しかと (note
+    1778943771977: ``引`` belongs to ``引き受ける``). Comparison is
+    width-folded; equality with a spelling is always trusted. Pure.
+    """
+    folded_body = _fold(body)
+    if not folded_body:
+        return False
+    for cand in spellings:
+        folded = _fold(strip_renderable(cand).strip())
+        if folded and folded != folded_body and (folded in folded_body or folded_body in folded):
+            return True
+    return False
+
+
+def _morph_tail_is_auxiliary(tok: MorphToken) -> bool:
+    """True when ``tok`` can only continue the tested word (auxiliary tail
+    vocabulary mirroring :func:`_existing_bold_anchor`). Pure.
+    """
+    return (
+        tok.pos == "助動詞"
+        or (tok.pos == "助詞" and tok.surface in ("て", "で"))
+        or (
+            tok.pos == "動詞"
+            and tok.lemma in ("れる", "られる", "せる", "させる", "得る", "でる", "てる")
+        )
+        or (tok.pos == "名詞" and tok.surface in ("さ", "み", "げ"))
+    )
+
+
+def _cloze_body_morph_overextends(
+    body: str,
+    target: NoteRecord,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]],
+) -> bool:
+    """True when the tokenizer proves ``body`` runs past the tested word:
+    its first token is the tested word and a later token is content, not
+    an auxiliary tail (``しかと`` + ``引``). Inconclusive tokenizations —
+    no match on the first token, compounds split internally
+    (``響き渡る``), tokenizer failure — are trusted, never refused: this
+    is deliberately not the token-count oracle rejected on 2026-11-21
+    (QUALITY Q-D3). Pure.
+    """
+    expr = strip_renderable(target.get("Expression")).strip()
+    if not expr:
+        return False
+    try:
+        tokens = morph_tokenizer(body)
+    except Exception:
+        return False
+    if not tokens:
+        return False
+    if not _morph_first_token_matches(
+        tokens[0], expr, target.get("reading") or "", target.get("furigana")
+    ):
+        return False
+    return any(not _morph_tail_is_auxiliary(tok) for tok in tokens[1:])
+
+
+def _trusted_cloze_body(
+    target: NoteRecord,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+    spellings: Sequence[str] | None = None,
+) -> str:
+    """The stored ``cloze-body`` when it can be trusted as the tested word,
+    else ``""`` — callers fall through to the Expression/reading tiers
+    instead of bolding a segment that runs past the word. A body is
+    distrusted when it strictly contains (or is contained by) a tested
+    spelling, or when morphological analysis proves it continues with a
+    following content token. Pure.
+    """
+    body = strip_renderable(target.get("cloze-body")).strip()
+    if not body:
+        return ""
+    if spellings is None:
+        spellings = _tested_spellings(target)
+    if _cloze_body_overextends(body, spellings):
+        return ""
+    # A body equal to a tested spelling needs no morphological verdict
+    # (Q-P1: already-recognized spellings are never tokenized).
+    if (
+        morph_tokenizer is not None
+        and not any(_fold(cand) == _fold(body) for cand in spellings)
+        and _cloze_body_morph_overextends(body, target, morph_tokenizer)
+    ):
+        return ""
+    return body
 
 
 def _bold_normalized_sentence(
@@ -800,7 +934,10 @@ def _bold_repair_for(
     may still occur as a different surface form. Listening cards (audio-only
     front) are skipped: nothing displays the sentence.
 
-    Tier 1: the cloze body. Tier 2: the Expression itself verbatim (the
+    Tier 1: the cloze body, when trusted (:func:`_trusted_cloze_body` — a
+    body that runs past the tested word is skipped, never bolded, and
+    reported as ``cloze-body-overextended`` when no lower tier places the
+    bold). Tier 2: the Expression itself verbatim (the
     mined word is missing from cloze-*). Tier 3: a mixed-kana spelling
     derived from (Expression, reading) (鬱病 -> うつ病). Tier 4: the whole
     reading. Tier 5: an inflected / alternate-kanji form via morphological
@@ -846,7 +983,8 @@ def _bold_repair_for(
             furi_reading = kana_fold(reading_from_furigana(target.get("furigana")) or "")
             if len(furi_reading) > len(reading):
                 reading = furi_reading
-        recognized = [strip_renderable(target.get("cloze-body")).strip()]
+        trusted_body = _trusted_cloze_body(target, morph_tokenizer)
+        recognized = [trusted_body] if trusted_body else []
         if word_like_expr:
             recognized.append(expr_raw)
             if reading:
@@ -933,7 +1071,7 @@ def _bold_repair_for(
         normalised = _bold_normalized_sentence(
             work_sentence,
             placeable,
-            strip_renderable(target.get("cloze-body")),
+            trusted_body,
         )
         if normalised is None:
             return None, None, None
@@ -968,6 +1106,10 @@ def _bold_repair_for(
             else:
                 sentence = cleaned
     body = strip_renderable(target.get("cloze-body")).strip()
+    # A stored cloze-body that runs past the tested word (しかと引 for
+    # 確と/しかと) is reported at the end, never bolded: Tier 1 sees only
+    # a trusted body, and the lower tiers place the bold instead.
+    trusted_body = _trusted_cloze_body(target, morph_tokenizer)
     expr = strip_renderable(target.get("Expression")).strip()
 
     # Tier 1: the mined word (cloze body). A repeated candidate is not
@@ -976,10 +1118,10 @@ def _bold_repair_for(
     # remain ambiguous; an occurrence with no anchor outside HTML markup is
     # refused. `count` includes raw occurrences; `_wrap_first_occurrence`
     # finds the first safe one.
-    if body:
-        count = sentence.count(body)
+    if trusted_body:
+        count = sentence.count(trusted_body)
         if count >= 1:
-            new_value = _wrap_first_occurrence(sentence, body)
+            new_value = _wrap_first_occurrence(sentence, trusted_body)
             if new_value is not None and strip_renderable(new_value) == strip_renderable(sentence):
                 write = PlannedWrite(
                     note_id=target.note_id,
@@ -994,7 +1136,7 @@ def _bold_repair_for(
             return (
                 None,
                 "cloze-word-not-in-sentence",
-                f"cloze word '{body}' has no anchor outside HTML markup",
+                f"cloze word '{trusted_body}' has no anchor outside HTML markup",
             )
 
     # Tiers 2–3 speak for the Expression and must never bold a clause.
@@ -1202,6 +1344,12 @@ def _bold_repair_for(
     # and a reported anomaly when the cloze body was present but junk.
     if not body:
         return None, None, None
+    if not trusted_body:
+        return (
+            None,
+            "cloze-body-overextended",
+            f"cloze body '{body}' runs past the tested word — left alone, never bolded",
+        )
     return (
         None,
         "cloze-word-not-in-sentence",
@@ -1823,7 +1971,7 @@ def _word_recovered_scene_writes(
     ):
         if cand and cand not in candidates:
             candidates.append(cand)
-    body = strip_renderable(target.get("cloze-body")).strip()
+    body = _trusted_cloze_body(target, morph_tokenizer)
     if body and body not in candidates:
         candidates.append(body)
     reading = kana_fold(norm_reading(target.get("reading") or ""))
@@ -2022,11 +2170,13 @@ def _word_recovered_scene_writes(
 
 
 def _bold_candidates(target: NoteRecord) -> list[str]:
-    """Spellings of a card's word: itself, its cloze body, its reading, and
-    every kanji/kana mix from its own furigana (類い希 -> 類いまれ)."""
+    """Spellings of a card's word: itself, its trusted cloze body, its
+    reading, and every kanji/kana mix from its own furigana (類い希 ->
+    類いまれ). A cloze-body that runs past the tested word is excluded —
+    it must never recognize a bold span (scene audit class D) either."""
     out: list[str] = []
     for cand in (
-        strip_renderable(target.get("cloze-body")).strip(),
+        _trusted_cloze_body(target),
         strip_renderable(target.get("Expression")).strip(),
         kana_fold(norm_reading(target.get("reading") or "")),
         *kana_spelling_candidates(target.get("Expression") or "", target.get("furigana") or ""),
@@ -2044,34 +2194,17 @@ def _placeable_bold_candidates(target: NoteRecord) -> list[str]:
 
     Enforces the Q-D3 word-like gate on Expression-derived spellings and the
     >=3-kana minimum on reading-only fallbacks so short readings (し, する) and
-    clauses are never bolded by guesswork. Pure.
+    clauses are never bolded by guesswork. The stored cloze-body joins the
+    list only when trusted (:func:`_trusted_cloze_body`). Pure.
     """
     out: list[str] = []
-    body = strip_renderable(target.get("cloze-body")).strip()
+    spellings = _tested_spellings(target)
+    body = _trusted_cloze_body(target, spellings=spellings)
     if body:
         out.append(body)
-    expr = strip_renderable(target.get("Expression")).strip()
-    if _expression_is_word_like(expr):
-        reading = kana_fold(norm_reading(target.get("reading") or ""))
-        if len(reading) < 3:
-            furi_reading = kana_fold(reading_from_furigana(target.get("furigana")) or "")
-            if len(furi_reading) > len(reading):
-                reading = furi_reading
-        candidates = [
-            expr,
-            *(
-                cand
-                for cand in kana_spelling_candidates(
-                    target.get("Expression") or "", target.get("furigana") or ""
-                )
-                if len(cand) >= 2
-            ),
-            *_mixed_form_candidates(target.get("Expression") or "", target.get("reading") or ""),
-            *([reading] if len(reading) >= 3 else []),
-        ]
-        for cand in candidates:
-            if cand and cand not in out:
-                out.append(cand)
+    for cand in spellings:
+        if cand and cand not in out:
+            out.append(cand)
     return sorted(out, key=len, reverse=True)
 
 
@@ -2154,7 +2287,7 @@ def _expansion_anchor(
     The scene matcher already proved the card's whole sentence is contained in
     the parent's; the anchor exists so the completion can retarget the card's
     own word into the parent's bold and ship the row checked. Preference
-    order: the card's ``cloze-body``, a valid single bold span already in
+    order: the card's trusted ``cloze-body``, a valid single bold span already in
     ``Sentence``, its ``Expression``, then any placeable bold candidate
     (:func:`_placeable_bold_candidates` — the deck's word-mined cards store
     no ``cloze-*`` and bold the word inside ``Sentence`` instead). A word
@@ -2166,7 +2299,7 @@ def _expansion_anchor(
     it (issue #17). The suffix consumption mirrors Tier 5 so the full
     nominalized span anchors, not its bare stem.
     """
-    body = candidate.get("cloze-body")
+    body = _trusted_cloze_body(candidate, morph_tokenizer)
     if body and _unique_anchor(parent_sentence, body):
         return body
     existing = _existing_bold_anchor(candidate, parent_sentence, morph_tokenizer)
@@ -2191,7 +2324,7 @@ def _expansion_anchor(
         return ""
     expr_text = strip_renderable(candidate.get("Expression") or "").strip()
     for name in (
-        candidate.get("cloze-body"),
+        body,
         candidate.get("Expression"),
         *_placeable_bold_candidates(candidate),
     ):
@@ -2260,6 +2393,14 @@ def _single_bold(
     if _BOLD_TAG_RE.search(value) and _has_complex_bold_markup(value):
         return value
     names = [c for c in (strip_renderable(body).strip(), *extras) if c]
+    # Backstop for callers passing a raw stored cloze-body: a body that
+    # strictly contains (or is contained by) a tested spelling must never
+    # win the length-descending choice below (しかと引 over しかと).
+    clean_body = strip_renderable(body).strip()
+    if clean_body and _cloze_body_overextends(
+        clean_body, [c for c in extras if strip_renderable(c).strip() != clean_body]
+    ):
+        names = [n for n in names if n != clean_body]
     known = {_fold(c) for c in names}
     value, _ = _trim_bold_punctuation(value, known)
     if morph_tokenizer is not None:
@@ -2667,7 +2808,7 @@ def _scene_writes_for(
                 assert fragment_bold is not None
                 new_sentence = _single_bold(
                     fragment_bold,
-                    candidate.get("cloze-body"),
+                    _trusted_cloze_body(candidate, morph_tokenizer),
                     tuple(_placeable_bold_candidates(candidate)),
                 )
                 bold_badge = "bold-added-to-cloze-word"
@@ -3514,7 +3655,7 @@ class DetectionReport:
 def _bold_issue_detected(record: NoteRecord, sentence: str) -> bool:
     """True unless exactly one bold span already wraps a cheap candidate.
 
-    Cheap candidates first (cloze body, verbatim word-like Expression,
+    Cheap candidates first (trusted cloze body, verbatim word-like Expression,
     long-enough reading); kana-mix/mixed-form spellings are generated
     only when the cheap set misses — the same deferral as the solver's
     bold-present path (Q-P1). Morphology-only spellings (inflected
@@ -3531,7 +3672,7 @@ def _bold_issue_detected(record: NoteRecord, sentence: str) -> bool:
     folded_span = _fold(strip_renderable(spans[0]).strip())
     expr = strip_renderable(record.get("Expression") or "").strip()
     word_like = _expression_is_word_like(expr)
-    candidates = {strip_renderable(record.get("cloze-body") or "").strip()}
+    candidates = {_trusted_cloze_body(record)}
     if word_like:
         candidates.add(expr)
     reading = kana_fold(norm_reading(record.get("reading") or ""))
@@ -3558,6 +3699,11 @@ def _bold_issue_detected(record: NoteRecord, sentence: str) -> bool:
     # recognized: a ≥2-char common prefix, or one shared leading kanji.
     # The solver still proves these with morphology at fix time.
     for cand in wanted:
+        # A span that strictly extends a candidate (しかと引 over しかと)
+        # is the over-extended segment, not an inflected stem: the shared
+        # prefix must not excuse it — detection flags it for the solver.
+        if folded_span.startswith(cand) and len(folded_span) > len(cand):
+            continue
         prefix = 0
         for a, b in zip(folded_span, cand, strict=False):
             if a != b:
