@@ -104,6 +104,23 @@ not have and must never be given.
   (`演じてる`, MeCab `演じ`+`てる`, alongside an unbolded `演じる`;
   issue #33, note 1737389630752) is left alone and the second plan is a
   no-op — `test_bold_repair_already_correct_on_te_ru_progressive_is_noop`.
+  An over-extended stored `cloze-body` (note 1778943771977: `しかと引` for
+  確と/しかと) is never bolded or recognized: the reading tier places the
+  bold instead, an existing bold on the over-extended span is retargeted,
+  detection flags it, scene anchors and `_single_bold` skip it, and when no
+  tier can prove the span the card is reported `cloze-body-overextended` —
+  `test_bold_repair_does_not_extend_cloze_body_past_the_tested_word`,
+  `test_bold_repair_overextended_cloze_body_with_morph_tokenizer`,
+  `test_bold_repair_retargets_bold_off_overextended_cloze_body`,
+  `test_bold_repair_reports_cloze_body_overextended_when_unprovable`,
+  `test_trusted_cloze_body_keeps_legitimate_surface_forms`,
+  `test_placeable_bold_candidates_exclude_overextended_body`,
+  `test_single_bold_does_not_wrap_overextended_body`,
+  `test_expansion_anchor_skips_overextended_cloze_body`,
+  `test_bold_issue_detection_flags_overextended_span_but_not_inflected`
+  (all fail on the pre-fix planner). Legitimate inflected bodies
+  (読め, 増えて, 演じてる) and internally-split compounds (響き渡る) stay
+  trusted — `test_bold_repair_keeps_legitimate_inflected_cloze_body`.
 - **The expanded rule set and convergence** are pinned in
   `tests/test_normalize.py` (a line-opening speaker tag's break joins; a
   long parenthetical keeps its break; `test_repair_join_keeps_the_break_after_a_mid_line_parenthetical`

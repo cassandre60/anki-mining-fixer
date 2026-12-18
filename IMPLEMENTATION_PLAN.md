@@ -987,6 +987,22 @@ below, never as silent scope creep inside a coding session.
   (`test_scene_completion_never_copies_word_scoped_lookup_fields`, fails
   pre-fix). No collection edit; restart Anki to pick up the default.
 
+- **T70 — An over-extended `cloze-body` is never bolded (owner report
+  2026-12-18, card 1778943771979 / note 1778943771977).** The stored body
+  `しかと引` runs one kanji into `引き受ける`, so Tier 1 proposed
+  `<b>しかと引</b>き受けた`. `plan._trusted_cloze_body` now gates every
+  bold-placement and recognition path (Tier 1, bold-present
+  normalization, placeable/audit candidates, expansion anchor, scene
+  recovery, `_single_bold`, detection): a body that strictly contains or
+  is contained by a tested spelling, or that MeCab proves continues past
+  the tested token with a content token, is distrusted and the planner
+  falls through to the Expression/reading tiers, reporting
+  `cloze-body-overextended` when nothing can prove the span.
+  Inconclusive tokenizations stay trusted (not the rejected token-count
+  oracle). QUALITY Q-D3 amended; pinned in `tests/test_plan.py` (10 new
+  tests, fail pre-fix). No collection edit; restart Anki and re-preview
+  the card to see `<b>しかと</b>`.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

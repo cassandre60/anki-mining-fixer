@@ -113,6 +113,7 @@ REPORT_REASONS = frozenset(
     {
         "cloze-word-ambiguous",
         "cloze-word-not-in-sentence",
+        "cloze-body-overextended",
         "expression-repair-reading-mismatch",
         "expression-repair-no-kanji-form",
         "expression-repair-not-a-kanji-completion",
@@ -132,6 +133,7 @@ _REASON_TEXT = {
     "opted-out": "opted out with the opt-out tag",
     "cloze-word-ambiguous": "bold ambiguous — left alone",
     "cloze-word-not-in-sentence": "bold not found — left alone",
+    "cloze-body-overextended": "bold left alone — the stored cloze word runs past the tested word",
     "expression-repair-reading-mismatch": "furigana does not read as the reading field",
     "expression-repair-no-kanji-form": (
         "no kanji or verified kana lemma in the furigana — left alone"

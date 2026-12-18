@@ -46,13 +46,16 @@ from mining_fixer.plan import (
     PlannedWrite,
     PreparedSources,
     _best_agreement_group,
+    _bold_issue_detected,
     _bold_repair_for,
     _existing_bold_anchor,
     _expansion_anchor,
     _furigana_write_for,
     _mixed_form_candidates,
+    _placeable_bold_candidates,
     _retarget_bold,
     _ruby_repair_write,
+    _single_bold,
     build_plan,
     expand_scope_with_definition_duplicates,
     expand_scope_with_neighbours,
@@ -4712,6 +4715,184 @@ def test_bold_repair_places_inflected_bold_with_morph_tokenizer():
     target_pass2 = rec(1, {**target.fields, "Sentence": writes[0].new_value})
     plan2 = build_plan([target_pass2], CFG, scope_note_ids=[1], morph_tokenizer=mock_tok)
     assert not [w for w in plan2.writes if w.note_id == 1 and w.field == "Sentence"]
+
+
+def _shikato_record(sentence: str) -> NoteRecord:
+    # Note 1778943771977 (card 1778943771979): Expression 確と read しかと,
+    # but the stored cloze-body runs one kanji into the next verb
+    # (しかと引 from しかと引き受けた).
+    return rec(
+        1778943771977,
+        {
+            "Expression": "確と",
+            "reading": "しかと",
+            "furigana": " 確[しか]と",
+            "cloze-prefix": "",
+            "cloze-body": "しかと引",
+            "cloze-suffix": "",
+            "Sentence": sentence,
+        },
+    )
+
+
+def test_bold_repair_does_not_extend_cloze_body_past_the_tested_word():
+    # Tier 1 must not trust a cloze-body that strictly contains a spelling
+    # of the tested word: bold the reading form instead (no tokenizer —
+    # the orthographic guard protects headless runs too).
+    target = _shikato_record("君のお願い しかと引き受けた。")
+    write, reason, _detail = _bold_repair_for(target, (), morph_tokenizer=None)
+    assert reason is None
+    assert write is not None and write.op == OP_BOLD_CLOZE_WORD
+    assert write.new_value == "君のお願い <b>しかと</b>引き受けた。"
+    assert "bold-added-to-reading-form" in write.badges
+
+    # Fixpoint (Q-A2): the corrected bold is recognized on a second pass.
+    passed = rec(target.note_id, {**target.fields, "Sentence": write.new_value})
+    again, _reason, _detail = _bold_repair_for(passed, (), morph_tokenizer=None)
+    assert again is None
+
+
+def test_bold_repair_overextended_cloze_body_with_morph_tokenizer():
+    # MeCab splits しかと引 as the tested adverb + the next verb's stem:
+    # the body is over-extended even though its first token matches.
+    target = _shikato_record("君のお願い しかと引き受けた。")
+
+    def mock_tok(text: str):
+        if text == "しかと引":
+            return [
+                MorphToken("しかと", "副詞", "しかと", "シカト"),
+                MorphToken("引", "動詞", "引き受ける", "ヒキ"),
+            ]
+        return []
+
+    write, reason, _detail = _bold_repair_for(target, (), morph_tokenizer=mock_tok)
+    assert reason is None
+    assert write is not None
+    assert write.new_value == "君のお願い <b>しかと</b>引き受けた。"
+
+
+def test_bold_repair_retargets_bold_off_overextended_cloze_body():
+    # An existing bold wrapping the over-extended body is not "already
+    # correct": normalize it onto the tested word.
+    target = _shikato_record("君のお願い <b>しかと引</b>き受けた。")
+    write, _reason, _detail = _bold_repair_for(target, (), morph_tokenizer=None)
+    assert write is not None
+    assert write.new_value == "君のお願い <b>しかと</b>引き受けた。"
+
+
+def test_bold_repair_reports_cloze_body_overextended_when_unprovable():
+    # 読め方 tokenizes as the tested verb's stem + a following noun; no
+    # lower tier can prove the bold span, so the body is reported, not used.
+    target = rec(
+        42,
+        {
+            "Expression": "読む",
+            "reading": "よむ",
+            "cloze-body": "読め方",
+            "Sentence": "読め方次第です。",
+        },
+    )
+
+    def mock_tok(text: str):
+        if text == "読め方":
+            return [
+                MorphToken("読め", "動詞", "読む", "ヨメ"),
+                MorphToken("方", "名詞", "方", "カタ"),
+            ]
+        return []
+
+    write, reason, detail = _bold_repair_for(target, (), morph_tokenizer=mock_tok)
+    assert write is None
+    assert reason == "cloze-body-overextended"
+    assert detail is not None and "読め方" in detail
+
+
+def test_trusted_cloze_body_keeps_legitimate_surface_forms():
+    from mining_fixer.plan import _trusted_cloze_body
+
+    def trusted(fields, tok=None):
+        return _trusted_cloze_body(rec(7, fields), morph_tokenizer=tok)
+
+    # Inflected surface forms are the mined word as it appears: keep them.
+    assert trusted({"Expression": "読む", "reading": "よむ", "cloze-body": "読め"}) == "読め"
+    assert (
+        trusted({"Expression": "増える", "reading": "ふえる", "cloze-body": "増えて"}) == "増えて"
+    )
+    assert trusted({"Expression": "診察", "reading": "しんさつ", "cloze-body": "診察"}) == "診察"
+    # A compound the tokenizer splits internally is inconclusive, not
+    # over-extended (the rejected token-count oracle's false refusal).
+    assert (
+        trusted(
+            {"Expression": "響き渡る", "reading": "ひびきわたる", "cloze-body": "響き渡る"},
+            tok=lambda _t: [
+                MorphToken("響き", "名詞", "響く", "ヒビキ"),
+                MorphToken("渡る", "動詞", "渡る", "ワタル"),
+            ],
+        )
+        == "響き渡る"
+    )
+    # Stem + auxiliary tail (てる) is still the one tested word.
+    assert (
+        trusted(
+            {"Expression": "演じる", "reading": "えんじる", "cloze-body": "演じてる"},
+            tok=lambda _t: [
+                MorphToken("演じ", "動詞", "演じる", "エンジ"),
+                MorphToken("てる", "動詞", "てる", "テル"),
+            ],
+        )
+        == "演じてる"
+    )
+    # Over-extended bodies are distrusted.
+    assert trusted({"Expression": "確と", "reading": "しかと", "cloze-body": "しかと引"}) == ""
+    assert trusted({"Expression": "勉強", "reading": "べんきょう", "cloze-body": "勉強する"}) == ""
+    assert trusted({"Expression": "診察", "reading": "しんさつ", "cloze-body": "診察中"}) == ""
+
+
+def test_placeable_bold_candidates_exclude_overextended_body():
+    target = _shikato_record("君のお願い しかと引き受けた。")
+    candidates = _placeable_bold_candidates(target)
+    assert "しかと引" not in candidates
+    assert "しかと" in candidates
+
+
+def test_single_bold_does_not_wrap_overextended_body():
+    value = _single_bold("君のお願い しかと引き受けた。", "しかと引", ("しかと", "確と"))
+    assert value == "君のお願い <b>しかと</b>引き受けた。"
+
+
+def test_expansion_anchor_skips_overextended_cloze_body():
+    candidate = _shikato_record("君のお願い しかと引き受けた。")
+    anchor = _expansion_anchor(candidate, "君のお願い しかと引き受けた。だが勝ってくれ。")
+    assert anchor == "しかと"
+
+
+def test_bold_issue_detection_flags_overextended_span_but_not_inflected():
+    wrong = _shikato_record("君のお願い <b>しかと引</b>き受けた。")
+    assert _bold_issue_detected(wrong, wrong.get("Sentence")) is True
+    right = _shikato_record("君のお願い <b>しかと</b>引き受けた。")
+    assert _bold_issue_detected(right, right.get("Sentence")) is False
+
+    inflected = rec(
+        9,
+        {"Expression": "読む", "reading": "よむ", "Sentence": "本を<b>読め</b>。"},
+    )
+    assert _bold_issue_detected(inflected, inflected.get("Sentence")) is False
+
+
+def test_bold_repair_keeps_legitimate_inflected_cloze_body():
+    target = rec(
+        11,
+        {
+            "Expression": "読む",
+            "reading": "よむ",
+            "cloze-body": "読め",
+            "Sentence": "本を読め。",
+        },
+    )
+    write, _reason, _detail = _bold_repair_for(target, (), morph_tokenizer=None)
+    assert write is not None
+    assert write.new_value == "本を<b>読め</b>。"
+    assert "bold-added-to-cloze-word" in write.badges
 
 
 def test_bold_repair_covers_full_inflected_verb_not_bare_stem():
