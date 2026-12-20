@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from mining_fixer.fieldconfig import (
+    MediaExistenceChecker,
+    _is_multiplied_reading,
+    _only_media_refs,
     has_media_ref,
     image_files,
     is_blob_source,
@@ -99,3 +102,56 @@ def test_media_existence_checker_is_pure_and_caches(tmp_path):
     assert checker.exists("missing.webm") is False
     # No media directory known: never drop a fill over an unknown answer.
     assert MediaExistenceChecker(None).exists("anything.webm") is True
+
+
+def test_only_media_refs_requires_media_only_content():
+    assert _only_media_refs(" [sound:a.webm] ")
+    assert _only_media_refs(' <img src="a.jpg"> ')
+    assert not _only_media_refs("text [sound:a.webm]")
+    assert not _only_media_refs("plain")
+
+
+def test_junk_empty_whitespace_and_license_boundaries():
+    assert is_junk_value("")
+    assert is_junk_value("   ")
+    assert is_junk_value("©" + "a" * 118)  # 119 chars: licensed short text
+    assert not is_junk_value("©" + "a" * 119)  # 120 is allowed
+    assert not is_junk_value("ordinary gloss text")
+    assert not is_junk_value("text [sound:a.webm]")  # media embedded in text is content
+
+
+def test_multiplied_reading_boundaries():
+    assert _is_multiplied_reading("しんさつ", "しんさつ")
+    assert _is_multiplied_reading("しんさつしんさつ", "しんさつ")
+    assert _is_multiplied_reading("しん さつしん さつ", "しん さつ")
+    assert not _is_multiplied_reading("<br>", "しんさつ")
+    assert not _is_multiplied_reading("しんさつ", " ")
+    assert not _is_multiplied_reading("しんさつしつ", "しんさつ")
+
+
+def test_yomitan_gloss_boundary_characters_and_short_glosses():
+    for marker in (".yomitan-glossary", ".data-dictionary"):
+        assert looks_yomitan_gloss(f"{marker} gloss")
+    assert looks_yomitan_gloss(".yomitan-glossary abcd")  # length-4 latin gloss
+    assert not looks_yomitan_gloss(".yomitan-glossary abc")
+    for char in ("\u3040", "\u30ff", "\u4e00", "\u9fff"):
+        assert looks_yomitan_gloss(f".yomitan-glossary {char}"), repr(char)
+    assert looks_yomitan_gloss(".yomitan-glossary あ")
+
+
+def test_image_files_reads_double_single_and_unquoted_src():
+    assert image_files('<img src="double.jpg">') == ["double.jpg"]
+    assert image_files("<img src='single.jpg'>") == ["single.jpg"]
+    assert image_files("<img src=bare.jpg>") == ["bare.jpg"]
+    assert image_files("<img src='   spaced.jpg   '>") == ["spaced.jpg"]
+
+
+def test_media_checker_handles_empty_filename_and_stat_failure(tmp_path, monkeypatch):
+    checker = MediaExistenceChecker(tmp_path / "missing")
+    assert checker.exists("") is True
+
+    def boom(_path):
+        raise OSError("stat failed")
+
+    monkeypatch.setattr("os.path.exists", boom)
+    assert MediaExistenceChecker(tmp_path).exists("clip.webm") is True
