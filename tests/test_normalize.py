@@ -461,6 +461,94 @@ def test_normalize_parens_converts_speaker_after_square_source_tag():
     assert repair_sentence("[TV](好美） ずっと", ALL_RULES)[0] == "[TV]（好美） ずっと"
 
 
+def test_normalize_parens_converts_a_run_of_consecutive_speaker_tags():
+    # Owner report 2026-12-20, card 1787959009852 (note 1787959009851):
+    # ``（スピーカー）(６年生女子)給食の時間です。`` — two speaker tags open
+    # the line, the second in western parens. Only the first tag was
+    # converted, and because it was already full-width the repair reported
+    # no change at all, so Apply never touched the card. Every tag in a
+    # line-opening run converts; a pair after spoken text has begun, and a
+    # too-long pair inside a run, stay as mined.
+    text = "（スピーカー）(６年生女子)給食の時間です。<br>皆さん<br>しっかり手を洗いましょう。"
+    new, applied = repair_sentence(text, ALL_RULES)
+    assert applied == ("normalize-parens",)
+    assert new == text.replace("(６年生女子)", "（６年生女子）")
+    assert repair_sentence(new, ALL_RULES) == (new, ())
+    for given, expected in (
+        ("(ヒロミ)(悟)え?", "（ヒロミ）（悟）え?"),
+        ("[TV](好美)(受付)毎日", "[TV]（好美）（受付）毎日"),
+        ("(ヒロミ) (悟)え?", "（ヒロミ） （悟）え?"),
+        ("（スピーカー）(６年生女子)給食", "（スピーカー）（６年生女子）給食"),
+    ):
+        new, applied = repair_sentence(given, ALL_RULES)
+        assert applied == ("normalize-parens",), given
+        assert new == expected, given
+        assert repair_sentence(new, ALL_RULES) == (new, ()), given
+    # The run ends where spoken text begins: a later inline pair is not a tag.
+    text = "(ヒロミ)最近(葉子)を聞いた"
+    new, applied = repair_sentence(text, ALL_RULES)
+    assert applied == ("normalize-parens",)
+    assert new == "（ヒロミ）最近(葉子)を聞いた"
+    # A too-long pair inside a run stays; the tag before it still converts.
+    text = "(ヒロミ)(とても長い補足の文章でここはタグではない)本文"
+    new, applied = repair_sentence(text, ALL_RULES)
+    assert applied == ("normalize-parens",)
+    assert new == "（ヒロミ）(とても長い補足の文章でここはタグではない)本文"
+
+
+def test_normalize_parens_run_matches_a_generated_reference():
+    # Property: in a line-opening run of 1-4 short tags (either paren style,
+    # adjacent or space-separated), every tag converts to full-width and the
+    # result is the fixpoint. The reference is built by construction, not by
+    # re-running the code under test.
+    from hypothesis import given
+    from hypothesis import strategies as st
+
+    alphabet = st.sampled_from("あいうえお漢字ＡＢ６ ")
+    tag = st.builds(
+        lambda inner, pair: pair[0] + inner + pair[1],
+        st.text(alphabet=alphabet, min_size=1, max_size=8).filter(lambda s: s.strip()),
+        st.sampled_from([("(", ")"), ("（", "）"), ("（", ")"), ("(", "）")]),
+    )
+    separator = st.sampled_from(["", " "])
+
+    @given(st.lists(st.tuples(tag, separator), min_size=1, max_size=4))
+    def check(pairs):
+        run_plain = "".join(tag_text + sep for tag_text, sep in pairs)
+        # Normalise the trailing separator of the last tag away.
+        expected_run = "".join(
+            "（" + tag_text[1:-1].strip(" \t") + "）" + sep for tag_text, sep in pairs
+        )
+        # The construction above re-derives inners from the generated string;
+        # inners have no leading/trailing padding by construction except the
+        # optional space alphabet, which plain-Sentence conversion strips.
+        new, _applied = repair_sentence(run_plain + "本文です", ALL_RULES)
+        assert new == expected_run + "本文です"
+        assert repair_sentence(new, ALL_RULES) == (new, ())
+
+    check()
+
+
+def test_normalize_parens_ruby_run_counts_visible_not_raw_length():
+    # Owner report 2026-12-20, card 1787959009852: the ruby layer carries
+    # ``(６ 年生[ねんせい] 女子[じょし])`` — 18 raw chars, 7 visible. The
+    # 16-char speaker limit must measure the visible name, not the
+    # ``[reading]`` markup, and a run converts in the ruby too. A name whose
+    # visible length passes the limit still stays.
+    value = (
+        "（スピーカー）(６ 年生[ねんせい] 女子[じょし]) 給食[きゅうしょく]の "
+        "時間[じかん]です。<br> 皆[みな]さん<br>しっかり 手[て]を 洗[あら]いましょう。"
+    )
+    new, applied = repair_sentence(value, ALL_RULES, for_ruby=True)
+    assert applied == ("normalize-parens",)
+    assert new == value.replace(
+        "(６ 年生[ねんせい] 女子[じょし])", "（６ 年生[ねんせい] 女子[じょし]）"
+    )
+    assert repair_sentence(new, ALL_RULES, for_ruby=True) == (new, ())
+    long_value = "(とても長い補足の文章でここはタグではない[たぐ])本文"
+    assert repair_sentence(long_value, ALL_RULES, for_ruby=True) == (long_value, ())
+
+
 def test_normalize_parens_strips_padding_inside_speaker_tag():
     # Owner report 2026-12-15: `（ 光彦）蘭さん` must be `（光彦）蘭さん`.
     # The padding just inside a speaker tag's parens is mining layout, not
