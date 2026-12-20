@@ -170,7 +170,11 @@ first, with the reason.
    Japanese-style full-width `（name）`, including a mixed pair
    full-width-open + old-western-close `（name)`, a line-opening tag
    after a square source tag `[TV](name)`/`[TEL](name)` → `[TV]（name）`
-   with the square tag kept verbatim, and inner padding field-scoped:
+   with the square tag kept verbatim, every tag in a line-opening run
+   converts — not only the first (`（スピーカー）(６年生女子)…` → both
+   full-width; owner report 2026-12-20, card 1787959009852; in the ruby the
+   16-char limit measures the visible name, not its `[reading]` markup) —
+   and inner padding field-scoped:
    stripped in the plain `Sentence` (`（ 光彦）` → `（光彦）`; owner
    report 2026-12-15), while in the ruby the reading engine's token
    space after `（` before a kanji-initial annotated name is kept and
@@ -178,7 +182,7 @@ first, with the reason.
    owner report 2026-12-17, card 1785866845929 — the 2026-12-15 strip
    wrongly generalised to the ruby), other inner ruby padding dropped;
    pairs that are not speaker tags
-   (longer than 16 chars, nested or unbalanced) stay as mined; owner
+   (longer than 16 visible chars, nested or unbalanced) stay as mined; owner
    addition 2026-11-25, issue #16) and `strip-inline-readings` (a subtitle's
    show-specific kana reading after a kanji run leaves the sentence together
    with its ruby override — Q-C10; the rule is skipped entirely when no ruby

@@ -604,6 +604,14 @@ def _strip_nbsp(text: str) -> str:
 #: the whole line or the line's opening prefix (``(ヒロミ)おはよう``).
 _SPEAKER_TAG_RE = re.compile(r"[ \t]*[（(][^()（）\n]{1,16}[)）]")
 
+#: The short-name limit, on the *visible* name. In the ruby layer the raw
+#: inner text carries ``[reading]`` markup (``６ 年生[ねんせい] 女子[じょし]``
+#: is 18 raw chars, 7 visible — owner report 2026-12-20, card 1787959009852),
+#: so the ruby pattern admits any length and :func:`_is_speaker_tag` applies
+#: this limit to the visible name instead.
+_SPEAKER_TAG_LIMIT = 16
+_RUBY_SPEAKER_TAG_RE = re.compile(r"[ \t]*[（(][^()（）\n]+[)）]")
+
 #: A square source tag opening a line, before a speaker/stage paren pair —
 #: ``[TV](好美)``, ``[TEL](受付)`` (square tag kept verbatim; only the
 #: western paren pair is normalized). Case (b) of bug 2.
@@ -655,16 +663,66 @@ def _speaker_tag_to_fullwidth(match: re.Match[str], for_ruby: bool = False) -> s
     return pair[:lead] + "（" + inner + "）"
 
 
+def _is_speaker_tag(pair: str, for_ruby: bool) -> bool:
+    """Whether a matched paren pair is a speaker tag under the length limit.
+
+    The plain pattern already caps the raw inner text at the limit. The ruby
+    pattern is uncapped (readings inflate it), so the limit is applied to the
+    visible name — ``[reading]`` annotations removed. A padding-only inner
+    keeps its shape in both modes and is never length-refused.
+    """
+    if not for_ruby:
+        return True
+    lead = len(pair) - len(pair.lstrip(" \t"))
+    visible = _FURIGANA_ANNOTATION_RE.sub("", pair[lead + 1 : -1])
+    return not visible.strip(" \t") or len(visible) <= _SPEAKER_TAG_LIMIT
+
+
+def _convert_line_opening_run(part: str, for_ruby: bool) -> str:
+    """Convert every tag in a line-opening speaker run to full-width.
+
+    A run is an optional square source tag (``[TV]…``, kept verbatim) followed
+    by one or more speaker tags, adjacent or space-separated, before any
+    spoken text: ``（スピーカー）(６年生女子)給食…`` converts both tags
+    (owner report 2026-12-20, card 1787959009852 — converting only the first
+    left the second western, and because the first was already full-width
+    the repair saw no change and Apply never wrote the card). Conversion
+    stops at the first non-tag, so a pair after spoken text has begun, and a
+    too-long pair inside the run, stay as mined.
+    """
+    pattern = _RUBY_SPEAKER_TAG_RE if for_ruby else _SPEAKER_TAG_RE
+    prefix = ""
+    rest = part
+    source = _SOURCE_TAG_RE.match(rest)
+    if source is not None:
+        after = rest[source.end() :]
+        first = pattern.match(after)
+        if first is not None and _is_speaker_tag(first.group(0), for_ruby):
+            prefix = source.group(0)
+            rest = after
+    converted: list[str] = []
+    while True:
+        match = pattern.match(rest)
+        if match is None or not _is_speaker_tag(match.group(0), for_ruby):
+            break
+        converted.append(_speaker_tag_to_fullwidth(match, for_ruby))
+        rest = rest[match.end() :]
+    if not converted:
+        return part
+    return prefix + "".join(converted) + rest
+
+
 def _normalize_parens(text: str, for_ruby: bool = False) -> str:
     """Convert line-opening speaker/stage tags to Japanese-style parens.
 
     Runs per line (``<br>`` / newline separated). A line that opens with a
-    speaker/stage tag (a short parenthesised name, either style — the repo's
-    speaker-paren notion) has that pair rewritten to ``（name）``; a short
-    pair used for some other purpose inside the sentence, and unbalanced or
-    nested pairs, stay as mined. Inner padding follows the field:
-    stripped in the plain Sentence, engine token spacing in the ruby
-    (``for_ruby``). Idempotent. Pure.
+    speaker/stage tag run (short parenthesised names, either style — the
+    repo's speaker-paren notion) has every tag in the run rewritten to
+    ``（name）``; a short pair used for some other purpose inside the
+    sentence, and unbalanced or nested pairs, stay as mined. Inner padding
+    follows the field: stripped in the plain Sentence, engine token spacing
+    in the ruby (``for_ruby``), whose length limit measures the visible
+    name. Idempotent. Pure.
     """
     if "(" not in text and "（" not in text:
         return text
@@ -674,22 +732,7 @@ def _normalize_parens(text: str, for_ruby: bool = False) -> str:
         if i % 2 == 1:
             out.append(part)
             continue
-        match = _SPEAKER_TAG_RE.match(part)
-        if match is not None:
-            out.append(_speaker_tag_to_fullwidth(match, for_ruby) + part[match.end() :])
-            continue
-        # A line-opening speaker tag after a square source tag, e.g.
-        # ``[TV](好美) 毎日`` -> ``[TV]（好美） 毎日``; square tag kept.
-        source = _SOURCE_TAG_RE.match(part)
-        if source is not None:
-            rest = part[source.end() :]
-            tag = _SPEAKER_TAG_RE.match(rest)
-            if tag is not None:
-                out.append(
-                    source.group(0) + _speaker_tag_to_fullwidth(tag, for_ruby) + rest[tag.end() :]
-                )
-                continue
-        out.append(part)
+        out.append(_convert_line_opening_run(part, for_ruby))
     return "".join(out)
 
 
@@ -795,17 +838,20 @@ def repair_sentence(
     - ``strip-arrows`` — remove continuation arrows only at line tails;
     - ``normalize-parens`` — convert speaker/stage tags (short
       parenthesised names, the repo's speaker-paren notion) to the
-      Japanese-style full-width ``（name）``, with field-scoped inner
-      padding: in ``Sentence`` padding just inside the parens is stripped
-      (``（ 光彦）`` -> ``（光彦）``, owner report 2026-12-15); in the ruby
-      (``for_ruby``) the reading engine's token space after ``（`` before
-      a kanji-initial annotated name is kept and restored when missing
-      (``（常磐[ときわ]）`` -> ``（ 常磐[ときわ]）``, owner report
-      2026-12-17, card 1785866845929), other inner padding dropped; pairs
-      that are not speaker tags (longer than 16 chars, nested or
-      unbalanced) stay as mined (issue #16; runs before
-      ``join-speaker-lines`` so a tag is converted while it is still alone
-      on its line).
+      Japanese-style full-width ``（name）`` — every tag in a line-opening
+      run, not only the first (``（スピーカー）(６年生女子)…`` converts
+      both; owner report 2026-12-20, card 1787959009852) — with
+      field-scoped inner padding: in ``Sentence`` padding just inside the
+      parens is stripped (``（ 光彦）`` -> ``（光彦）``, owner report
+      2026-12-15); in the ruby (``for_ruby``) the reading engine's token
+      space after ``（`` before a kanji-initial annotated name is kept and
+      restored when missing (``（常磐[ときわ]）`` -> ``（ 常磐[ときわ]）``,
+      owner report 2026-12-17, card 1785866845929), other inner padding
+      dropped, and the 16-char limit measures the visible name rather than
+      its ``[reading]`` markup; pairs that are not speaker tags (longer
+      than 16 visible chars, nested or unbalanced) stay as mined
+      (issue #16; runs before ``join-speaker-lines`` so a tag is converted
+      while it is still alone on its line).
     - ``join-speaker-lines`` — join a short speaker tag to its line;
     - ``strip-dash`` — remove the stray horizontal bars (U+2015) the Mining
       cards' Sentences carry (owner report 2026-11-20); the strip is
