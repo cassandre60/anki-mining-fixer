@@ -1,0 +1,63 @@
+# Nightly full-file mutation baseline — not a PR gate.
+#
+# Runs the same token-level mutation gate over selected pure-core modules
+# (all lines, targeted test modules per job). Initially report-only: survivors
+# are printed for triage (test or protected exemption) without turning the
+# nightly red; remove --report-only once the baseline is clean. plan.py is
+# intentionally excluded here: its ~1,000 mutants need a split/parallel
+# plan before it fits the nightly budget.
+name: mutation-nightly
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-nightly
+  cancel-in-progress: false
+
+jobs:
+  mutate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - module: mining_fixer/replan.py
+            tests: tests/test_replan.py
+          - module: mining_fixer/applier.py
+            tests: tests/test_applier.py tests/test_invariants.py tests/test_apply_fixpoint.py
+          - module: mining_fixer/batch.py
+            tests: tests/test_batch.py tests/test_report_summary.py tests/test_plan.py
+          - module: mining_fixer/fieldconfig.py
+            tests: tests/test_fieldconfig.py tests/test_matching.py tests/test_plan.py
+          - module: mining_fixer/matching.py
+            tests: tests/test_matching.py tests/test_golden_scene.py tests/test_plan.py
+          - module: mining_fixer/normalize.py
+            tests: tests/test_normalize.py tests/test_normalize_properties.py tests/test_plan_invariants.py
+          - module: mining_fixer/report.py
+            tests: tests/test_report_summary.py tests/test_plan.py
+          - module: mining_fixer/settings_model.py
+            tests: tests/test_settings_model.py tests/test_addon_load.py
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: "pip"
+          cache-dependency-path: "pyproject.toml"
+      - name: Install tools
+        run: python -m pip install --upgrade pip pytest hypothesis
+      - name: Full-file mutation baseline (${{ matrix.module }})
+        run: |
+          python scripts/check_mutation_gate.py \
+            --all-lines \
+            --paths "${{ matrix.module }}" \
+            --test-cmd "python -m pytest ${{ matrix.tests }} -q -x" \
+            --timeout 180 \
+            --report-only
