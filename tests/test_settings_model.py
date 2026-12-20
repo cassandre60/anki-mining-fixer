@@ -3,11 +3,22 @@
 from __future__ import annotations
 
 import json
+from dataclasses import FrozenInstanceError
 
 import pytest
 
 from mining_fixer import settings_model as sm
 from mining_fixer.normalize import REPAIR_RULES
+
+
+def test_setting_and_group_value_objects_are_frozen():
+    values = [
+        (sm.Setting("k", "K", "h"), "key"),
+        (sm.Group("G", ()), "title"),
+    ]
+    for value, attribute in values:
+        with pytest.raises(FrozenInstanceError):
+            setattr(value, attribute, None)
 
 
 def test_every_packaged_key_is_reachable_from_the_window():
@@ -71,6 +82,9 @@ def test_coerce_value_choice_and_multi():
     choice = sm.Setting("x", "X", "h", kind="choice", choices=(("a", "A"), ("b", "B")))
     assert sm.coerce_value(choice, "b", "a") == "b"
     assert sm.coerce_value(choice, "z", "a") == "a"
+    # The fallback is itself validated against the choices, not just picked.
+    assert sm.coerce_value(choice, "z", "b") == "b"
+    assert sm.coerce_value(choice, "z", "nonsense") == "a"
     multi = sm.Setting("y", "Y", "h", kind="multi", choices=(("a", "A"), ("b", "B")))
     assert sm.coerce_value(multi, ["b", "a", "b"], []) == ["a", "b"]
     assert sm.coerce_value(multi, "nonsense", []) == []
@@ -109,6 +123,11 @@ def test_advanced_json_round_trips_every_field_list():
     assert json.loads(text) == sm.advanced_values(cfg)
 
 
+def test_advanced_json_keeps_literal_unicode():
+    cfg = {**sm.packaged_defaults(), "scene_fill_fields": ["日本語"]}
+    assert "日本語" in sm.advanced_json(cfg)
+
+
 def test_parse_advanced_rejects_bad_json_unknown_keys_and_wrong_shapes():
     _, errors = sm.parse_advanced("{not json")
     assert errors and "Advanced JSON" in errors[0]
@@ -136,6 +155,31 @@ def test_validate_names_required_and_out_of_range_values():
     assert "Note type to fix must not be empty" in text
     assert "Opt-out tag must not be empty" in text
     assert "Scene matching window (days) must be between 1 and 30" in text
+
+
+def test_validate_accepts_inclusive_int_boundaries():
+    defaults = sm.packaged_defaults()
+    friendly = sm.friendly_values(defaults)
+    for value in (1, 30):
+        friendly["window_days"] = value
+        assert sm.validate(friendly, sm.advanced_values(defaults)) == []
+
+
+def test_validate_accepts_a_valid_choice_setting(monkeypatch):
+    choice = sm.Setting("x", "X", "h", kind="choice", choices=(("a", "A"), ("b", "B")))
+    monkeypatch.setattr(sm, "iter_settings", lambda: (choice,))
+    advanced = sm.advanced_values(sm.packaged_defaults())
+    assert sm.validate({"x": "a"}, advanced) == []
+
+
+def test_validate_rejects_non_list_or_non_string_advanced_values():
+    defaults = sm.packaged_defaults()
+    friendly = sm.friendly_values(defaults)
+    for bad in ("Sentence", [1]):
+        advanced = sm.advanced_values(defaults)
+        advanced["scene_fill_fields"] = bad
+        errors = sm.validate(friendly, advanced)
+        assert any("Advanced field" in error for error in errors), bad
 
 
 def test_validate_rejects_unknown_multi_choice():
