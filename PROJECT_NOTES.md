@@ -550,3 +550,11 @@ Durable, verified facts. Append; do not duplicate. Prune when superseded.
   `test_a_visible_stray_bold_before_the_word_is_a_front_defect` plus the
   duplicated-bold test, and a read-only bounded-window planner reproduction
   (`front=True` → `False`, answer-side `NEEDS` unchanged).
+- [2026-12-20, Muse Ember 1.1 Free] The owner asked "thoughts?" about one
+  card; the agent diagnosed the defect *and* implemented, tested, PR'd,
+  merged and pulled a behaviour change before answering — the owner rejected
+  that ("i never asked for a fix"), then kept the change. Durable rule: a
+  diagnosis request ("thoughts?", "why is this wrong?", an unexplained card
+  id) ends at a finding plus options — no branch, commit, PR or merge until
+  the owner asks for the fix. Diagnose read-only, propose, stop.
+  Verified by: owner correction in the 2026-12-20 session after PR #66.
