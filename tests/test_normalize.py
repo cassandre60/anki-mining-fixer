@@ -265,6 +265,34 @@ def test_repair_strips_line_tail_dash_variants_only():
     assert repair_sentence("あ\u2014<br>い", ()) == ("あ\u2014<br>い", ())
 
 
+def test_repair_strips_two_and_three_em_dashes_at_line_tails():
+    # Owner report 2026-12-20, card 1739565353435: one episode's subtitle dump
+    # uses the two-em dash (U+2E3A) as the same line-tail continuation marker,
+    # and eight cards of that scene kept it because the character class did
+    # not list it.
+    text = (
+        "自分が 生きてるのか<br>死んでるのかも分からないまま\u2e3a<br>"
+        "命が<b>尽きる</b>のを ただ待っていた"
+    )
+    new, applied = repair_sentence(text, ALL_RULES)
+    assert applied == ("strip-dash-variants",)
+    assert new == (
+        "自分が 生きてるのか<br>死んでるのかも分からないまま<br>"
+        "命が<b>尽きる</b>のを ただ待っていた"
+    )
+    assert repair_sentence(new, ALL_RULES) == (new, ())
+
+    # The three-em dash (U+2E3B) is the same family; a mid-line one is real.
+    assert repair_sentence("あ\u2e3b", ("strip-dash-variants",)) == (
+        "あ",
+        ("strip-dash-variants",),
+    )
+    assert repair_sentence("「\u2e3a本日は」", ("strip-dash-variants",)) == (
+        "「\u2e3a本日は」",
+        (),
+    )
+
+
 def test_repair_strips_nbsp_entities_and_unicode_nbsp():
     # Non-breaking spaces (&nbsp; and \u00a0) dumped during web/subtitle mining
     # are noise: strip adjacent to Japanese/punctuation, convert to single space

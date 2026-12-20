@@ -601,13 +601,16 @@ REPAIR_RULES = (
 #: Q-D15).
 _DASH_RE = re.compile("\u2015+")
 
-#: Line-tail dash variants: em dash (U+2014), en dash (U+2013) and box-drawing
-#: horizontal (U+2500) used as a continuation marker at the end of a subtitle
-#: line (owner census 2026-12-07: 128 such tails in the configured deck, plus
-#: 43 legitimate mid-line dashes that must stay). Only a run immediately before
-#: a line break or the end of the value is removed; a mid-line dash is kept.
+#: Line-tail dash variants: em dash (U+2014), en dash (U+2013), box-drawing
+#: horizontal (U+2500) and the two-/three-em dashes (U+2E3A / U+2E3B) used as
+#: a continuation marker at the end of a subtitle line (owner census
+#: 2026-12-07: 128 such tails in the configured deck, plus 43 legitimate
+#: mid-line dashes that must stay). Only a run immediately before a line break
+#: or the end of the value is removed; a mid-line dash is kept. The two-em
+#: dash joined the family on the owner's 2026-12-20 report (card 1739565353435:
+#: one episode's dump used U+2E3A and eight cards of that scene kept it).
 _DASH_VARIANT_TAIL_RE = re.compile(
-    "[\u2014\u2013\u2500]+(?=[ \t]*(?:<br\\s*/?>|\n|$))", re.IGNORECASE
+    "[\u2013\u2014\u2500\u2e3a\u2e3b]+(?=[ \t]*(?:<br\\s*/?>|\n|$))", re.IGNORECASE
 )
 RUBY_EXCLUDED_RULES = frozenset({"strip-dash", "strip-dash-variants"})
 
@@ -902,10 +905,12 @@ def repair_sentence(
       cards' Sentences carry (owner report 2026-11-20); the strip is
       Sentence-field scoped — callers that repair the ruby exclude it
       (``RUBY_EXCLUDED_RULES``).
-    - ``strip-dash-variants`` — remove em/en dashes and box-drawing bars
-      (U+2014 / U+2013 / U+2500) only at line tails, where they are the same
-      continuation marker (owner census 2026-12-07); a mid-line dash is real
-      notation and stays. Like ``strip-dash`` it is Sentence-field scoped.
+    - ``strip-dash-variants`` — remove em/en dashes, box-drawing bars and the
+      two-/three-em dashes (U+2014 / U+2013 / U+2500 / U+2E3A / U+2E3B) only
+      at line tails, where they are the same continuation marker (owner
+      census 2026-12-07; U+2E3A added on the owner's 2026-12-20 report, card
+      1739565353435); a mid-line dash is real notation and stays. Like
+      ``strip-dash`` it is Sentence-field scoped.
 
     ``<br>`` line breaks and spacing are otherwise deliberately NOT rewritten
     (owner decision 2026-11-15; ``flatten-div-blocks`` is the owner's
