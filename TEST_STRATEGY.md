@@ -59,8 +59,12 @@ are mutated, so the gate stays proportional to the diff.
 
 Equivalent mutants need a written reason in `.gates/mutation-exemptions.json`
 (`file`, `line`, `original`, `replacement`, `reason`); the file is protected
-by CODEOWNERS. The gate reports killed/exempt/invalid counts and is not a
-substitute for the full-suite/hypothesis gates. Run it locally with:
+by CODEOWNERS. The exemption count is ratcheted by the protected
+`.gates/mutation-ratchet.json` (`max_exemptions`, currently zero): the gate
+fails when the list grows, so adding one requires an explicit owner-reviewed
+baseline update with its justification. The gate reports killed/exempt/invalid
+counts and is not a substitute for the full-suite/hypothesis gates. Run it
+locally with:
 
 ```bash
 python3 scripts/check_mutation_gate.py --base origin/main
