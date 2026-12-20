@@ -1025,6 +1025,28 @@ _INLINE_ANNOTATION_RE = re.compile(
 def detect_inline_readings(sentence: str) -> tuple[str, list[dict]]:
     """Split a Sentence into its cleaned text and its inline reading annotations.
 
+    Repeated until no adjacent annotation remains (``本町(ほんちゅう)(ほんちゅう)``
+    removes both in one call); see :func:`_detect_inline_readings_once` for
+    the candidate rules.
+    """
+    if not sentence:
+        return "", []
+    annotations: list[dict] = []
+    cleaned = sentence
+    for _ in range(len(sentence)):
+        updated, pass_annotations = _detect_inline_readings_once(cleaned)
+        if not pass_annotations:
+            break
+        annotations.extend(pass_annotations)
+        cleaned = updated
+    return cleaned, annotations
+
+
+def _detect_inline_readings_once(sentence: str) -> tuple[str, list[dict]]:
+    """One detection pass over ``sentence``.
+
+    Split a Sentence into its cleaned text and its inline reading annotations.
+
     Subtitle dumps annotate names and places with their show-specific reading
     in parentheses (``本町(ほんちゅう)``: ほんちゅう here, ほんちょう in the
     dictionary). The parenthetical is a reading aid, not spoken text, so it is
