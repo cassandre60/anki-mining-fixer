@@ -1,0 +1,7 @@
+# Quality-gate files. Changes here are reviewer-owned: they decide what
+# evidence the suite demands, so a code PR must not quietly weaken them.
+/tests/ @cassandre60
+/QUALITY.md @cassandre60
+/TEST_STRATEGY.md @cassandre60
+/.github/ @cassandre60
+/scripts/check_test_integrity.py @cassandre60

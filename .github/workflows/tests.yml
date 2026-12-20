@@ -26,6 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
@@ -38,5 +40,11 @@ jobs:
           ruff check .
           ruff format --check .
           pyright
+      - name: Test weakening check (pull request)
+        if: github.event_name == 'pull_request'
+        run: python scripts/check_test_integrity.py --base "${{ github.event.pull_request.base.sha }}"
+      - name: Test weakening check (push)
+        if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
+        run: python scripts/check_test_integrity.py --base "${{ github.event.before }}"
       - name: Test suite
         run: python -m pytest

@@ -1075,6 +1075,40 @@ def test_ruby_repair_restores_the_engine_space_inside_a_speaker_tag():
     assert again is None
 
 
+def test_ruby_repair_strips_annotation_padding():
+    # Bug 1 applies to the ruby *repair* write too, not only to regenerated
+    # ruby: Japanese Support pads annotation tokens with spaces. The 2026-12-20
+    # audit found removing the strip_furigana_annotation_space call here
+    # survived because the existing [ TV] test covers regeneration.
+    ruby = "(太郎[たろう]) [ TV]"
+    target = rec(1, {**BASE, "Sentence (furigana)": ruby})
+    write, reason, detail = _ruby_repair_write(target, REPAIR_RULES)
+    assert write is not None, (reason, detail)
+    assert write.field == FURIGANA_FIELD
+    assert write.new_value == "（ 太郎[たろう]） [TV]"
+    assert "[ TV]" not in write.new_value
+
+
+def test_ruby_repair_never_applies_sentence_only_dash_rules():
+    # strip-dash and strip-dash-variants are Sentence-field-only (Q-D15):
+    # the ruby keeps its bars even while another rule repairs the same field.
+    # The 2026-12-20 audit found removing either exclusion from
+    # RUBY_EXCLUDED_RULES survived because the only existing test was masked
+    # by the furigana-base guard.
+    dash_target = rec(1, {**BASE, "Sentence (furigana)": "(太郎)その―はち"})
+    write, _reason, _detail = _ruby_repair_write(dash_target, REPAIR_RULES)
+    assert write is not None
+    assert write.new_value == "（太郎）その―はち"
+    assert "strip-dash" not in write.badges
+    tail_target = rec(1, {**BASE, "Sentence (furigana)": "あ\u2014<br>(太郎)"})
+    write, _reason, _detail = _ruby_repair_write(
+        tail_target, ("normalize-parens", "strip-dash-variants")
+    )
+    assert write is not None
+    assert write.new_value == "あ\u2014<br>（太郎）"
+    assert "strip-dash-variants" not in write.badges
+
+
 def test_bold_moves_onto_a_half_width_katakana_spelling():
     # A subtitle dump can carry half-width katakana (ｽﾍﾟｸﾄﾗﾑ) while the mined
     # word and its furigana are full-width (スペクトラム): the bold must still
