@@ -1,4 +1,4 @@
-"""Tests for scripts/test_integrity_check.py's diff classifier."""
+"""Tests for scripts/check_test_integrity.py's diff classifier."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import importlib.util
 import sys
 from pathlib import Path
 
-_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "test_integrity_check.py"
+_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "check_test_integrity.py"
 _SPEC = importlib.util.spec_from_file_location("test_integrity_check", _SCRIPT)
 assert _SPEC is not None and _SPEC.loader is not None
 _CHECK = importlib.util.module_from_spec(_SPEC)

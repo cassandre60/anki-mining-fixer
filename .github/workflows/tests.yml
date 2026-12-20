@@ -42,9 +42,9 @@ jobs:
           pyright
       - name: Test weakening check (pull request)
         if: github.event_name == 'pull_request'
-        run: python scripts/test_integrity_check.py --base "${{ github.event.pull_request.base.sha }}"
+        run: python scripts/check_test_integrity.py --base "${{ github.event.pull_request.base.sha }}"
       - name: Test weakening check (push)
         if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
-        run: python scripts/test_integrity_check.py --base "${{ github.event.before }}"
+        run: python scripts/check_test_integrity.py --base "${{ github.event.before }}"
       - name: Test suite
         run: python -m pytest

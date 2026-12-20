@@ -31,7 +31,7 @@ not have and must never be given.
 ## Test-integrity gate (no silent weakening)
 
 A green suite is only meaningful if the suite itself is intact. The PR gate
-(`scripts/test_integrity_check.py`, pinned by
+(`scripts/check_test_integrity.py`, pinned by
 `tests/test_test_integrity_check.py`) scans `git diff BASE...HEAD` and refuses:
 
 - removed test declarations (`def test_…`);
@@ -583,7 +583,7 @@ faked with a stub that cannot see it.
 ```bash
 ruff check . && ruff format --check . && pyright   # Ring 4 locally, fast
 python3 -m pytest                                  # Rings 0–2
-python3 scripts/test_integrity_check.py --base origin/main  # PR weakening check
+python3 scripts/check_test_integrity.py --base origin/main  # PR weakening check
 gh run watch --exit-status                         # Ring 4, the gate
 ```
 
