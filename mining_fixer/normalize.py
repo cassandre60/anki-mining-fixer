@@ -1030,7 +1030,7 @@ def detect_inline_readings(sentence: str) -> tuple[str, list[dict]]:
     the candidate rules.
     """
     if not sentence:
-        return sentence or "", []
+        return "", []
     annotations: list[dict] = []
     cleaned = sentence
     for _ in range(len(sentence)):
