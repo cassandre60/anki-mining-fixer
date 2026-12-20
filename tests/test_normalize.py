@@ -474,8 +474,11 @@ def test_contains_speaker_tag_is_the_shared_speaker_paren_notion():
     assert not contains_speaker_tag("(とても長い補足の文章でここはタグではない)")
     assert not contains_speaker_tag("本文だけ")
     # In the ruby layer the visible name is what the 16-character limit
-    # measures: [reading] markup must not hide a real speaker tag.
-    assert contains_speaker_tag("（６ 年生[ねんせい] 女子[じょし]）", for_ruby=True)
+    # measures: [reading] markup must not hide a real speaker tag. Ruby mode
+    # is explicit: the plain default keeps the raw-length rule.
+    ruby_tag = "（６ 年生[ねんせい] 女子[じょし]）"
+    assert contains_speaker_tag(ruby_tag, for_ruby=True)
+    assert not contains_speaker_tag(ruby_tag)
     assert not contains_speaker_tag("（" + "あ" * 17 + "[か]）", for_ruby=True)
 
 
