@@ -99,7 +99,12 @@ and PR; the loader/dedupe and both classes are pinned by
   line breaks, spacing and bold markup stay untouched, idempotence,
   mid-line arrows kept; the stray horizontal bars (U+2015) the Mining
   cards' Sentences carry are stripped by the owner's 2026-11-20
-  `strip-dash` rule — `test_repair_strips_stray_horizontal_bars`;
+  `strip-dash` rule — `test_repair_strips_stray_horizontal_bars`; the
+  line-tail dash variants (em/en dashes, box-drawing bars, two-/three-em
+  dashes) are stripped only at tails while a mid-line dash stays —
+  `test_repair_strips_line_tail_dash_variants_only`,
+  `test_repair_strips_two_and_three_em_dashes_at_line_tails` (owner report
+  2026-12-20, card 1739565353435);
   `flatten-div-blocks` turns the real 淀む value's 39
   `<div>` wrappers into the four `<br>` lines with the bold intact, keeps
   inline parts and spacing, drops whitespace between block tags),
