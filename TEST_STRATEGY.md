@@ -70,6 +70,22 @@ locally with:
 python3 scripts/check_mutation_gate.py --base origin/main
 ```
 
+### Nightly full-file baseline
+
+`.github/workflows/mutation-nightly.yml` runs the same gate with `--all-lines`
+over the pure-core modules (`replan`, `applier`, `batch`, `fieldconfig`,
+`matching`, `normalize`, `report`, `settings_model`), each with its targeted
+test modules. It is a scheduled/dispatchable T3 job, not a PR check. It starts
+in `--report-only` mode: survivors are printed for triage (test or protected
+exemption) without turning the nightly red; remove that flag once the baseline
+is clean. `plan.py` is excluded until its ~1,000 mutants get a split/parallel
+plan. Run one module locally with:
+
+```bash
+python3 scripts/check_mutation_gate.py --all-lines --paths mining_fixer/applier.py \
+  --test-cmd "python3 -m pytest tests/test_applier.py tests/test_invariants.py tests/test_apply_fixpoint.py -q -x"
+```
+
 ## Frozen scene audit (class F/G in CI)
 
 Ring 3's whole-selection audit previously ran only on a copy of the live

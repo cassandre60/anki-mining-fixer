@@ -51,6 +51,24 @@ def test_apply_mutant_changes_only_the_token_span():
     assert _CHECK._apply_mutant(source, mutant) == "def f(a, b):\n    return a < b\n"
 
 
+def test_python_targets_expands_directories_and_ignores_non_python(tmp_path: Path):
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("x\n", encoding="utf-8")
+    nested = tmp_path / "sub"
+    nested.mkdir()
+    (nested / "b.py").write_text("y = 2\n", encoding="utf-8")
+    assert _CHECK.python_targets([str(tmp_path)]) == sorted(
+        [(tmp_path / "a.py").as_posix(), (nested / "b.py").as_posix()]
+    )
+
+
+def test_all_lines_for_covers_every_line():
+    source = Path("scripts/check_mutation_gate.py").read_text(encoding="utf-8")
+    assert _CHECK.all_lines_for(["scripts/check_mutation_gate.py"]) == {
+        "scripts/check_mutation_gate.py": set(range(1, len(source.splitlines()) + 1))
+    }
+
+
 def test_ratchet_accepts_the_baseline_and_rejects_growth():
     assert _CHECK.ratchet_failure(0, 0) is None
     assert _CHECK.ratchet_failure(1, 1) is None

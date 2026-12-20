@@ -82,6 +82,29 @@ def parse_changed_lines(diff: str) -> dict[str, set[int]]:
     return changed
 
 
+def python_targets(paths: list[str]) -> list[str]:
+    """Expand file/directory arguments to sorted Python file paths."""
+    targets: set[str] = set()
+    for raw in paths:
+        path = Path(raw)
+        if path.is_dir():
+            targets.update(item.as_posix() for item in path.rglob("*.py"))
+        elif path.is_file() and path.suffix == ".py":
+            targets.add(path.as_posix())
+        else:
+            raise SystemExit(f"error: no Python target at {raw}")
+    return sorted(targets)
+
+
+def all_lines_for(targets: list[str]) -> dict[str, set[int]]:
+    """Every line of each target file (for the nightly full-file run)."""
+    result: dict[str, set[int]] = {}
+    for target in targets:
+        text = Path(target).read_text(encoding="utf-8")
+        result[target] = set(range(1, len(text.splitlines()) + 1))
+    return result
+
+
 def changed_lines(base: str, head: str, paths: list[str]) -> dict[str, set[int]]:
     result = subprocess.run(
         ["git", "diff", "-U0", "--no-color", "--no-renames", f"{base}...{head}", "--", *paths],
@@ -211,14 +234,26 @@ def _run(command: str, timeout: int) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", required=True)
+    parser.add_argument("--base", help="base revision for diff-scoped mode")
     parser.add_argument("--head", default="HEAD")
+    parser.add_argument(
+        "--all-lines",
+        action="store_true",
+        help="mutate every line of --paths (nightly baseline) instead of only diff lines",
+    )
     parser.add_argument("--paths", nargs="+", default=["mining_fixer"])
     parser.add_argument("--test-cmd", default=f"{sys.executable} -m pytest -q -x")
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--exemptions", type=Path, default=DEFAULT_EXEMPTIONS)
     parser.add_argument("--ratchet", type=Path, default=DEFAULT_RATCHET)
+    parser.add_argument(
+        "--report-only",
+        action="store_true",
+        help="print survivors but exit 0 (nightly baseline before it becomes a gate)",
+    )
     args = parser.parse_args(argv)
+    if not args.all_lines and not args.base:
+        parser.error("--base is required unless --all-lines is set")
 
     exemptions = load_exemptions(args.exemptions)
     ratchet_error = ratchet_failure(len(exemptions), load_ratchet(args.ratchet))
@@ -238,7 +273,11 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    diff = changed_lines(args.base, args.head, args.paths)
+    diff = (
+        all_lines_for(python_targets(args.paths))
+        if args.all_lines
+        else changed_lines(args.base, args.head, args.paths)
+    )
     mutants: list[Mutant] = []
     for path, lines in sorted(diff.items()):
         if not path.endswith(".py") or not lines:
@@ -300,7 +339,7 @@ def main(argv: list[str] | None = None) -> int:
             f"in {args.exemptions}.",
             file=sys.stderr,
         )
-        return 1
+        return 0 if args.report_only else 1
     return 0
 
 

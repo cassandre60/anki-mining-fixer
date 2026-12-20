@@ -2,7 +2,18 @@
 
 from __future__ import annotations
 
-from mining_fixer.replan import ReplanQueue
+from dataclasses import FrozenInstanceError
+
+import pytest
+
+from mining_fixer.replan import ReplanQueue, ReplanRequest
+
+
+def test_replan_request_is_frozen():
+    request: ReplanRequest[str] = ReplanRequest(state=True)
+    attribute = "state"
+    with pytest.raises(FrozenInstanceError):
+        setattr(request, attribute, False)
 
 
 def test_first_request_starts_a_worker():
@@ -52,6 +63,23 @@ def test_a_burst_back_to_the_running_state_plans_once():
     shown, following = queue.finish(first.token, True, "plan-on")
     assert shown == "plan-on"  # still the newest request
     assert following is None
+
+
+def test_finish_releases_the_worker_for_the_other_state():
+    queue: ReplanQueue[str] = ReplanQueue()
+    first = queue.request(True)
+    queue.finish(first.token, True, "plan-on")
+    following = queue.request(False)
+    assert following.start is True
+
+
+def test_a_stale_finish_starts_the_newest_state_and_keeps_the_worker_busy():
+    queue: ReplanQueue[str] = ReplanQueue()
+    first = queue.request(True)
+    queue.request(False)
+    _shown, following = queue.finish(first.token, True, "plan-on")
+    assert following is not None and following.state is False and following.start is True
+    assert queue.request(False).start is False
 
 
 def test_a_failure_does_not_retry_the_same_state_but_starts_a_newer_one():
