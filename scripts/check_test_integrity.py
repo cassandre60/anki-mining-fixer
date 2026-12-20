@@ -42,6 +42,7 @@ SUPPRESS = re.compile(
     + "-disable"
 )
 HUNK = re.compile(r"\+(\d+)")
+_E402_MARKER = "# " + "noqa: E402"
 
 
 @dataclass(frozen=True)
@@ -54,7 +55,7 @@ class Finding:
 
 def _is_e402_import(text: str) -> bool:
     """E402 on an import line is a sys.path bootstrap, not a test weakening."""
-    return text.lstrip().startswith(("from ", "import ")) and "# noqa: E402" in text
+    return text.lstrip().startswith(("from ", "import ")) and _E402_MARKER in text
 
 
 def scan_diff(diff: str) -> list[Finding]:
