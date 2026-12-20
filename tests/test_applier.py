@@ -8,15 +8,26 @@ from __future__ import annotations
 
 import json
 import types
+from dataclasses import FrozenInstanceError
+
+import pytest
 
 from mining_fixer.applier import (
+    ApplyDecision,
+    FieldWrite,
     NoteState,
+    SkippedNote,
+    TagsWrite,
+    _string_list,
     build_run_log,
     decide,
     decide_undo,
+    decision_subset,
     latest_run_log_in,
+    merge_run_logs,
     run_after_editor_saved,
     run_log_records,
+    verify_writes,
 )
 from mining_fixer.matching import NoteRecord
 from mining_fixer.plan import (
@@ -109,6 +120,14 @@ def test_bold_markup_row_quotes_the_previous_value():
     decision = decide(plan, [(1, SENTENCE)], reader(states))
     assert decision.field_writes[0].old_value == "母は うつ病に。"
     assert decision.field_writes[0].new_value == "母は <b>うつ病</b>に。"
+
+
+def test_rerunning_an_already_applied_tag_row_is_a_noop():
+    plan = plan_of(write(1, "tags", OP_ADD_TAGS, "yomitan", "asbplayer yomitan"))
+    states = {1: state({}, tags={"yomitan", "asbplayer"})}
+    decision = decide(plan, [(1, "tags")], reader(states))
+    assert decision.row_count() == 0
+    assert [(s.note_id, s.reason) for s in decision.skipped] == [(1, "already applied")]
 
 
 def test_tags_are_only_ever_added():
@@ -585,3 +604,118 @@ def test_merged_multi_pass_log_undoes_the_whole_apply(tmp_path):
     restored = {write.field: write.new_value for write in undo.field_writes}
     assert restored == {"Sentence": "a", "Picture": ""}
     assert list(undo.tags_writes[0].new_tags) == []  # back to the pre-Apply tags
+
+
+def test_apply_decision_value_objects_are_frozen():
+    values = [
+        (NoteState(fields={}, tags=frozenset()), "fields"),
+        (FieldWrite(1, "Sentence", "fill", "", "x"), "field"),
+        (TagsWrite(1, "add_tags", (), ()), "new_tags"),
+        (SkippedNote(1, "reason", ()), "reason"),
+    ]
+    for value, attribute in values:
+        with pytest.raises(FrozenInstanceError):
+            setattr(value, attribute, None)
+
+
+def test_decision_subset_keeps_only_requested_notes_in_every_row_kind():
+    decision = ApplyDecision(
+        field_writes=[
+            FieldWrite(1, "Sentence", "fill", "", "a"),
+            FieldWrite(2, "Sentence", "fill", "", "b"),
+        ],
+        tags_writes=[
+            TagsWrite(1, "add_tags", (), ("a",)),
+            TagsWrite(2, "add_tags", (), ("b",)),
+        ],
+        skipped=[
+            SkippedNote(1, "reason", ()),
+            SkippedNote(2, "reason", ()),
+        ],
+    )
+    subset = decision_subset(decision, [1])
+    assert [w.note_id for w in subset.field_writes] == [1]
+    assert [w.note_id for w in subset.tags_writes] == [1]
+    assert [s.note_id for s in subset.skipped] == [1]
+
+
+def test_verify_writes_reports_tags_that_did_not_land():
+    decision = ApplyDecision(tags_writes=[TagsWrite(1, "add_tags", ("old",), ("new",))])
+    problems = verify_writes(decision, lambda nid: _state(nid, {}, tags=("wrong",)))
+    assert any("tags:" in problem for problem in problems)
+
+
+def test_merge_run_logs_keeps_header_three_pass_order_and_literal_unicode(tmp_path):
+    def log(name, records, **header):
+        path = tmp_path / name
+        path.write_text(
+            json.dumps({"kind": "batch", **header, "records": records}),
+            encoding="utf-8",
+        )
+        return path
+
+    first = log(
+        "run-1.json",
+        [
+            {
+                "note_id": 1,
+                "fields": [{"field": "Sentence", "prior": "あ", "applied": "い"}],
+                # tags keys absent: the merge defaults them to empty lists
+            }
+        ],
+    )
+    second = log(
+        "run-2.json",
+        [
+            {
+                "note_id": 1,
+                "fields": [{"field": "Sentence", "prior": "い", "applied": "う"}],
+                "tags_applied": ["t"],
+                "tags_prior": [],
+            }
+        ],
+    )
+    third = log(
+        "run-3.json",
+        [
+            {
+                "note_id": 1,
+                "fields": [{"field": "Picture", "prior": "", "applied": "p"}],
+                "tags_applied": ["t", "u"],
+                "tags_prior": ["t"],
+            }
+        ],
+    )
+    merge_run_logs([first, second, third])
+    assert not first.exists() and not second.exists()
+    raw = third.read_text(encoding="utf-8")
+    assert "あ" in raw  # ensure_ascii=False keeps readable unicode
+    merged = json.loads(raw)
+    assert merged["kind"] == "batch"
+    record = merged["records"][0]
+    fields = {change["field"]: change for change in record["fields"]}
+    assert fields["Sentence"]["prior"] == "あ"
+    assert fields["Sentence"]["applied"] == "う"
+    assert record["tags_applied"] == ["t", "u"]
+
+
+def test_merge_run_logs_leaves_a_single_or_corrupt_log_untouched(tmp_path):
+    corrupt = tmp_path / "run-only.json"
+    corrupt.write_text("{not json", encoding="utf-8")
+    merge_run_logs([corrupt])
+    assert corrupt.read_text(encoding="utf-8") == "{not json"
+
+
+def test_string_list_refuses_strings_and_bytes():
+    assert _string_list("abc") == []
+    assert _string_list(b"abc") == []
+    assert _string_list(["a", 1]) == ["a", "1"]
+
+
+def test_decide_undo_ignores_non_sequence_fields_even_if_iterable():
+    record = {
+        "note_id": 1,
+        "fields": iter([{"field": "Sentence", "prior": "", "applied": "x"}]),
+    }
+    undo = decide_undo([record], reader({1: state({"Sentence": "x"})}))
+    assert undo.row_count() == 0
