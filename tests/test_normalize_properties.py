@@ -5,7 +5,12 @@ from __future__ import annotations
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from mining_fixer.normalize import REPAIR_RULES, repair_sentence, strip_renderable
+from mining_fixer.normalize import (
+    REPAIR_RULES,
+    detect_inline_readings,
+    repair_sentence,
+    strip_renderable,
+)
 
 TOKENS = [
     "あ",
@@ -57,6 +62,35 @@ TOKENS = [
 
 TEXT = st.lists(st.sampled_from(TOKENS), max_size=12).map("".join)
 RULES = st.lists(st.sampled_from(REPAIR_RULES), unique=True).map(tuple)
+INLINE_TOKENS = [
+    "本町",
+    "(ほんちゅう)",
+    "（ほんちょう）",
+    "(笑)",
+    "(て)",
+    "<b>",
+    "</b>",
+    " ",
+    "<br>",
+    "あ",
+    "漢字",
+    "[TV]",
+    "[たん]",
+    "テスト",
+    "。",
+    "・",
+    "ー",
+    "!",
+    "a",
+]
+INLINE_TEXT = st.lists(st.sampled_from(INLINE_TOKENS), max_size=10).map("".join)
+
+
+@settings(max_examples=200, deadline=None)
+@given(text=INLINE_TEXT)
+def test_detect_inline_readings_is_idempotent(text: str) -> None:
+    cleaned, _annotations = detect_inline_readings(text)
+    assert detect_inline_readings(cleaned) == (cleaned, [])
 
 
 @settings(max_examples=200, deadline=None)
@@ -74,6 +108,15 @@ def test_repair_sentence_is_idempotent(text: str, rules: tuple[str, ...]) -> Non
 def test_flatten_div_blocks_preserves_visible_text(text: str) -> None:
     new, _applied = repair_sentence(text, ("flatten-div-blocks",))
     assert strip_renderable(new) == strip_renderable(text)
+
+
+def test_detect_inline_readings_removes_adjacent_readings_in_one_call() -> None:
+    # Regression from the property: the second reading is adjacent to the
+    # first, not to a kanji run, so one pass left it for the next call.
+    cleaned, annotations = detect_inline_readings("本町(ほんちゅう)(ほんちゅう)")
+    assert cleaned == "本町"
+    assert [ann["reading"] for ann in annotations] == ["ほんちゅう", "ほんちゅう"]
+    assert detect_inline_readings(cleaned) == (cleaned, [])
 
 
 def test_repair_sentence_completes_exposed_tail_cleanup_in_one_call() -> None:

@@ -748,7 +748,9 @@ first, with the reason.
     of at least two kana and at most three per kanji. A one-kanji run is
     refused (in this deck it is almost always a truncated name fragment:
     `浦(みうら)` from 三浦), as are `(笑)`-style kanji asides, Latin, and
-    anything not adjacent. Both `()` and `（）` are accepted. Idempotent.
+    anything not adjacent. Both `()` and `（）` are accepted. Detection
+    repeats until no annotation remains, so adjacent readings
+    (`本町(ほんちゅう)(ほんちゅう)`) are both removed in one call; idempotent.
   - **The span merge is alignment-exact**: the base may be split by the
     engine's own spacing (`炭[たん] 治郎[じろう]`) and is merged; a base that
     would cut *inside* one engine reading

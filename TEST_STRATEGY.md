@@ -392,7 +392,9 @@ and PR; the loader/dedupe and both classes are pinned by
 - **Inline show-specific readings** (issue #9, issue #20) are pinned in
   `tests/test_normalize.py` (`detect_inline_readings` strips the annotation
   and keeps the deck's `<b>` markup, accepts ASCII and full-width parens,
-  refuses a one-kanji run and `(笑)`-style asides, is idempotent;
+  refuses a one-kanji run and `(笑)`-style asides, is idempotent — with
+  `tests/test_normalize_properties.py` fuzzing repeated/adjacent annotations
+  and pinning `本町(ほんちゅう)(ほんちゅう)` in one call;
   `override_furigana_reading` merges an engine span the MeCab spacing split
   (`炭[たん] 治郎[じろう]` → `炭治郎[たんじろう]`) with every other span
   byte-identical, refuses to cut inside one engine reading
