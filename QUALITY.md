@@ -156,10 +156,15 @@ first, with the reason.
   from every ruby ("Sentence (furigana)") call site, so the ruby and every
   other field keep the bar — "only inside the sentence field, not
   everywhere". Added also: `strip-dash-variants` (em dash U+2014, en dash
-   U+2013 and box-drawing U+2500 used as the same line-tail continuation
-   marker — 128 such tails in the 2026-12-07 census; **tail-anchored only**,
-   so a mid-line dash such as `「——本日は」` stays as mined; owner report
-   2026-12-07, issue #51; Sentence-field scoped like `strip-dash`).
+   U+2013, box-drawing U+2500 and the two-/three-em dashes U+2E3A / U+2E3B
+   used as the same line-tail continuation marker — 128 such tails in the
+   2026-12-07 census; **tail-anchored only**, so a mid-line dash such as
+   `「——本日は」` stays as mined; owner report 2026-12-07, issue #51; the
+   two-em dash added on the owner's 2026-12-20 report, card 1739565353435,
+   where one episode's dump used U+2E3A and eight cards of that scene kept
+   it because the class did not list the character — the planner queues no
+   row when a rule changes nothing, so the dash survived silently;
+   Sentence-field scoped like `strip-dash`).
    Added also: `strip-nbsp` (non-breaking spaces — `&nbsp;` and
   `\u00a0` — dumped during web/subtitle mining; converts to a single space
   between Latin/digit tokens, strips when adjacent to CJK or Japanese
@@ -199,8 +204,8 @@ first, with the reason.
   (`cloze-body`) occurs. The transformation is idempotent. By owner
   decision (2026-11-16) the dimension runs by default: the tool fixes on
   its own (`batch_repair_sentence: true`, rules `flatten-div-blocks`,
-  `strip-arrows`, `join-speaker-lines`, `strip-dash`, `strip-nbsp`,
-   `normalize-parens`, `strip-inline-readings`); the
+  `strip-arrows`, `join-speaker-lines`, `strip-dash`, `strip-dash-variants`,
+  `strip-nbsp`, `normalize-parens`, `strip-inline-readings`); the
   config key remains the escape hatch to switch it off, and every guard
   above still applies.
 - **Q-D11 — Furigana regeneration uses Japanese Support as the only
