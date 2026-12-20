@@ -3274,8 +3274,11 @@ def test_an_empty_definition_is_filled_from_the_newest_duplicate():
         extended="<div>donor extended gloss</div>",
     )
     # The captured card keeps a non-empty Extended definition while its plain
-    # Definition is blank; only the plain field may be filled.
-    target = duplicate_card(1_796_829_009_791, "", extended="<div>target extended gloss</div>")
+    # Definition is blank; only the plain field may be filled. The Extended
+    # text shares the donor's script, so the newest donor's Japanese gloss
+    # can prove it adds content beyond it (a cross-script Extended gloss
+    # could not be compared — see the 去年 cases below).
+    target = duplicate_card(1_796_829_009_791, "", extended="<div>別の拡張定義</div>")
     plan = build_plan([target, older, newest], CFG, scope_note_ids=[target.note_id])
     rows = _definition_rows(plan, target.note_id)
     assert len(rows) == 1
@@ -3337,6 +3340,67 @@ def test_a_redundant_newest_duplicate_is_skipped_for_an_informative_older_one():
     assert len(rows) == 1
     assert rows[0].source_note_id == older.note_id
     assert rows[0].new_value == "bright red"
+
+
+def test_a_cross_script_duplicate_does_not_fill_over_a_japanese_extended_gloss():
+    # Owner report 2026-12-20 (note 1741723764412, 去年): the card's plain
+    # Definition was blank and its Extended definition carried the Daijirin
+    # gloss 今の年の前の年。昨年。「━の正月」, which the template renders as
+    # the primary meaning. The newest duplicate's Japanese gloss adds
+    # nothing beyond it, so it was correctly skipped — but the older
+    # duplicate's English "last year (colloquial)" was then treated as new
+    # content merely because Latin tokens never overlap Japanese bigrams.
+    # Cross-script novelty proves nothing: no Definition row is planned.
+    extended = "<div>(大辞林 第四版) 今の年の前の年。昨年。「━の正月」</div>"
+    newest = duplicate_card(
+        1_725_795_697_594,
+        "<div><div>今の年の前の年。昨年。<div>「━の正月」</div></div></div>",
+        expr="去年",
+        reading="きょねん",
+    )
+    older = duplicate_card(
+        1_708_637_440_131, "last year (colloquial)", expr="去年", reading="きょねん"
+    )
+    target = duplicate_card(
+        1_741_723_764_412, "", expr="去年", reading="きょねん", extended=extended
+    )
+    records = [target, newest, older]
+    plan = build_plan(records, CFG, scope_note_ids=[target.note_id])
+    assert _definition_rows(plan, target.note_id) == []
+    # Selecting a duplicate must not add the card to the scope either.
+    assert expand_scope_with_definition_duplicates(records, CFG, [older.note_id]) == [older.note_id]
+
+
+def test_a_single_cross_script_duplicate_does_not_fill_over_the_extended_gloss():
+    # The same blind spot with only one donor, in both directions: an
+    # English gloss over a Japanese Extended gloss, and a Japanese gloss
+    # over an English-only Extended gloss, each demote the card's own
+    # gloss while the token comparison cannot show they add anything.
+    japanese_extended = "<div>今の年の前の年。昨年。</div>"
+    english_donor = duplicate_card(
+        1_708_637_440_131, "last year (colloquial)", expr="去年", reading="きょねん"
+    )
+    japanese_target = duplicate_card(
+        1_741_723_764_412, "", expr="去年", reading="きょねん", extended=japanese_extended
+    )
+    plan = build_plan(
+        [japanese_target, english_donor], CFG, scope_note_ids=[japanese_target.note_id]
+    )
+    assert _definition_rows(plan, japanese_target.note_id) == []
+
+    english_extended = (
+        '<div class="yomitan-glossary">adjective<ol><li>red</li><li>crimson</li></ol></div>'
+    )
+    japanese_donor = duplicate_card(
+        1_724_415_847_619, "赤色である。", expr="赤い", reading="あかい"
+    )
+    english_target = duplicate_card(
+        1_732_041_617_880, "", expr="赤い", reading="あかい", extended=english_extended
+    )
+    plan = build_plan(
+        [english_target, japanese_donor], CFG, scope_note_ids=[english_target.note_id]
+    )
+    assert _definition_rows(plan, english_target.note_id) == []
 
 
 def test_a_shell_extended_definition_does_not_block_the_duplicate_fill():

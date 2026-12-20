@@ -1003,6 +1003,33 @@ below, never as silent scope creep inside a coding session.
   tests, fail pre-fix). No collection edit; restart Anki and re-preview
   the card to see `<b>しかと</b>`.
 
+- **T71 — A cross-script duplicate gloss never fills over the card's own
+  Extended gloss (owner report 2026-12-20, card 1741723764412, 去年;
+  `PLAN_VERSION` 19→20).** The card's plain `Definition` was blank and its
+  `Extended definition` carried the Daijirin gloss
+  今の年の前の年。昨年。「━の正月」, which the template renders as the
+  primary meaning. Q-D18's redundancy gate worked as designed for the
+  newest duplicate (1725795697594, the same Japanese gloss — correctly
+  skipped), but then fell through to the older duplicate (1708637440131):
+  its English `last year (colloquial)` tokens are all absent from the
+  Japanese bigrams, so plain token-set inclusion read a vocabulary
+  mismatch as added content and planned a checked fill that demoted the
+  Daijirin gloss to the hidden detail section. The gate is now
+  script-aware: `normalize.gloss_adds_content_beyond` counts a novel
+  token only in a script the Extended gloss itself uses (Latin vs CJK),
+  so cross-script novelty proves nothing in either direction and plain
+  stays blank for the template to render the Extended gloss — the
+  owner's first acceptable outcome; copying the Japanese gloss into
+  plain would also have demoted the same Extended text, as in T66.
+  Pinned in `tests/test_plan.py` (the 去年 replica — no row and no scope
+  addition — and the single-donor case in both script directions; both
+  fail pre-fix) and `tests/test_normalize.py`
+  (`test_gloss_adds_content_beyond_is_script_aware`). QUALITY Q-D18,
+  TEST_STRATEGY and ARCHITECTURE amended. Verified against the live
+  trio read-only: the target now plans no `Definition` write (only its
+  self-derived `reading`). No collection edit; restart Anki to pick up
+  the change.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

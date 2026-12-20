@@ -492,7 +492,16 @@ first, with the reason.
     token the Extended gloss lacks still fills, checked, exactly as before;
     a shell/junk `Extended definition` renders nothing and never blocks the
     fill. The same gate sits in `_duplicate_definition_donor`, so scope
-    expansion never adds a card the rule would leave unfixed;
+    expansion never adds a card the rule would leave unfixed. Added content
+    is judged script-aware (`normalize.gloss_adds_content_beyond`): a novel
+    token counts only in a script the Extended gloss itself uses, because
+    Latin tokens can never appear in a Japanese-only gloss and CJK bigrams
+    never in an English-only one — cross-script novelty is a vocabulary
+    mismatch, not evidence of added content (owner report 2026-12-20:
+    note 1741723764412, 去年 — the newest duplicate's Japanese gloss was
+    correctly skipped as redundant, then the older duplicate's English
+    `last year (colloquial)` filled over the card's Daijirin Extended
+    gloss; with plain left blank the template renders that gloss);
   - every donor value passes `eligible_source` (Q-D8), and the copied value
     is edge-trimmed with `trim_definition_line_breaks`, so the next pass has
     no leftover trim (Q-A2);
@@ -550,8 +559,13 @@ first, with the reason.
   `test_a_duplicate_definition_that_adds_nothing_over_the_extended_gloss_is_not_copied`
   (the 赤い replica: no row, and the scope expansion does not add the card),
   `test_a_redundant_newest_duplicate_is_skipped_for_an_informative_older_one`,
-  `test_a_shell_extended_definition_does_not_block_the_duplicate_fill`, and
-  the `test_gloss_content_tokens_*` tokenizer cases in `tests/test_normalize.py`,
+  `test_a_shell_extended_definition_does_not_block_the_duplicate_fill`,
+  `test_a_cross_script_duplicate_does_not_fill_over_a_japanese_extended_gloss`
+  (the 去年 replica: no row, and the scope expansion does not add the card),
+  `test_a_single_cross_script_duplicate_does_not_fill_over_the_extended_gloss`
+  (both script directions), and
+  the `test_gloss_content_tokens_*` / `test_gloss_adds_content_beyond_is_script_aware`
+  tokenizer cases in `tests/test_normalize.py`,
   the reviewer bounded-read wiring in `tests/test_background_plan.py`,
   the chip naming in `tests/test_reviewer_status.py`, and the
   preview wiring in `tests/test_preview_scope.py`.

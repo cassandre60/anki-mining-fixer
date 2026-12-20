@@ -58,7 +58,10 @@ def _card(note_id: int, definition: str) -> NoteRecord:
             "Expression": "縁",
             "reading": "えん",
             "Definition": definition,
-            "Extended definition": "<div>extended gloss stays put</div>",
+            # Japanese, like the newest donor's gloss, so that gloss can
+            # prove it adds content beyond it (script-aware gate, Q-D18);
+            # the field itself is never written.
+            "Extended definition": "<div>別の拡張定義</div>",
             "Sentence": "",
             "Source": "",
         },

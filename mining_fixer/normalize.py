@@ -43,6 +43,7 @@ __all__ = [
     "furigana_base_matches",
     "furigana_format_matches",
     "gloss_content_tokens",
+    "gloss_adds_content_beyond",
     "strip_furigana_annotation_space",
     "word_key",
     "strip_renderable",
@@ -506,7 +507,12 @@ def trim_definition_line_breaks(value: str) -> str:
 # already lists "adjective … red crimson scarlet …" adds nothing. The
 # comparison is token-set inclusion, deliberately conservative: a donor is
 # redundant only when *every* content token it carries already appears in the
-# Extended gloss.
+# Extended gloss. Inclusion is only meaningful within a script, so a novel
+# token counts as added content only in a script the Extended gloss itself
+# uses (`gloss_adds_content_beyond`): Latin words can never appear in a
+# Japanese-only gloss, and their absence there proves nothing about what
+# they mean (owner report 2026-12-20, note 1741723764412 — "last year
+# (colloquial)" over a Daijirin gloss).
 
 _BRACKET_READING_RE = re.compile(r"\[[^\[\]]*\]")
 _LATIN_WORD_RE = re.compile(r"[a-z]+")
@@ -535,6 +541,30 @@ def gloss_content_tokens(value: str) -> frozenset[str]:
         else:
             tokens.update(run[i : i + 2] for i in range(len(run) - 1))
     return frozenset(tokens)
+
+
+def _gloss_token_is_cjk(token: str) -> bool:
+    return bool(_CJK_RUN_RE.search(token))
+
+
+def gloss_adds_content_beyond(value: str, extended_tokens: frozenset[str]) -> bool:
+    """True when `value` carries a content token `extended_tokens` lacks.
+
+    A novel token counts only in a script the Extended gloss also uses:
+    Latin tokens never occur in a Japanese-only gloss (and CJK bigrams
+    never occur in an English-only one), so cross-script novelty is a
+    vocabulary mismatch, not evidence the donor gloss adds anything —
+    the two glosses may simply be translations of each other. Pure.
+    """
+    extended_has_cjk = any(_gloss_token_is_cjk(token) for token in extended_tokens)
+    extended_has_latin = any(not _gloss_token_is_cjk(token) for token in extended_tokens)
+    for token in gloss_content_tokens(value) - extended_tokens:
+        if _gloss_token_is_cjk(token):
+            if extended_has_cjk:
+                return True
+        elif extended_has_latin:
+            return True
+    return False
 
 
 # --- sentence repair (bulk-fix dimension 2: subtitle noise) -----------------

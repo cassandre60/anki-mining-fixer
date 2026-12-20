@@ -169,7 +169,13 @@ not have and must never be given.
   `Extended definition` is skipped for the next donor (the 赤い replica:
   `test_a_duplicate_definition_that_adds_nothing_over_the_extended_gloss_is_not_copied`,
   plus the informative-older-donor and shell-Extended cases; the token-set
-  comparison itself is pinned in `tests/test_normalize.py`).
+  comparison itself is pinned in `tests/test_normalize.py`). The comparison
+  is script-aware (the 去年 replica, note 1741723764412:
+  `test_a_cross_script_duplicate_does_not_fill_over_a_japanese_extended_gloss`
+  and `test_a_single_cross_script_duplicate_does_not_fill_over_the_extended_gloss`
+  in both directions, plus `test_gloss_adds_content_beyond_is_script_aware`):
+  cross-script novelty proves no added content, so plain stays blank and
+  the template renders the Extended gloss.
   The shell-clear → fill sequence converges in the same Apply.
   Selecting any card of the word grows the scope to its raw-empty **and
   shell-`Definition`** duplicates with a donor (badge `word-duplicate`,
