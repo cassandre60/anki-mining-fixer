@@ -79,6 +79,17 @@ def test_non_test_file_suppression_is_reported():
     ]
 
 
+def test_e402_import_suppression_is_a_bootstrap_not_a_weakening():
+    diff = (
+        "--- a/scripts/example.py\n"
+        "+++ b/scripts/example.py\n"
+        "@@ -1,1 +1,2 @@\n"
+        " sys.path.insert(0, root)\n"
+        "+from mining_fixer.plan import build_plan  # " + "noqa: E402\n"
+    )
+    assert _CHECK.scan_diff(diff) == []
+
+
 def test_markdown_mentioning_a_suppression_is_not_code():
     diff = (
         "--- a/TEST_STRATEGY.md\n"
