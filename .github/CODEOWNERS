@@ -5,3 +5,5 @@
 /TEST_STRATEGY.md @cassandre60
 /.github/ @cassandre60
 /scripts/check_test_integrity.py @cassandre60
+/scripts/check_mutation_gate.py @cassandre60
+/.gates/ @cassandre60
