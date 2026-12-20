@@ -20,6 +20,7 @@ dist/
 !mining_fixer/manifest.json
 !tests/fixtures/*.json
 !.gates/mutation-exemptions.json
+!.gates/mutation-ratchet.json
 
 # Dev-install artefacts: Anki writes these into the add-on folder when the
 # package is symlinked into addons21/ for testing.

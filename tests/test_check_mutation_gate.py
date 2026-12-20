@@ -51,6 +51,26 @@ def test_apply_mutant_changes_only_the_token_span():
     assert _CHECK._apply_mutant(source, mutant) == "def f(a, b):\n    return a < b\n"
 
 
+def test_ratchet_accepts_the_baseline_and_rejects_growth():
+    assert _CHECK.ratchet_failure(0, 0) is None
+    assert _CHECK.ratchet_failure(1, 1) is None
+    message = _CHECK.ratchet_failure(2, 1)
+    assert message is not None and "ratchet" in message
+
+
+def test_load_ratchet_reads_the_protected_limit(tmp_path: Path):
+    path = tmp_path / "ratchet.json"
+    path.write_text(json.dumps({"max_exemptions": 2}), encoding="utf-8")
+    assert _CHECK.load_ratchet(path) == 2
+    path.write_text(json.dumps({"max_exemptions": -1}), encoding="utf-8")
+    try:
+        _CHECK.load_ratchet(path)
+    except SystemExit as exc:
+        assert "non-negative" in str(exc)
+    else:
+        raise AssertionError("negative ratchet should fail")
+
+
 def test_load_exemptions_requires_a_reason(tmp_path: Path):
     path = tmp_path / "exemptions.json"
     path.write_text(

@@ -45,6 +45,7 @@ TOKEN_MUTATIONS: dict[str, tuple[str, ...]] = {
     "False": ("True",),
 }
 DEFAULT_EXEMPTIONS = Path(".gates/mutation-exemptions.json")
+DEFAULT_RATCHET = Path(".gates/mutation-ratchet.json")
 
 
 @dataclass(frozen=True)
@@ -167,6 +168,32 @@ def load_exemptions(path: Path) -> dict[tuple[str, int, str, str], str]:
     return exemptions
 
 
+def load_ratchet(path: Path) -> int:
+    """Load the protected maximum number of mutation exemptions."""
+    if not path.exists():
+        return 0
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"error: {path} is not valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise SystemExit(f"error: {path} must contain a JSON object")
+    value = data.get("max_exemptions")
+    if not isinstance(value, int) or value < 0:
+        raise SystemExit(f"error: {path} needs a non-negative integer max_exemptions")
+    return value
+
+
+def ratchet_failure(exemption_count: int, max_exemptions: int) -> str | None:
+    """Return a failure message when the exemption list has grown."""
+    if exemption_count <= max_exemptions:
+        return None
+    return (
+        f"mutation exemptions grew to {exemption_count} (ratchet {max_exemptions}); "
+        "justify the addition by updating the protected mutation-ratchet.json"
+    )
+
+
 def _run(command: str, timeout: int) -> int:
     try:
         result = subprocess.run(
@@ -190,9 +217,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--test-cmd", default=f"{sys.executable} -m pytest -q -x")
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--exemptions", type=Path, default=DEFAULT_EXEMPTIONS)
+    parser.add_argument("--ratchet", type=Path, default=DEFAULT_RATCHET)
     args = parser.parse_args(argv)
 
     exemptions = load_exemptions(args.exemptions)
+    ratchet_error = ratchet_failure(len(exemptions), load_ratchet(args.ratchet))
+    if ratchet_error is not None:
+        print(f"error: {ratchet_error}", file=sys.stderr)
+        return 2
     dirty = subprocess.run(
         ["git", "status", "--porcelain", "--", *args.paths],
         capture_output=True,
