@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
+
+import pytest
+
 from mining_fixer.batch import (
+    BatchSelection,
+    LeftAlone,
     allowed_ops,
     default_ops,
     select,
@@ -34,6 +40,30 @@ def w(note_id, field, op, old="", new="value", checked=True, group=None, badges=
         badges=badges,
         group_id=group,
     )
+
+
+def test_batch_reporting_value_objects_are_frozen():
+    values = [
+        (LeftAlone(1, "reason"), "reason"),
+        (BatchSelection(), "rows"),
+    ]
+    for value, attribute in values:
+        with pytest.raises(FrozenInstanceError):
+            setattr(value, attribute, None)
+
+
+def test_reason_counts_accumulates_duplicate_reasons():
+    selection = BatchSelection(
+        left_alone=(LeftAlone(1, "same"), LeftAlone(2, "same"), LeftAlone(3, "other"))
+    )
+    assert selection.reason_counts() == {"same": 2, "other": 1}
+
+
+def test_a_guarded_non_text_row_does_not_mark_the_sentence_left_alone():
+    plan = Plan(writes=(w(1, "Picture", OP_FILL, "", "<img>", checked=False, badges=("guard",)),))
+    selection = select(plan, allowed_ops())
+    assert selection.rows == ()
+    assert selection.sentences_left_alone == 0
 
 
 def test_the_default_policy_is_lossless():
