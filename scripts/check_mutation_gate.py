@@ -20,9 +20,11 @@ import argparse
 import ast
 import io
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import tokenize
 from dataclasses import dataclass
 from pathlib import Path
@@ -218,17 +220,28 @@ def ratchet_failure(exemption_count: int, max_exemptions: int) -> str | None:
 
 
 def _run(command: str, timeout: int) -> int:
-    try:
-        result = subprocess.run(
-            command,
-            shell=True,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return 1  # a hang is a detected mutant
+    # A mutant and its restored source often have the same size and mtime
+    # second; a cached .pyc would let a later test run load the wrong
+    # bytecode. Give every invocation a fresh bytecode prefix and forbid
+    # writing bytecode.
+    with tempfile.TemporaryDirectory(prefix="mutation-pyc-") as cache_dir:
+        env = {
+            **os.environ,
+            "PYTHONPYCACHEPREFIX": cache_dir,
+            "PYTHONDONTWRITEBYTECODE": "1",
+        }
+        try:
+            result = subprocess.run(
+                command,
+                shell=True,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+                env=env,
+            )
+        except subprocess.TimeoutExpired:
+            return 1  # a hang is a detected mutant
     return result.returncode
 
 

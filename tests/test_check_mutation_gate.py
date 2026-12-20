@@ -69,6 +69,14 @@ def test_all_lines_for_covers_every_line():
     }
 
 
+def test_run_disables_bytecode_writes():
+    command = (
+        f'{sys.executable} -c "import sys; '
+        'raise SystemExit(0 if sys.flags.dont_write_bytecode else 1)"'
+    )
+    assert _CHECK._run(command, 10) == 0
+
+
 def test_ratchet_accepts_the_baseline_and_rejects_growth():
     assert _CHECK.ratchet_failure(0, 0) is None
     assert _CHECK.ratchet_failure(1, 1) is None
