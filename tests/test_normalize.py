@@ -352,6 +352,13 @@ def test_repair_join_does_not_cross_a_blank_line():
     new, applied = repair_sentence("微かな<br>(So dark)<br>手を", ALL_RULES)
     assert applied == ("normalize-parens", "join-speaker-lines")
     assert new == "微かな<br>（So dark）手を"
+    # Without normalize-parens the ASCII branch of the join limit is used;
+    # a seven-character tag is still a speaker tag (the 2026-12-20 audit
+    # found a {1,4} mutant survived because only the full-width branch was
+    # exercised).
+    new, applied = repair_sentence("(So dark)<br>手を", ("join-speaker-lines",))
+    assert applied == ("join-speaker-lines",)
+    assert new == "(So dark)手を"
 
 
 def test_repair_join_keeps_the_break_after_a_mid_line_parenthetical():
@@ -430,6 +437,42 @@ def test_normalize_parens_leaves_long_speaker_as_is():
     # not a speaker tag and stays as mined.
     text = "(とても長い補足の文章でここはタグではない)"
     assert repair_sentence(text, ALL_RULES) == (text, ())
+
+
+def test_normalize_parens_plain_limit_is_sixteen_characters():
+    # The limit is inclusive: a 16-character name is a speaker tag, a
+    # 17-character one is not. Both sides of the boundary are pinned; the
+    # 2026-12-20 audit found the 16/17 mutants survived.
+    for visible, changes in ((16, True), (17, False)):
+        name = "あ" * visible
+        text = "(" + name + ")本文"
+        new, applied = repair_sentence(text, ALL_RULES)
+        assert (applied == ("normalize-parens",)) is changes, visible
+        assert new == ("（" + name + "）本文" if changes else text), visible
+        assert repair_sentence(new, ALL_RULES) == (new, ())
+
+
+def test_normalize_parens_ruby_limit_measures_visible_not_markup():
+    # Ruby readings inflate the raw inner text: ``[か]`` adds three characters
+    # that render as nothing. The 16/17 boundary is on the visible name, not
+    # on the annotated form; both sides are pinned.
+    for visible, changes in ((16, True), (17, False)):
+        name = "あ" * visible + "[か]"
+        text = "(" + name + ")本文"
+        new, applied = repair_sentence(text, ALL_RULES, for_ruby=True)
+        assert (applied == ("normalize-parens",)) is changes, visible
+        assert new == ("（" + name + "）本文" if changes else text), visible
+        assert repair_sentence(new, ALL_RULES, for_ruby=True) == (new, ())
+
+
+def test_normalize_parens_ruby_keeps_a_padding_only_tag_shape():
+    # A tag that is only padding is never length-refused: its inner shape is
+    # kept (the same rule as a padding-only plain tag), only the parens
+    # become Japanese-style.
+    text = "(   )本文"
+    new, applied = repair_sentence(text, ALL_RULES, for_ruby=True)
+    assert applied == ("normalize-parens",)
+    assert new == "（   ）本文"
 
 
 def test_normalize_parens_leaves_unbalanced_as_is():

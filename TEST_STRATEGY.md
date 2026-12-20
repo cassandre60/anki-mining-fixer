@@ -22,11 +22,30 @@ and moves outward only when it needs more of the real world.
 | **Ring 1 — golden acceptance** (`tests/test_golden_scene.py`) | The pipeline must reproduce the author's real manual fix (診察, from scene 至急) **byte-for-byte on all five fields** plus the tag union, from a frozen fixture (`tests/fixtures/golden_scene.json`). This is the anchor: if it moves, behaviour moved. | Local + CI | ms |
 | **Ring 2 — add-on contracts** (`tests/test_addon_load.py`, `test_background_plan.py`, `test_preview_model.py`, `test_open_note_in_browser.py`) | Imports the package *the way Anki does* (folder name → package, stubbed `aqt`), asserting the Tools entries are added once, the banner reports the packaged version, a missing main window does not raise, the settings action fires its opener, and the Browser context-menu action appears **only** when notes are selected (ids captured when the menu opened). Also pins the background planning adapter (`QueryOp` wiring, record-snapshot copy, synchronous fallback) and the Browser-opening adapter behind a batch glance-row click (`open_note_in_browser`: `DialogManager.open` with a note-id search and first-card selection, nothing written, failures return `None`), and, where real PyQt6 is installed, the preview table model's check state, manual overrides and filtering, and the Reviewer control wiring: the card filter/bridge/question/answer hooks are registered, the control is rendered for `reviewAnswer` and only for a front-broken card on `reviewQuestion` of the configured note type, a back-only or neighbour-only cached status stays off the question, hidden for clean/locked cards (nothing inserted), the answer hook requests the status, visible for a cached needs status (floating bottom-right, no layout space), kept visible after a fix on the side that was clicked, the question redraw passes both sides to `_showQuestion`, and only a bridge message naming the current card is routed. Catches "add-on failed to load", menu-wiring and re-plan regressions. | Local + CI (the PyQt6 model test skips without Anki) | ms |
 | **Ring 3 — real-collection verification** (ad-hoc scripts, not committed as tests) | Apply + undo against a **copy** of the real collection (every checked write lands verbatim, guarded-only notes untouched, undo restores exactly); the audit builder's `--last`/`--note-id` scope and package round-trip; the entry point against the real `aqt` package. A live-GUI pass is manual: apply from the Browser selection, then close the Browser and quit Anki, watching the debug console — Anki's legacy-editor teardown has its own known crash (see `AGENTS.md`), and no headless harness here reproduces the Browser's save/close path reliably. The Reviewer control is the same kind of manual pass: on a collection **copy**, review a clean card and confirm nothing is drawn, then an actionable card and confirm the bottom-right chip appears; click it and confirm the fixed fields stay on the answer with a **Fixed ✓** chip, a second click writes nothing, `Tools → Mining Fixer: undo last run` restores exactly, and no MeCab process accumulates across cards. Also review a front-broken card (missing bold target, fragment sentence) and confirm the chip is on the **question** before the answer is revealed and fixes it in place, while a card whose only work is back-side or neighbour-side shows nothing on the question. Question-side pass confirmed on the author's machine, 2026-12-06. The settings window is another manual pass: open it, toggle the reviewer control and a fixing dimension, save, confirm the next card/run obeys the new values, then restore defaults and cancel to confirm nothing is written until Save. | Author's machine, on demand | seconds–minutes |
-| **Ring 4 — CI gate** (`.github/workflows/tests.yml`) | `ruff check` + `ruff format --check` + `pyright` + the whole suite on every push and PR, with **no Anki installed**. Green exit code is the gate. | GitHub Actions | ~15 s |
+| **Ring 4 — CI gate** (`.github/workflows/tests.yml`) | `ruff check` + `ruff format --check` + `pyright` + the whole suite on every push and PR, with **no Anki installed**. The test-integrity check compares the PR diff against its base and refuses removed test declarations or assertions, new skip/xfail markers, and new suppressions. Green exit code is the gate. | GitHub Actions | ~15 s |
 
 Ring 3 exists because Rings 0–2 cannot see Anki's own API behaviour. It is
 deliberately not a committed test: it needs a real collection, which CI does
 not have and must never be given.
+
+## Test-integrity gate (no silent weakening)
+
+A green suite is only meaningful if the suite itself is intact. The PR gate
+(`scripts/test_integrity_check.py`, pinned by
+`tests/test_test_integrity_check.py`) scans `git diff BASE...HEAD` and refuses:
+
+- removed test declarations (`def test_…`);
+- removed assertion-like lines in test files;
+- added `pytest.mark.skip`/`skipif`/`xfail` markers; and
+- added suppressions (`# noqa`, `type: ignore`, `pyright: ignore`, …) in any
+  file.
+
+It is a tripwire, not proof: intentional removals need an explanation in the
+PR, and the owner decides whether the coverage moved. The check is advisory
+until `main` requires pull requests and the `suites` status check; `.github/
+CODEOWNERS` marks `tests/`, `QUALITY.md`, `TEST_STRATEGY.md`, `.github/` and
+the check itself as reviewer-owned. Enabling that branch protection is a
+repository-owner action, not a code change.
 
 ## Coverage contract (no duplication)
 
@@ -564,6 +583,7 @@ faked with a stub that cannot see it.
 ```bash
 ruff check . && ruff format --check . && pyright   # Ring 4 locally, fast
 python3 -m pytest                                  # Rings 0–2
+python3 scripts/test_integrity_check.py --base origin/main  # PR weakening check
 gh run watch --exit-status                         # Ring 4, the gate
 ```
 
