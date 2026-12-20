@@ -6,6 +6,10 @@ import gzip
 import json
 from pathlib import Path
 
+from test_golden_scene import CFG as GOLDEN_CFG
+from test_golden_scene import CHILD as GOLDEN_CHILD
+from test_golden_scene import PARENT as GOLDEN_PARENT
+
 from scripts.scene_audit import (
     _audit_fixture,
     _fragment_under_shared_audio,
@@ -40,3 +44,12 @@ def test_frozen_snapshot_reaches_fixpoint_with_no_residual_or_abandoned_fragment
 
 def test_fixture_entry_point_is_clean():
     assert _audit_fixture(FIXTURE, CFG, max_passes=6) == 0
+
+
+def test_golden_scene_reaches_fixpoint_with_no_residual_or_abandoned_fragment():
+    records = [GOLDEN_PARENT, GOLDEN_CHILD]
+    scope = [GOLDEN_CHILD.note_id]
+    fixed = fixpoint_records(records, GOLDEN_CFG, scope, max_passes=6)
+    assert not residual_rows(fixed, GOLDEN_CFG, scope)
+    fields = {record.note_id: dict(record.fields) for record in fixed}
+    assert _fragment_under_shared_audio(scope, fields) == {}

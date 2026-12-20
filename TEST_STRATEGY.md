@@ -79,7 +79,8 @@ collection or media: apply the default selection to a fixpoint in memory,
 re-plan the same scope (the residual must be **0 rows**), and check that no
 card keeps a fragment sentence under borrowed audio. CI runs it on every push
 and PR; the loader/dedupe and both classes are pinned by
-`tests/test_scene_audit_frozen.py`.
+`tests/test_scene_audit_frozen.py`, which also runs the same F/G check over
+the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
 
 ## Coverage contract (no duplication)
 
