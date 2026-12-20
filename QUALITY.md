@@ -201,7 +201,10 @@ first, with the reason.
   rule names are warned about and ignored. A repair write is never issued
   when another `Sentence` write (expansion or bold) is queued for the same
   note, and it is dropped when it would change how often the tested word
-  (`cloze-body`) occurs. The transformation is idempotent. By owner
+  (`cloze-body`) occurs. The rules repeat in fixed order until a pass
+  changes nothing, so a cleanup that exposes another rule's input
+  (`strip-dash` exposing a tail arrow for `strip-arrows`) finishes in the
+  same call; the transformation is idempotent. By owner
   decision (2026-11-16) the dimension runs by default: the tool fixes on
   its own (`batch_repair_sentence: true`, rules `flatten-div-blocks`,
   `strip-arrows`, `join-speaker-lines`, `strip-dash`, `strip-dash-variants`,
