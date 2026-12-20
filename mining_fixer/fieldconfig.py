@@ -93,8 +93,6 @@ def is_junk_value(value: str, expression: str = "", reading: str = "") -> bool:
     (``しんさつしつしんさつしつ``) and attribution-only definitions count
     as junk.
     """
-    if is_empty(value):
-        return True
     if _SEPARATOR_ONLY_RE.match(value or ""):
         return True
     if _only_media_refs(value):
