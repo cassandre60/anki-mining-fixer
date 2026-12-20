@@ -124,6 +124,7 @@ def test_multiplied_reading_boundaries():
     assert _is_multiplied_reading("しんさつ", "しんさつ")
     assert _is_multiplied_reading("しんさつしんさつ", "しんさつ")
     assert _is_multiplied_reading("しん さつしん さつ", "しん さつ")
+    assert _is_multiplied_reading("abcdabcd", "ab cd")
     assert not _is_multiplied_reading("<br>", "しんさつ")
     assert not _is_multiplied_reading("しんさつ", " ")
     assert not _is_multiplied_reading("しんさつしつ", "しんさつ")
@@ -137,6 +138,13 @@ def test_yomitan_gloss_boundary_characters_and_short_glosses():
     for char in ("\u3040", "\u30ff", "\u4e00", "\u9fff"):
         assert looks_yomitan_gloss(f".yomitan-glossary {char}"), repr(char)
     assert looks_yomitan_gloss(".yomitan-glossary あ")
+
+
+def test_yomitan_gloss_upper_katakana_boundary_is_cjk(monkeypatch):
+    # U+30FF is compatibility-normalized by strip_renderable in real text;
+    # pin the inclusive upper boundary directly.
+    monkeypatch.setattr("mining_fixer.fieldconfig.strip_renderable", lambda _text: "\u30ff")
+    assert looks_yomitan_gloss(".yomitan-glossary placeholder")
 
 
 def test_image_files_reads_double_single_and_unquoted_src():
