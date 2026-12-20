@@ -50,6 +50,7 @@ __all__ = [
     "kana_fold",
     "detect_inline_readings",
     "override_furigana_reading",
+    "contains_speaker_tag",
 ]
 
 
@@ -706,6 +707,20 @@ def _is_speaker_tag(pair: str, for_ruby: bool) -> bool:
     lead = len(pair) - len(pair.lstrip(" \t"))
     visible = _FURIGANA_ANNOTATION_RE.sub("", pair[lead + 1 : -1])
     return not visible.strip(" \t") or len(visible) <= _SPEAKER_TAG_LIMIT
+
+
+def contains_speaker_tag(text: str, *, for_ruby: bool = False) -> bool:
+    """True when ``text`` contains a speaker/stage tag anywhere in the line.
+
+    The single source of the repo's speaker-paren notion: callers that need
+    to *detect* a tag (the ruby user-context guards in ``plan``) use this
+    instead of re-embedding the pattern. ``for_ruby`` applies the ruby rule —
+    the 16-character limit measures the visible name, not its ``[reading]``
+    markup. This is detection only; :func:`repair_sentence` still rewrites
+    only a line-opening run.
+    """
+    pattern = _RUBY_SPEAKER_TAG_RE if for_ruby else _SPEAKER_TAG_RE
+    return any(_is_speaker_tag(match.group(0), for_ruby) for match in pattern.finditer(text))
 
 
 def _convert_line_opening_run(part: str, for_ruby: bool) -> str:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from mining_fixer.normalize import (
     REPAIR_RULES,
+    contains_speaker_tag,
     detect_inline_readings,
     furigana_base,
     furigana_base_matches,
@@ -463,6 +464,22 @@ def test_normalize_parens_ruby_limit_measures_visible_not_markup():
         assert (applied == ("normalize-parens",)) is changes, visible
         assert new == ("（" + name + "）本文" if changes else text), visible
         assert repair_sentence(new, ALL_RULES, for_ruby=True) == (new, ())
+
+
+def test_contains_speaker_tag_is_the_shared_speaker_paren_notion():
+    # Detection is anywhere in the line (the planner's ruby user-context
+    # guards), unlike the repair, which only rewrites a line-opening run.
+    assert contains_speaker_tag("(ヒロミ)おはよう")
+    assert contains_speaker_tag("あの歌(葉子)を聞いた")
+    assert not contains_speaker_tag("(とても長い補足の文章でここはタグではない)")
+    assert not contains_speaker_tag("本文だけ")
+    # In the ruby layer the visible name is what the 16-character limit
+    # measures: [reading] markup must not hide a real speaker tag. Ruby mode
+    # is explicit: the plain default keeps the raw-length rule.
+    ruby_tag = "（６ 年生[ねんせい] 女子[じょし]）"
+    assert contains_speaker_tag(ruby_tag, for_ruby=True)
+    assert not contains_speaker_tag(ruby_tag)
+    assert not contains_speaker_tag("（" + "あ" * 17 + "[か]）", for_ruby=True)
 
 
 def test_normalize_parens_ruby_keeps_a_padding_only_tag_shape():

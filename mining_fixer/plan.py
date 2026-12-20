@@ -49,6 +49,7 @@ from .normalize import (
     REPAIR_RULES,
     RUBY_EXCLUDED_RULES,
     MorphToken,
+    contains_speaker_tag,
     detect_inline_readings,
     furigana_base,
     furigana_base_matches,
@@ -1558,8 +1559,8 @@ def _furigana_write_for(
         and (pending is None or pending.op != OP_EXPAND_SENTENCE)
     ):
         base = furigana_base(current)
-        ruby_speaker = bool(re.search(r"[（(][^()（）\n]{1,16}[)）]", base))
-        sent_speaker = bool(re.search(r"[（(][^()（）\n]{1,16}[)）]", sentence))
+        ruby_speaker = contains_speaker_tag(base)
+        sent_speaker = contains_speaker_tag(sentence)
         norm_sent = norm_sentence_match(sentence)
         norm_base = norm_sentence_match(base)
         if (
@@ -3785,8 +3786,8 @@ def _ruby_protected(ruby: str, sentence: str) -> bool:
     does not flag protected rubies as mismatches.
     """
     base = furigana_base(ruby)
-    ruby_speaker = bool(re.search(r"[（(][^()（）\n]{1,16}[)）]", base))
-    sent_speaker = bool(re.search(r"[（(][^()（）\n]{1,16}[)）]", sentence))
+    ruby_speaker = contains_speaker_tag(base)
+    sent_speaker = contains_speaker_tag(sentence)
     if ruby_speaker and not sent_speaker:
         return True
     norm_sent = norm_sentence_match(sentence)
