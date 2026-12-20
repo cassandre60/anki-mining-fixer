@@ -907,8 +907,8 @@ def _repair_pass(s: str, wanted: tuple[str, ...], for_ruby: bool) -> tuple[str, 
             applied.append("strip-nbsp")
             s = stripped
     if "strip-inline-readings" in wanted:
-        cleaned, anns = detect_inline_readings(s)
-        if anns and cleaned != s:
+        cleaned, _anns = detect_inline_readings(s)
+        if cleaned != s:
             applied.append("strip-inline-readings")
             s = cleaned
     return s, applied
@@ -977,7 +977,9 @@ def repair_sentence(
     # turns ``➡―`` into a line-tail arrow for strip-arrows, and removing an
     # inline reading can expose a tail arrow or dash. Repeat the fixed pass
     # until it changes nothing so one call is the whole repair (idempotent).
-    for _ in range(len(REPAIR_RULES) + 1):
+    # Twice the rule count is ample: each pass must consume a distinct rule's
+    # effect, and no rule can run forever on a finite string.
+    for _ in range(len(REPAIR_RULES) * 2):
         updated, pass_applied = _repair_pass(s, wanted, for_ruby)
         if not pass_applied:
             break
