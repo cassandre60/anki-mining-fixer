@@ -868,6 +868,52 @@ def _flatten_div_blocks(text: str) -> str:
     return flattened
 
 
+def _repair_pass(s: str, wanted: tuple[str, ...], for_ruby: bool) -> tuple[str, list[str]]:
+    """Run the configured repair rules once, in their fixed order."""
+    applied: list[str] = []
+    if "flatten-div-blocks" in wanted:
+        flattened = _flatten_div_blocks(s)
+        if flattened != s:
+            applied.append("flatten-div-blocks")
+            s = flattened
+    if "strip-arrows" in wanted:
+        stripped = _ARROW_TAIL_RE.sub("", s)
+        if stripped != s:
+            applied.append("strip-arrows")
+            s = stripped
+    if "normalize-parens" in wanted:
+        normalized = _normalize_parens(s, for_ruby)
+        if normalized != s:
+            applied.append("normalize-parens")
+            s = normalized
+    if "join-speaker-lines" in wanted:
+        joined = _SPEAKER_LINE_BREAK_RE.sub(r"\1\2", s)
+        if joined != s:
+            applied.append("join-speaker-lines")
+            s = joined
+    if "strip-dash" in wanted:
+        stripped = _DASH_RE.sub("", s)
+        if stripped != s:
+            applied.append("strip-dash")
+            s = stripped
+    if "strip-dash-variants" in wanted:
+        stripped = _DASH_VARIANT_TAIL_RE.sub("", s)
+        if stripped != s:
+            applied.append("strip-dash-variants")
+            s = stripped
+    if "strip-nbsp" in wanted:
+        stripped = _strip_nbsp(s)
+        if stripped != s:
+            applied.append("strip-nbsp")
+            s = stripped
+    if "strip-inline-readings" in wanted:
+        cleaned, _anns = detect_inline_readings(s)
+        if cleaned != s:
+            applied.append("strip-inline-readings")
+            s = cleaned
+    return s, applied
+
+
 def repair_sentence(
     text: str, rules: Iterable[str], *, for_ruby: bool = False
 ) -> tuple[str, tuple[str, ...]]:
@@ -916,54 +962,31 @@ def repair_sentence(
     (owner decision 2026-11-15; ``flatten-div-blocks`` is the owner's
     2026-11-17 addition and only converts block *tags*, never a ``<br>``).
     Unknown rule names are ignored here and warned about by the planner.
-    Returns ``(new_text, applied_rules)``; ``applied_rules`` is empty when
-    nothing changed. The transformation is idempotent.
+    Rules repeat in their fixed order until a pass changes nothing, so a
+    cleanup that exposes another rule's input (``strip-dash`` exposing a tail
+    arrow for ``strip-arrows``) is finished in the same call. Returns
+    ``(new_text, applied_rules)``; ``applied_rules`` is empty when nothing
+    changed and lists each applied rule once. The transformation is idempotent.
     """
     if not (text or "").strip():
         return text, ()
     wanted = tuple(rules)
     applied: list[str] = []
     s = text
-    if "flatten-div-blocks" in wanted:
-        flattened = _flatten_div_blocks(s)
-        if flattened != s:
-            applied.append("flatten-div-blocks")
-            s = flattened
-    if "strip-arrows" in wanted:
-        stripped = _ARROW_TAIL_RE.sub("", s)
-        if stripped != s:
-            applied.append("strip-arrows")
-            s = stripped
-    if "normalize-parens" in wanted:
-        normalized = _normalize_parens(s, for_ruby)
-        if normalized != s:
-            applied.append("normalize-parens")
-            s = normalized
-    if "join-speaker-lines" in wanted:
-        joined = _SPEAKER_LINE_BREAK_RE.sub(r"\1\2", s)
-        if joined != s:
-            applied.append("join-speaker-lines")
-            s = joined
-    if "strip-dash" in wanted:
-        stripped = _DASH_RE.sub("", s)
-        if stripped != s:
-            applied.append("strip-dash")
-            s = stripped
-    if "strip-dash-variants" in wanted:
-        stripped = _DASH_VARIANT_TAIL_RE.sub("", s)
-        if stripped != s:
-            applied.append("strip-dash-variants")
-            s = stripped
-    if "strip-nbsp" in wanted:
-        stripped = _strip_nbsp(s)
-        if stripped != s:
-            applied.append("strip-nbsp")
-            s = stripped
-    if "strip-inline-readings" in wanted:
-        cleaned, anns = detect_inline_readings(s)
-        if anns and cleaned != s:
-            applied.append("strip-inline-readings")
-            s = cleaned
+    # One cleanup can expose work for a rule that already ran: strip-dash
+    # turns ``➡―`` into a line-tail arrow for strip-arrows, and removing an
+    # inline reading can expose a tail arrow or dash. Repeat the fixed pass
+    # until it changes nothing so one call is the whole repair (idempotent).
+    # Twice the rule count is ample: each pass must consume a distinct rule's
+    # effect, and no rule can run forever on a finite string.
+    for _ in range(len(REPAIR_RULES) * 2):
+        updated, pass_applied = _repair_pass(s, wanted, for_ruby)
+        if not pass_applied:
+            break
+        s = updated
+        for rule in pass_applied:
+            if rule not in applied:
+                applied.append(rule)
     if not applied:
         return text, ()
     return s, tuple(applied)
