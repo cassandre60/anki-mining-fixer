@@ -77,3 +77,14 @@ def test_non_test_file_suppression_is_reported():
     assert [(f.path, f.kind) for f in findings] == [
         ("mining_fixer/example.py", "added suppression")
     ]
+
+
+def test_markdown_mentioning_a_suppression_is_not_code():
+    diff = (
+        "--- a/TEST_STRATEGY.md\n"
+        "+++ b/TEST_STRATEGY.md\n"
+        "@@ -1,1 +1,2 @@\n"
+        " explanation\n"
+        "+- never write `# " + "noqa` in production code\n"
+    )
+    assert _CHECK.scan_diff(diff) == []

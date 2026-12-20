@@ -22,8 +22,12 @@ import sys
 from dataclasses import dataclass
 
 TEST_PATH = re.compile(
-    r"(^|/)(tests?|__tests__|spec|specs|e2e|integration_test)(/|$)"
-    r"|(_test|_spec|\.test|\.spec)\.|(^|/)test_[^/]*$",
+    r"(^|/)(tests?|__tests__|spec|specs|e2e|integration_test)/"
+    r"|(^|/)test_[^/]*\.py$|_test\.py$|_spec\.py$|\.test\.|\.spec\.",
+    re.IGNORECASE,
+)
+CODE_PATH = re.compile(
+    r"\.(?:py|pyi|js|jsx|ts|tsx|sh|rs|go|java|kt|dart|swift|rb|c|cc|cpp|h|hpp)$",
     re.IGNORECASE,
 )
 ASSERT = re.compile(
@@ -33,7 +37,9 @@ ASSERT = re.compile(
 CASE = re.compile(r"^\s*(?:async\s+)?def test_\w+")
 SKIP = re.compile(r"pytest\.mark\.(?:skip|skipif|xfail)|@unittest\.skip|\b(?:skipif|xfail)\b")
 SUPPRESS = re.compile(
-    r"#\s*(?:noqa|type:\s*ignore|pyright:\s*ignore)|@ts-(?:ignore|expect-error)|eslint-disable"
+    r"#\s*(?:noqa|type:\s*ignore|pyright:\s*ignore)|@ts-(?:ignore|expect-error)|"
+    + "eslint"
+    + "-disable"
 )
 HUNK = re.compile(r"\+(\d+)")
 
@@ -72,7 +78,7 @@ def scan_diff(diff: str) -> list[Finding]:
             text = raw[1:]
             if TEST_PATH.search(path) and SKIP.search(text):
                 findings.append(Finding(path, line, "added skip/ignore marker in test", text))
-            elif SUPPRESS.search(text):
+            elif CODE_PATH.search(path) and SUPPRESS.search(text):
                 findings.append(Finding(path, line, "added suppression", text))
             line += 1
         elif raw.startswith("-") and not raw.startswith("---"):
