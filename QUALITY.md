@@ -290,6 +290,22 @@ first, with the reason.
   `<b><span style="font-weight: 400;">思う</span></b>` become `思う`, with the
   old raw value kept in the run log. A kanji/reading spelling change is never
   combined with markup cleanup to smuggle past the spelling guards above.
+  Separately, a **speaker-paren-only** rewrite is approved for a
+  sentence-shaped `Expression` — one that is not word-like (the Q-D3 gate),
+  e.g. a full sentence mined into `Expression`
+  (`（スピーカー）(６年生女子)給食の時間です。<br>…`; owner report 2026-12-20,
+  card 1787959009852): when `normalize-parens` is among the configured
+  sentence repair rules, the approved `repair_expression` op, badged
+  `normalize-parens`, rewrites every western/mixed speaker pair in a
+  line-opening run to full-width exactly as in `Sentence` (Q-D10), and
+  changes nothing else — no other repair rule and no spelling change. The
+  cloze-body occurrence count on rendered plain text must not change (else
+  reported `expression-repair-anchor-risk`, never written); the write is deferred
+  while a word-level write is queued like every expression write, never
+  combines with a spelling or markup rewrite in the same write (those paths
+  keep priority), and is detected as `expression-mismatch`. Removing
+  `normalize-parens` from `sentence_repair_rules`, or
+  `batch_repair_expression: false`, switches it off.
   `furigana_base` also treats HTML `<ruby>`/`<rt>` markup as an unusable oracle
   (its `<rt>` text would corrupt the base into `温あたためる`). The write is deferred
   when a word-level write is queued for the note — those values come from the old

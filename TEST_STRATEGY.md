@@ -302,7 +302,13 @@ not have and must never be given.
   kana lemma, clause-like bases, kana-preference (気付き → 気づき),
   different-kanji (美味い → 上手い), unverified kana inflection, and other
   non-completion shapes refused and reported;
-  HTML-ruby furigana ignored; deferred while word-level writes are queued),
+  HTML-ruby furigana ignored; deferred while word-level writes are queued;
+  a sentence-shaped Expression gets the speaker-paren rewrite badged
+  `normalize-parens` and nothing else, with the converted value the
+  fixpoint — `test_expression_paren_repair_rewrites_a_sentence_shaped_expression`,
+  which fails on the pre-change planner, alongside the word-like, rule-off /
+  tier-off refusals, the anchor-count preservation, and the detection mirror
+  `test_detection_flags_a_sentence_shaped_expression_paren_issue`),
   and `tests/test_batch.py` (the on-by-default `batch_repair_expression` tier
   with its opt-out key).
 - **The furigana-derived `reading` and word identity** (QUALITY Q-D20) are

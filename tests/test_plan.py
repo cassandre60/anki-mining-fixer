@@ -3868,6 +3868,113 @@ def test_expression_repair_is_silent_without_a_furigana_field():
     assert plan.warnings == []
 
 
+EXPR_PAREN_TEXT = (
+    "（スピーカー）(６年生女子)給食の時間です。<br>皆さん<br>しっかり手を洗いましょう。"
+)
+EXPR_PAREN_CFG = {
+    **EXPR_REPAIR_CFG,
+    "sentence_repair_rules": ["normalize-parens"],
+    "batch_repair_sentence": True,
+}
+
+
+def _sentence_expression_card(nid, **overrides):
+    fields = {
+        **BASE,
+        "Expression": EXPR_PAREN_TEXT,
+        "Sentence": EXPR_PAREN_TEXT,
+        "reading": "",
+        "furigana": "",
+        "cloze-prefix": "",
+        "cloze-body": "",
+        "cloze-suffix": "",
+    }
+    fields.update(overrides)
+    return rec(nid, fields)
+
+
+def test_expression_paren_repair_rewrites_a_sentence_shaped_expression():
+    # Owner report 2026-12-20, card 1787959009852: the full sentence was
+    # mined into Expression as well as Sentence. The parenthesis fix that
+    # lands in Sentence (Q-D10) must land in a sentence-shaped (not
+    # word-like) Expression too, as a repair_expression write badged
+    # normalize-parens, changing nothing else (Q-D12).
+    target = _sentence_expression_card(1787959009851)
+    plan = build_plan([target], EXPR_PAREN_CFG, scope_note_ids=[target.note_id])
+    rows = expression_rows(plan)
+    assert len(rows) == 1
+    write = rows[0]
+    assert write.op == OP_REPAIR_EXPRESSION
+    assert write.old_value == EXPR_PAREN_TEXT
+    assert write.new_value == EXPR_PAREN_TEXT.replace("(６年生女子)", "（６年生女子）")
+    assert write.default_checked
+    assert "normalize-parens" in write.badges
+    # Fixpoint (Q-A2): planning the repaired card writes no Expression again.
+    repaired = _sentence_expression_card(
+        target.note_id, Expression=write.new_value, Sentence=write.new_value
+    )
+    plan2 = build_plan([repaired], EXPR_PAREN_CFG, scope_note_ids=[target.note_id])
+    assert expression_rows(plan2) == []
+
+
+def test_expression_paren_repair_leaves_a_word_like_expression_alone():
+    # A word-like Expression is owned by the furigana-oracle paths; the
+    # paren rewrite never touches it, even with the rule configured.
+    target = _sentence_expression_card(41, Expression="(ヒロミ)思う", Sentence="彼は思う。")
+    plan = build_plan([target], EXPR_PAREN_CFG, scope_note_ids=[41])
+    assert expression_rows(plan) == []
+
+
+def test_expression_paren_repair_requires_the_rule_and_the_tier():
+    target = _sentence_expression_card(42)
+    no_rule = build_plan([target], EXPR_REPAIR_CFG, scope_note_ids=[42])
+    assert expression_rows(no_rule) == []
+    tier_off = {**EXPR_PAREN_CFG, "batch_repair_expression": False}
+    plan = build_plan([target], tier_off, scope_note_ids=[42])
+    assert expression_rows(plan) == []
+
+
+def test_expression_paren_repair_preserves_the_cloze_anchor_count():
+    # The cloze body is the western speaker tag itself. Counted on
+    # strip_renderable text (the Q-D10 guard mirrored in Q-D12), the
+    # conversion preserves the anchor exactly — paren glyphs fold and
+    # inner padding squeezes away on both sides — so the write is owed
+    # and safe; the anchor-risk refusal stands guard behind it.
+    from mining_fixer.plan import _expression_paren_repair_for
+
+    target = _sentence_expression_card(43, **{"cloze-body": "(６年生女子)"})
+    write, reason, _detail = _expression_paren_repair_for(target, REPAIR_RULES)
+    assert write is not None and reason is None
+    body = strip_renderable("(６年生女子)").strip()
+    assert (
+        strip_renderable(write.old_value).count(body)
+        == strip_renderable(write.new_value).count(body)
+        == 1
+    )
+    # And the converted form is the fixpoint: no write, no reason.
+    converted = _sentence_expression_card(
+        43,
+        Expression=EXPR_PAREN_TEXT.replace("(６年生女子)", "（６年生女子）"),
+        **{"cloze-body": "(６年生女子)"},
+    )
+    assert _expression_paren_repair_for(converted, REPAIR_RULES) == (None, None, None)
+
+
+def test_detection_flags_a_sentence_shaped_expression_paren_issue():
+    # Detection mirrors the planner (Q-D12): with normalize-parens
+    # configured, a sentence-shaped Expression holding a western speaker
+    # tag is flagged expression-mismatch; without the rule it is not.
+    from mining_fixer.plan import detect_issues
+
+    card = _detect_card(44, Expression=EXPR_PAREN_TEXT)
+    cfg = {**DETECT_CFG, "sentence_repair_rules": ["normalize-parens"]}
+    report = detect_issues([card], cfg)
+    assert "expression-mismatch" in report.flags_by_note.get(44, ())
+    cfg_off = {**DETECT_CFG, "sentence_repair_rules": ["strip-arrows"]}
+    report_off = detect_issues([card], cfg_off)
+    assert "expression-mismatch" not in report_off.flags_by_note.get(44, ())
+
+
 def test_expression_repair_reports_a_furigana_that_reads_differently():
     # The furigana describes another word than the reading field claims:
     # a mis-mine signal, reported — never rewritten. The card is fully

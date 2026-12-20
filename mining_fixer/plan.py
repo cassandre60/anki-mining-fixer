@@ -1797,6 +1797,58 @@ def _expression_repair_for(
     )
 
 
+def _expression_paren_repair_for(
+    target: NoteRecord,
+    repair_rules: tuple[str, ...],
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+) -> tuple[PlannedWrite | None, str | None, str | None]:
+    """Rewrite western speaker parens in a sentence-shaped ``Expression``.
+
+    The expression-side twin of the ``normalize-parens`` sentence repair
+    (Q-D12, first approved 2026-12-20 for card 1787959009852, whose whole
+    sentence was mined into ``Expression`` as well as ``Sentence``): when
+    the rule is configured and the Expression is *not* word-like — a
+    sentence, not a single mined word — every speaker pair in a
+    line-opening run converts to full-width and nothing else changes. No
+    spelling change and no other repair rule ever rides along; the
+    caller runs this only when the furigana-oracle paths above produced
+    no write, so the two never combine in one write. The cloze-body
+    occurrence count must not change (the Q-D10 anchor guard), else the
+    refusal is reported, never written. Silent no-op outside its scope.
+    """
+    if "normalize-parens" not in repair_rules:
+        return None, None, None
+    raw_expression = target.get("Expression") or ""
+    plain = strip_renderable(raw_expression).strip()
+    if not plain or _expression_is_word_like(plain, morph_tokenizer):
+        return None, None, None
+    new_value, _applied = repair_sentence(raw_expression, ("normalize-parens",))
+    if new_value == raw_expression:
+        return None, None, None
+    body = strip_renderable(target.get("cloze-body") or "").strip()
+    if body and strip_renderable(raw_expression).count(body) != strip_renderable(new_value).count(
+        body
+    ):
+        return (
+            None,
+            "expression-repair-anchor-risk",
+            f"the paren repair would change how often '{body}' occurs in Expression",
+        )
+    return (
+        PlannedWrite(
+            note_id=target.note_id,
+            field="Expression",
+            op=OP_REPAIR_EXPRESSION,
+            old_value=raw_expression,
+            new_value=new_value,
+            default_checked=True,
+            badges=("normalize-parens", "expression"),
+        ),
+        None,
+        None,
+    )
+
+
 def _empty_glossary_writes(
     target: NoteRecord, cfg: dict, filled_fields: set[str]
 ) -> list[PlannedWrite]:
@@ -3744,14 +3796,18 @@ def _ruby_protected(ruby: str, sentence: str) -> bool:
     return _has_inserted_user_context(norm_sent, norm_base)
 
 
-def _expression_mismatch_detected(record: NoteRecord) -> bool:
+def _expression_mismatch_detected(record: NoteRecord, *, paren_rules: tuple[str, ...] = ()) -> bool:
     """Solver-shaped expression issues, without morphology.
 
-    Flags markup-only cleanup, kanji completion, and kanji-sequence
-    inflection normalization (the solver's non-morphology shapes, Q-D12).
-    Refused shapes — kana preference (気付き → 気づき), different-kanji
-    substitution — and morphology-only kana lemma cases are not flagged.
+    Flags markup-only cleanup, kanji completion, kanji-sequence
+    inflection normalization (the solver's non-morphology shapes, Q-D12),
+    and a sentence-shaped Expression whose speaker parens the configured
+    ``normalize-parens`` rule would rewrite. Refused shapes — kana
+    preference (気付き → 気づき), different-kanji substitution — and
+    morphology-only kana lemma cases are not flagged.
     """
+    if _expression_paren_repair_for(record, paren_rules)[0] is not None:
+        return True
     base = furigana_base(record.get("furigana") or "")
     if not base or not _expression_is_word_like(base):
         return False
@@ -3852,7 +3908,7 @@ def detect_issues(
             )
         ):
             found.add("ruby-mismatch")
-        if _expression_mismatch_detected(record):
+        if _expression_mismatch_detected(record, paren_rules=noise_rules):
             found.add("expression-mismatch")
         if any(is_empty_glossary_shell(record.get(f) or "") for f in definition_fields):
             found.add("definition-shell")
@@ -4314,14 +4370,28 @@ def build_plan(
             )
             if repair_expr_write is not None:
                 target_writes.append(repair_expr_write)
-            elif repair_expr_reason is not None:
-                expr_label = target.get("Expression") or "(sentence card)"
-                warnings.append(
-                    f"note {target.note_id} ({expr_label}): expression repair"
-                    f" skipped — {repair_expr_detail}"
+            else:
+                # Sentence-shaped Expression (Q-D12): the furigana-oracle
+                # paths own word-like expressions; when they produce no
+                # write, the speaker-paren rewrite may still be owed.
+                paren_write, paren_reason, paren_detail = _expression_paren_repair_for(
+                    target, repair_rules, morph_tokenizer
                 )
-                if not target_writes and target.note_id not in reasons:
-                    reasons[target.note_id] = repair_expr_reason
+                if paren_write is not None:
+                    target_writes.append(paren_write)
+                else:
+                    if repair_expr_reason is not None:
+                        reason, detail = repair_expr_reason, repair_expr_detail
+                    else:
+                        reason, detail = paren_reason, paren_detail
+                    if reason is not None:
+                        expr_label = target.get("Expression") or "(sentence card)"
+                        warnings.append(
+                            f"note {target.note_id} ({expr_label}): expression repair"
+                            f" skipped — {detail}"
+                        )
+                        if not target_writes and target.note_id not in reasons:
+                            reasons[target.note_id] = reason
         # Markup-only bold repair and subtitle-noise repair when no checked
         # scene expansion already owns Sentence.
         can_override_ruby = furigana_tier and furigana_generator is not None
