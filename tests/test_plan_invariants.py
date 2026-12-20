@@ -26,7 +26,22 @@ from test_golden_scene import CFG, CHILD, PARENT
 from mining_fixer.batch import default_ops, select
 from mining_fixer.fieldconfig import is_empty
 from mining_fixer.matching import NoteRecord
-from mining_fixer.plan import OP_ADD_TAGS, OP_FILL, Plan, PlannedWrite, build_plan
+from mining_fixer.plan import (
+    OP_ADD_TAGS,
+    OP_BOLD_CLOZE_WORD,
+    OP_EXPAND_SENTENCE,
+    OP_FILL,
+    OP_REGENERATE_FURIGANA,
+    OP_REPAIR_EXPRESSION,
+    OP_REPAIR_SENTENCE,
+    OP_REPLACE_SOURCE,
+    OP_STRIP_EMPTY_GLOSSARY,
+    OP_TRIM_DEFINITION_BREAKS,
+    Plan,
+    PlannedWrite,
+    build_plan,
+    detect_issues,
+)
 
 FIELDS = [
     "Expression",
@@ -293,3 +308,74 @@ def test_generated_scene_pair_reaches_a_fixpoint(data: tuple[list[NoteRecord], d
     ]
     _assert_row_contract(plan, records, scope)
     _assert_reaches_fixpoint(records, cfg, scope)
+
+
+def _expected_detection_categories(write: PlannedWrite, cfg: dict) -> frozenset[str]:
+    """Detection categories a solver row must correspond to (Q-C13).
+
+    Tag-only unions and cross-card-only fills (definition donors) are outside
+    detection; an empty set means the row is not part of the own-field
+    superset contract.
+    """
+    scene_fields = set(cfg.get("scene_fill_fields", ())) - {"Translation"}
+    word_fields = set(cfg.get("word_fill_fields", ()))
+    if write.op == OP_BOLD_CLOZE_WORD:
+        return frozenset({"bold"})
+    if write.op == OP_REPAIR_SENTENCE:
+        return frozenset(
+            {"inline-reading"} if "strip-inline-readings" in write.badges else {"sentence-noise"}
+        )
+    if write.op == OP_REPAIR_EXPRESSION:
+        return frozenset({"expression-mismatch"})
+    if write.op == OP_TRIM_DEFINITION_BREAKS:
+        return frozenset({"definition-breaks"})
+    if write.op == OP_STRIP_EMPTY_GLOSSARY:
+        return frozenset({"definition-shell"})
+    if write.op == OP_REPLACE_SOURCE:
+        return frozenset({"blob-or-missing-source"})
+    if write.op == OP_EXPAND_SENTENCE:
+        return frozenset({"missing-scene-field"})
+    if write.op == OP_REGENERATE_FURIGANA:
+        return frozenset({"ruby-mismatch"})
+    if write.op == OP_FILL:
+        if write.field in scene_fields:
+            return frozenset({"missing-scene-field"})
+        if write.field in word_fields:
+            return frozenset({"empty-word-field"})
+    return frozenset()
+
+
+def _assert_detection_covers(
+    plan: Plan, records: list[NoteRecord], cfg: dict, note_id: int
+) -> None:
+    expected: set[str] = set()
+    writes: list[PlannedWrite] = []
+    for write in plan.writes:
+        if not write.default_checked or write.note_id != note_id or write.op == OP_ADD_TAGS:
+            continue
+        categories = _expected_detection_categories(write, cfg)
+        if categories:
+            expected.update(categories)
+            writes.append(write)
+    if not expected:
+        return
+    flags = set(detect_issues(records, cfg).flags_by_note.get(note_id, ()))
+    assert expected & flags, (records, writes, expected, flags, plan.reasons)
+
+
+@settings(max_examples=80, deadline=None)
+@given(record=_single_records())
+def test_generated_solver_writes_are_visible_to_detection(record: NoteRecord) -> None:
+    cfg = {**CFG, "sentence_repair_rules": ["strip-arrows", "normalize-parens"]}
+    plan = build_plan([record], cfg, scope_note_ids=[record.note_id])
+    _assert_detection_covers(plan, [record], cfg, record.note_id)
+
+
+@settings(max_examples=80, deadline=None)
+@given(data=_scene_pairs())
+def test_generated_scene_solver_writes_are_visible_to_detection(
+    data: tuple[list[NoteRecord], dict],
+) -> None:
+    records, cfg = data
+    plan = build_plan(list(records), cfg, scope_note_ids=[CHILD.note_id])
+    _assert_detection_covers(plan, records, cfg, CHILD.note_id)

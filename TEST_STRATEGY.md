@@ -574,7 +574,9 @@ python3 -m pytest                      # the gate itself
   - `tests/test_plan.py::test_detection_flags_each_issue_category` pins
     every detection category, the opted-out exclusion, and the
     actionable/informational headline split;
-    `::test_detection_never_misses_a_card_the_solver_writes` pins the
+    `::test_detection_never_misses_a_card_the_solver_writes` and
+    `tests/test_plan_invariants.py::test_generated_solver_writes_are_visible_to_detection`
+    / `::test_generated_scene_solver_writes_are_visible_to_detection` pin the
     Q-C13 superset on solver-writable fixtures;
     `::test_detection_reports_progress` pins its progress ticks;
     `::test_detection_ignores_translation_only_gap`,
