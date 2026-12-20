@@ -6,6 +6,10 @@ the profile, and general: it does not test named cards, it *measures* six
 invariants over every card in scope, after applying a run to the copy.
 
     python3 scripts/scene_audit.py --profile-dir "<Anki profile dir>" --last 300
+    python3 scripts/scene_audit.py --fixture tests/fixtures/real_cards.json.gz
+
+The fixture mode is the frozen-snapshot CI form: it needs no Anki, collection or
+media, and runs the same class F/G checks over a committed card capture.
 
 Invariants (a card fails if any is broken):
   A  every ``[sound:...]`` / ``<img src=...>`` file referenced exists;
@@ -36,10 +40,12 @@ from __future__ import annotations
 
 import argparse
 import collections
+import gzip
 import json
 import re
 import shutil
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -53,7 +59,7 @@ from mining_fixer.batch import default_ops, select  # noqa: E402
 from mining_fixer.fieldconfig import MediaExistenceChecker  # noqa: E402
 from mining_fixer.matching import NoteRecord  # noqa: E402
 from mining_fixer.normalize import furigana_base_matches, strip_renderable  # noqa: E402
-from mining_fixer.plan import build_plan  # noqa: E402
+from mining_fixer.plan import OP_ADD_TAGS, PlannedWrite, build_plan  # noqa: E402
 
 SOUND_RE = re.compile(r"\[sound:([^\]]+)\]")
 IMG_RE = re.compile(r"<img[^>]+src=[\"']?([^\"'>]+)", re.IGNORECASE)
@@ -118,9 +124,92 @@ def _fragment_under_shared_audio(
     return abandoned
 
 
+def _records_from_fixture(path: Path) -> list[NoteRecord]:
+    """Load a committed card capture (``field_order`` + ``classes``)."""
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8") as fh:
+        data = json.load(fh)
+    field_order = data["field_order"]
+    records: dict[int, NoteRecord] = {}
+    for notes in data["classes"].values():
+        for note in notes:
+            note_id = int(note["note_id"])
+            if note_id in records:
+                continue
+            fields = {name: note["fields"].get(name, "") for name in field_order}
+            records[note_id] = NoteRecord(
+                note_id=note_id,
+                notetype_id=1,
+                fields=fields,
+                tags=frozenset(note.get("tags", ())),
+            )
+    return list(records.values())
+
+
+def _apply_rows(records: list[NoteRecord], rows: Sequence[PlannedWrite]) -> list[NoteRecord]:
+    fields_by_id = {record.note_id: dict(record.fields) for record in records}
+    tags_by_id = {record.note_id: set(record.tags) for record in records}
+    for write in rows:
+        if write.op == OP_ADD_TAGS:
+            tags_by_id[write.note_id] = set(write.new_value.split())
+        else:
+            fields_by_id[write.note_id][write.field] = write.new_value
+    return [
+        NoteRecord(
+            record.note_id,
+            record.notetype_id,
+            fields_by_id[record.note_id],
+            frozenset(tags_by_id[record.note_id]),
+            record.mod,
+        )
+        for record in records
+    ]
+
+
+def fixpoint_records(
+    records: list[NoteRecord], cfg: dict, scope: list[int], max_passes: int = 4
+) -> list[NoteRecord]:
+    """Apply the default selection in memory until a pass writes nothing."""
+    current = list(records)
+    for _ in range(max_passes):
+        plan = build_plan(current, cfg, scope_note_ids=scope)
+        rows = select(plan, default_ops(cfg)).rows
+        if not rows:
+            return current
+        current = _apply_rows(current, rows)
+    return current
+
+
+def residual_rows(records: list[NoteRecord], cfg: dict, scope: list[int]) -> list[PlannedWrite]:
+    """The class-F residual: rows a second run would still write."""
+    plan = build_plan(records, cfg, scope_note_ids=scope)
+    return list(select(plan, default_ops(cfg)).rows)
+
+
+def _audit_fixture(path: Path, cfg: dict, max_passes: int) -> int:
+    records = _records_from_fixture(path)
+    scope = [record.note_id for record in records]
+    fixed = fixpoint_records(records, cfg, scope, max_passes=max_passes)
+    residual = residual_rows(fixed, cfg, scope)
+    fields = {record.note_id: dict(record.fields) for record in fixed}
+    abandoned = _fragment_under_shared_audio(scope, fields)
+    print(f"frozen scene audit: {len(scope)} cards from {path}")
+    if residual:
+        by_field = collections.Counter(write.field for write in residual)
+        print(f"  F second run still has work (Q-A2): {len(residual)} rows {dict(by_field)}")
+    if abandoned:
+        print(f"  G fragment sentence under borrowed audio (Q-A10): {len(abandoned)} cards")
+    if residual or abandoned:
+        return 1
+    print("  class F: 0 rows; class G: 0")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--profile-dir", required=True, type=Path)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--profile-dir", type=Path)
+    source.add_argument("--fixture", type=Path, help="committed .json/.json.gz card capture")
     parser.add_argument("--work-dir", type=Path, default=Path("/tmp/opencode/mb_audit"))
     parser.add_argument("--last", type=int, default=300)
     parser.add_argument(
@@ -144,7 +233,12 @@ def main() -> int:
         "(a frozen snapshot is reproducible; the live collection moves)",
     )
     args = parser.parse_args()
+    cfg = json.loads((REPO_ROOT / "mining_fixer" / "config.json").read_text(encoding="utf-8"))
 
+    if args.fixture is not None:
+        return _audit_fixture(args.fixture, cfg, args.max_passes)
+    if args.profile_dir is None:
+        parser.error("one of --profile-dir or --fixture is required")
     if not args.reuse_copy:
         if args.work_dir.exists():
             shutil.rmtree(args.work_dir)
@@ -153,7 +247,6 @@ def main() -> int:
     from anki.notes import NoteId
 
     col = Collection(str(args.work_dir / "collection.anki2"))
-    cfg = json.loads((REPO_ROOT / "mining_fixer" / "config.json").read_text(encoding="utf-8"))
     media_dir = args.work_dir / "collection.media"
     media_exists = MediaExistenceChecker(media_dir).exists
 
