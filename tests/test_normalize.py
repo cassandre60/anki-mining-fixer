@@ -7,6 +7,7 @@ from mining_fixer.normalize import (
     detect_inline_readings,
     furigana_base,
     furigana_base_matches,
+    gloss_adds_content_beyond,
     gloss_content_tokens,
     is_empty_glossary_shell,
     is_ordered_subsequence,
@@ -629,6 +630,25 @@ def test_gloss_content_tokens_use_cjk_bigrams_and_drop_bracket_readings():
     assert "りき" not in tokens
     # A lone CJK character still contributes itself.
     assert gloss_content_tokens("赤、") == frozenset({"赤"})
+
+
+def test_gloss_adds_content_beyond_is_script_aware():
+    # Same-script novelty counts; a subset adds nothing.
+    english_extended = gloss_content_tokens("adjective red crimson scarlet")
+    assert gloss_adds_content_beyond("bright red", english_extended) is True
+    assert gloss_adds_content_beyond("I-adjective, is-red", english_extended) is False
+    japanese_extended = gloss_content_tokens("今の年の前の年。昨年。")
+    assert gloss_adds_content_beyond("去年の正月", japanese_extended) is True
+    assert gloss_adds_content_beyond("今の年の前の年。昨年。", japanese_extended) is False
+    # Cross-script novelty proves nothing in either direction: the
+    # vocabularies cannot overlap (note 1741723764412, 去年).
+    assert gloss_adds_content_beyond("last year (colloquial)", japanese_extended) is False
+    assert gloss_adds_content_beyond("赤色である。", english_extended) is False
+    # A mixed-script Extended gloss (e.g. Jitendex: English gloss plus
+    # Japanese examples) can still be added to in either script.
+    mixed_extended = gloss_content_tokens("red 「赤い花」")
+    assert gloss_adds_content_beyond("bright red", mixed_extended) is True
+    assert gloss_adds_content_beyond("赤い実", mixed_extended) is True
 
 
 # --- furigana_base (bulk-fix dimension 4: the Expression-repair oracle) -------

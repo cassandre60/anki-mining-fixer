@@ -187,7 +187,7 @@ targeted word-mate fetches — Q-P1 item 8) instead of the whole deck.
 - `NoteState`, `ApplyDecision` (`applier.py`) — the live values read back at
   apply time and the resulting writes/skips.
 
-`PLAN_VERSION` (currently **19**) is bumped whenever the plan's meaning changes;
+`PLAN_VERSION` (currently **20**) is bumped whenever the plan's meaning changes;
 it is recorded in every audit log so old and new plans are distinguishable.
 
 ## The ten ops
@@ -238,7 +238,12 @@ overwrite content; a test asserts nothing else ever does.
   edge-trimmed, fill only — but a donor whose gloss adds no content beyond
   the target's own eligible `Extended definition` is skipped for the next
   donor, since filling plain would demote that gloss from the primary
-  meaning to the hidden detail section (`normalize.gloss_content_tokens`). Selecting any card of the word adds its
+  meaning to the hidden detail section (`normalize.gloss_content_tokens`,
+  compared script-aware via `normalize.gloss_adds_content_beyond`: a novel
+  token counts only in a script the Extended gloss uses, so an English
+  gloss over a Japanese-only Extended gloss — note 1741723764412, 去年 —
+  proves nothing and leaves plain blank for the template to render the
+  Extended gloss). Selecting any card of the word adds its
   raw-empty and shell-`Definition` duplicates as targets
   (`expand_scope_with_definition_duplicates`, Browser and Reviewer alike),
   so the broken duplicate is completed in the same Apply. Empty Yomitan `<ol></ol>` shells in definition

@@ -110,6 +110,9 @@ and covered by tests, not just intended:
      card's own `Extended definition` already carries the gloss and a
      duplicate's gloss adds nothing beyond it, that duplicate is skipped —
      filling it would hide the fuller gloss in the card's detail section.
+     The comparison is script-aware: an English gloss over a Japanese-only
+     `Extended definition` (or the reverse) cannot prove it adds anything,
+     so plain stays blank and the template shows the `Extended definition`.
      Selecting any duplicate of the word also adds its blank siblings to the
      same preview — they are badged `word-duplicate` and named in the scope
      line, so one Apply on any duplicate fixes the broken one. On by default;
@@ -189,8 +192,9 @@ word-level fields (`Pitch Accent`, `Frequency`, `Word Audio`, `furigana`,
 `Definition` is filled from the newest duplicate of the same word whose
 `Definition` is usable — older duplicates lose, a non-empty value is
 never overwritten, a duplicate whose gloss adds nothing beyond the card's
-own `Extended definition` is skipped, and selecting any duplicate of the
-word fixes its blank siblings in the same preview.
+own `Extended definition` (judged in the scripts that gloss uses) is
+skipped, and selecting any duplicate of the word fixes its blank siblings
+in the same preview.
 
 ## Installing it in Anki
 

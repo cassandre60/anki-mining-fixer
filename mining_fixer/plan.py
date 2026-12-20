@@ -53,6 +53,7 @@ from .normalize import (
     furigana_base,
     furigana_base_matches,
     furigana_format_matches,
+    gloss_adds_content_beyond,
     gloss_content_tokens,
     is_empty_glossary_shell,
     is_ordered_subsequence,
@@ -86,7 +87,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 19
+PLAN_VERSION = 20
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -3048,7 +3049,13 @@ def _duplicate_definition_write(
       next donor is tried): filling the plain field would demote that
       Extended gloss from the card's primary meaning to its hidden detail
       section without adding anything (owner report: note 1732041617880,
-      赤い — "I-adjective, is-red" against its Jitendex Extended gloss);
+      赤い — "I-adjective, is-red" against its Jitendex Extended gloss).
+      Added content must be proven in a script the Extended gloss itself
+      uses (:func:`gloss_adds_content_beyond`): an English gloss over a
+      Japanese-only Extended gloss is skipped too, because Latin tokens
+      absent from Japanese bigrams prove nothing (owner report
+      2026-12-20: note 1741723764412, 去年 — "last year (colloquial)"
+      over its Daijirin gloss);
     - the copied value is edge-trimmed (:func:`trim_definition_line_breaks`),
       so the next pass has no leftover trim to write (QUALITY Q-A2);
     - ``Extended definition`` is never copied.
@@ -3110,11 +3117,15 @@ def _duplicate_definition_donor(
     GUI switch is off or no duplicate in the group is usable.
 
     A donor whose gloss adds no content beyond the target's own usable
-    ``Extended definition`` gloss is not usable *for this target* (the
-    token-set inclusion in :func:`normalize.gloss_content_tokens`): the
-    fill would demote that gloss from the primary meaning to the hidden
-    detail section while adding nothing (note 1732041617880, 赤い), so the
-    next-newest donor is tried instead.
+    ``Extended definition`` gloss is not usable *for this target*
+    (:func:`normalize.gloss_adds_content_beyond` over
+    :func:`normalize.gloss_content_tokens`): the fill would demote that
+    gloss from the primary meaning to the hidden detail section while
+    adding nothing (note 1732041617880, 赤い), so the next-newest donor is
+    tried instead. The comparison is script-aware: a token the Extended
+    gloss lacks counts only when the Extended gloss uses that token's
+    script, so a cross-script gloss (English over Japanese-only, or the
+    reverse) never proves added content (note 1741723764412, 去年).
     """
     if not bool(cfg.get("batch_copy_definition", True)):
         return None
@@ -3132,7 +3143,7 @@ def _duplicate_definition_donor(
             continue
         if is_empty(trim_definition_line_breaks(value)):
             continue
-        if extended_tokens is not None and gloss_content_tokens(value) <= extended_tokens:
+        if extended_tokens is not None and not gloss_adds_content_beyond(value, extended_tokens):
             continue
         return donor
     return None
