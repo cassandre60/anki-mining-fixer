@@ -8,8 +8,15 @@ from hypothesis import strategies as st
 from mining_fixer.normalize import (
     REPAIR_RULES,
     detect_inline_readings,
+    furigana_base,
+    furigana_base_matches,
+    norm_reading,
+    norm_sentence,
+    override_furigana_reading,
+    reading_from_furigana,
     repair_sentence,
     strip_renderable,
+    trim_definition_line_breaks,
 )
 
 TOKENS = [
@@ -84,6 +91,39 @@ INLINE_TOKENS = [
     "a",
 ]
 INLINE_TEXT = st.lists(st.sampled_from(INLINE_TOKENS), max_size=10).map("".join)
+NORMALIZER_TOKENS = [
+    *TOKENS,
+    *INLINE_TOKENS,
+    "[かん]",
+    "[ TV]",
+    "一握[ひとにぎ]り",
+    "堪える[こらえる]",
+    "<ruby>",
+    "<rt>た</rt></ruby>",
+    "Tes, t",
+    "ＡＢＣ",
+    "ｱｲｳ",
+    "ゝ",
+]
+NORMALIZER_TEXT = st.lists(st.sampled_from(NORMALIZER_TOKENS), max_size=10).map("".join)
+RUBY_GENERATED = st.lists(
+    st.sampled_from(
+        [
+            "本町",
+            "[ほんちょう]",
+            "[ほんちゅう]",
+            "本",
+            "[ほん]",
+            "町",
+            "[ちょう]",
+            " ",
+            "<br>",
+            "あ",
+            "[かん]",
+        ]
+    ),
+    max_size=8,
+).map("".join)
 
 
 @settings(max_examples=200, deadline=None)
@@ -91,6 +131,46 @@ INLINE_TEXT = st.lists(st.sampled_from(INLINE_TOKENS), max_size=10).map("".join)
 def test_detect_inline_readings_is_idempotent(text: str) -> None:
     cleaned, _annotations = detect_inline_readings(text)
     assert detect_inline_readings(cleaned) == (cleaned, [])
+
+
+@settings(max_examples=200, deadline=None)
+@given(text=NORMALIZER_TEXT)
+def test_norm_sentence_and_reading_are_idempotent(text: str) -> None:
+    sentence = norm_sentence(text)
+    assert norm_sentence(sentence) == sentence
+    reading = norm_reading(text)
+    assert norm_reading(reading) == reading
+
+
+@settings(max_examples=200, deadline=None)
+@given(text=NORMALIZER_TEXT)
+def test_furigana_base_and_reading_helpers_are_idempotent(text: str) -> None:
+    base = furigana_base(text)
+    assert furigana_base(base) == base
+    reading = reading_from_furigana(text)
+    if reading is not None:
+        assert reading_from_furigana(reading) == reading
+        if base:
+            assert furigana_base_matches(text, base)
+
+
+@settings(max_examples=200, deadline=None)
+@given(text=NORMALIZER_TEXT)
+def test_trim_definition_line_breaks_is_idempotent(text: str) -> None:
+    trimmed = trim_definition_line_breaks(text)
+    assert trim_definition_line_breaks(trimmed) == trimmed
+
+
+@settings(max_examples=200, deadline=None)
+@given(sentence=INLINE_TEXT, generated=RUBY_GENERATED)
+def test_override_furigana_reading_validates_and_is_idempotent(
+    sentence: str, generated: str
+) -> None:
+    cleaned, annotations = detect_inline_readings(sentence)
+    result = override_furigana_reading(generated, cleaned, annotations)
+    if result is not None:
+        assert furigana_base_matches(result, cleaned)
+        assert override_furigana_reading(result, cleaned, annotations) == result
 
 
 @settings(max_examples=200, deadline=None)

@@ -119,7 +119,10 @@ and PR; the loader/dedupe and both classes are pinned by
   speaker tag is kept and restored (`test_normalize_parens_ruby_keeps_the_engine_space`,
   owner report 2026-12-17), and `tests/test_normalize_properties.py` pins
   repair-pipeline idempotence over generated subtitle strings and rule
-  subsets (plus visible-text preservation for `flatten-div-blocks`); the
+  subsets (plus visible-text preservation for `flatten-div-blocks`), and
+  normalizer idempotence/override consistency for `norm_sentence`,
+  `norm_reading`, `furigana_base`, `reading_from_furigana`,
+  `trim_definition_line_breaks` and `override_furigana_reading`; the
   rule loop repeats until stable, so a cleanup that exposes another rule
   (`➡―` → `strip-dash` exposes a tail arrow) finishes in one call,
   `tests/test_plan.py` (checked write
