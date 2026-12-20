@@ -11,8 +11,9 @@ from mining_fixer.replan import ReplanQueue, ReplanRequest
 
 def test_replan_request_is_frozen():
     request: ReplanRequest[str] = ReplanRequest(state=True)
+    attribute = "state"
     with pytest.raises(FrozenInstanceError):
-        setattr(request, "state", False)
+        setattr(request, attribute, False)
 
 
 def test_first_request_starts_a_worker():
