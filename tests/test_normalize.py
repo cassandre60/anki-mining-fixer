@@ -503,6 +503,11 @@ def test_normalize_parens_converts_speaker_after_square_source_tag():
     assert repair_sentence("[TEL](受付) 患者", ALL_RULES)[0] == "[TEL]（受付） 患者"
     assert repair_sentence("[TV]（好美) ずっと", ALL_RULES)[0] == "[TV]（好美） ずっと"
     assert repair_sentence("[TV](好美） ずっと", ALL_RULES)[0] == "[TV]（好美） ずっと"
+    # A square source tag alone is not followed by a speaker tag; it must
+    # stay untouched (and not try to read a match that is None). A literal
+    # paren elsewhere gets past the rule's early-out.
+    for text in ("[TV]本文(注)", "[TV]<span>(注)"):
+        assert repair_sentence(text, ALL_RULES) == (text, ())
 
 
 def test_normalize_parens_converts_a_run_of_consecutive_speaker_tags():
