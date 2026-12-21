@@ -74,8 +74,10 @@ python3 scripts/check_mutation_gate.py --base origin/main
 
 `.github/workflows/mutation-nightly.yml` runs the same gate with `--all-lines`
 over the pure-core modules (`replan`, `applier`, `batch`, `fieldconfig`,
-`matching`, `normalize`, `report`, `settings_model`), each with its targeted
-test modules. It is a scheduled/dispatchable T3 job, not a PR check. It starts
+`matching`, `normalize`, `settings_model`), each with its targeted test
+modules. `report.py` is deliberately excluded: it is presentation/R2, where
+full mutation on human-readable prose is low-value; its exact-string tests
+remain in the normal suite. It is a scheduled/dispatchable T3 job, not a PR check. It starts
 in `--report-only` mode: survivors are printed for triage (test or protected
 exemption) without turning the nightly red; remove that flag once the baseline
 is clean. `plan.py` is excluded until its ~1,000 mutants get a split/parallel
