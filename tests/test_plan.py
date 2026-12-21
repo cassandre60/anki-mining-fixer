@@ -5666,6 +5666,31 @@ def test_the_final_sentence_check_demotes_a_duplicated_bold_expansion():
     assert bold[0].new_value == "私の騎士(<b>ナイト</b>)になって？"
 
 
+def test_the_final_sentence_check_rejects_a_correction_that_is_still_invalid():
+    from mining_fixer.plan import _ensure_bold_survives_final_sentence
+
+    # _single_bold trims the punctuation out of the second span but the
+    # result still has two bolds: the enforcer must not accept it as a
+    # correction, and holds the checked expansion back instead.
+    target = _knight_child(1)
+    expansion = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=_KNIGHT_FRAGMENT,
+        new_value="<b>ナイト</b><b>ナイト></b>",
+        default_checked=True,
+        badges=("expands-sentence",),
+        source_note_id=2,
+    )
+    writes, reason, label = _ensure_bold_survives_final_sentence(target, [expansion])
+    assert reason == "bold-anchor-lost"
+    assert label == "ナイト"
+    demoted = next(w for w in writes if w.op == OP_EXPAND_SENTENCE)
+    assert not demoted.default_checked
+    assert demoted.new_value == "<b>ナイト</b><b>ナイト></b>"
+
+
 def test_the_final_sentence_check_respects_a_listening_tags_write():
     from mining_fixer.plan import _ensure_bold_survives_final_sentence
 
