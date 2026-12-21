@@ -5352,7 +5352,10 @@ _KNIGHT_BLOCK = (
     "（麗美）教えてあげてもいいけど<br>私のお願いも聞いて欲しいなぁ<br>"
     "私の騎士(ナイト)になって？<br>（伏黒）分かった　それでいい"
 )
-_KNIGHT_ENGINE = lambda sentence: sentence.replace("私の騎士", "私の 騎士[きし]")  # noqa: E731
+
+
+def _knight_engine(sentence: str) -> str:
+    return sentence.replace("私の騎士", "私の 騎士[きし]")
 
 
 def _knight_child(nid=1777325498863, *, tags=("Yuuna",), **overrides):
@@ -5394,7 +5397,7 @@ def test_an_expansion_keeps_the_bold_when_the_tested_word_is_the_inline_annotati
     child = _knight_child()
     parent = _knight_parent()
     plan = build_plan(
-        [child, parent], cfg, scope_note_ids=[child.note_id], furigana_generator=_KNIGHT_ENGINE
+        [child, parent], cfg, scope_note_ids=[child.note_id], furigana_generator=_knight_engine
     )
     sentences = [w for w in plan.writes if w.note_id == child.note_id and w.field == "Sentence"]
     checked = [w for w in sentences if w.default_checked]
@@ -5412,7 +5415,7 @@ def test_an_expansion_keeps_the_bold_when_the_tested_word_is_the_inline_annotati
     fixed_fields.update(applied)
     fixed = rec(child.note_id, fixed_fields, tags=child.tags)
     again = build_plan(
-        [fixed, parent], cfg, scope_note_ids=[child.note_id], furigana_generator=_KNIGHT_ENGINE
+        [fixed, parent], cfg, scope_note_ids=[child.note_id], furigana_generator=_knight_engine
     )
     assert not [w for w in again.writes if w.field == "Sentence"]
     assert again.writes == ()
@@ -5430,7 +5433,7 @@ def test_bold_repair_keeps_the_tested_word_without_a_cloze_body():
             "Picture": '<img src="own.webp">',
         },
     )
-    plan = build_plan([card], cfg, scope_note_ids=[1], furigana_generator=_KNIGHT_ENGINE)
+    plan = build_plan([card], cfg, scope_note_ids=[1], furigana_generator=_knight_engine)
     sentences = [w for w in plan.writes if w.field == "Sentence" and w.default_checked]
     assert len(sentences) == 1
     assert sentences[0].op == OP_BOLD_CLOZE_WORD
