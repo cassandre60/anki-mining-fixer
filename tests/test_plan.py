@@ -5616,6 +5616,7 @@ def test_sentence_repair_write_names_the_expression_when_no_cloze_body():
     write, reason, detail = _sentence_repair_write(card, ("strip-inline-readings",))
     assert write is None
     assert reason == "repair-anchor-risk"
+    assert detail is not None
     assert "'ナイト'" in detail
 
 
