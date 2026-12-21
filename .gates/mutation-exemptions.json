@@ -1,1 +1,86 @@
-[]
+[
+  {
+    "file": "mining_fixer/matching.py",
+    "line": 198,
+    "original": "-",
+    "replacement": "+",
+    "reason": "extra out-of-range trigram keys are shorter than three characters and are never queried; candidate keys are always length three"
+  },
+  {
+    "file": "mining_fixer/matching.py",
+    "line": 225,
+    "original": ">=",
+    "replacement": ">",
+    "reason": "lo == hi is an empty window; continuing still yields an empty index range and no matches"
+  },
+  {
+    "file": "mining_fixer/matching.py",
+    "line": 230,
+    "original": "<=",
+    "replacement": "<",
+    "reason": "tri_count == 8 takes the sampled branch whose step is 1, producing the same 0..7 offsets"
+  },
+  {
+    "file": "mining_fixer/matching.py",
+    "line": 233,
+    "original": "-",
+    "replacement": "+",
+    "reason": "the +1 step numerator still produces valid in-range trigram offsets; the final substring filter gives identical matches"
+  },
+  {
+    "file": "mining_fixer/matching.py",
+    "line": 234,
+    "original": "-",
+    "replacement": "+",
+    "reason": "the first range-stop mutation only adds offsets beyond the first seven and is equivalent; the last-offset mutation is killed by the long-candidate test"
+  },
+  {
+    "file": "mining_fixer/matching.py",
+    "line": 241,
+    "original": "<",
+    "replacement": "<=",
+    "reason": "choosing either posting list of equal length is filtered by the final substring check; identical matches"
+  },
+  {
+    "file": "mining_fixer/matching.py",
+    "line": 246,
+    "original": "<",
+    "replacement": "<=",
+    "reason": "choosing the window range instead of a posting list when lengths tie is filtered by the final substring check; identical matches"
+  },
+  {
+    "file": "mining_fixer/matching.py",
+    "line": 246,
+    "original": "-",
+    "replacement": "+",
+    "reason": "hi+lo is at least hi-lo; the posting list still contains every matching parent in [lo, hi); identical matches"
+  },
+  {
+    "file": "mining_fixer/matching.py",
+    "line": 522,
+    "original": "-",
+    "replacement": "+",
+    "reason": "the -1 sentinel in bit_for is never read for literal segments; valid readings always have a non-negative bit index"
+  },
+  {
+    "file": "mining_fixer/matching.py",
+    "line": 525,
+    "original": "True",
+    "replacement": "False",
+    "reason": "segments and bit_for are constructed with equal length; the strict argument cannot change behavior"
+  },
+  {
+    "file": "mining_fixer/matching.py",
+    "line": 540,
+    "original": "and",
+    "replacement": "or",
+    "reason": "no generated candidate is empty: literals are non-empty and readings are non-empty; the cand guard is defensive"
+  },
+  {
+    "file": "mining_fixer/matching.py",
+    "line": 598,
+    "original": "True",
+    "replacement": "False",
+    "reason": "candidates and norm_values are parallel lists of equal length; the strict argument cannot change behavior"
+  }
+]
