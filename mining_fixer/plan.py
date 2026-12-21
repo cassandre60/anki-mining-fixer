@@ -88,7 +88,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 20
+PLAN_VERSION = 21
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -463,6 +463,61 @@ def _wrap_first_occurrence(sentence: str, word: str) -> str | None:
             return f"{sentence[:start]}<b>{word}</b>{sentence[start + len(word) :]}"
         start = sentence.find(word, start + 1)
     return None
+
+
+def _repair_destroys_anchor(before: str, after: str, words: Sequence[str]) -> bool:
+    """True when a rewrite removes an occurrence of a tested-word spelling.
+
+    Width-folded rendered-text counts: dropping from one occurrence to zero
+    (or any decrease) means the bold anchor the rewrite was about to carry
+    is gone, however the new text reads. Pure.
+    """
+    before_plain = _fold(strip_renderable(before))
+    after_plain = _fold(strip_renderable(after))
+    for word in words:
+        folded = _fold(strip_renderable(word).strip())
+        if folded and after_plain.count(folded) < before_plain.count(folded):
+            return True
+    return False
+
+
+def _guarded_sentence_repair(
+    value: str, rules: Sequence[str], anchor_words: Sequence[str]
+) -> tuple[str, tuple[str, ...]]:
+    """``repair_sentence`` that refuses to destroy the tested-word anchor.
+
+    Q-D3/Q-D10 (owner report 2026-12-21, note 1777325498863): an expansion
+    placed ``<b>ナイト</b>`` and ``strip-inline-readings`` then deleted the
+    whole ``(ナイト)`` parenthetical, shipping a checked sentence with no
+    bold and no tested word. When the repair loses an anchor occurrence,
+    retry without ``strip-inline-readings``; if another rule still loses
+    it, keep the unrepaired (bolded) text. Pure.
+    """
+    repaired, applied = repair_sentence(value, tuple(rules))
+    if not applied or not _repair_destroys_anchor(value, repaired, anchor_words):
+        return repaired, applied
+    retry_rules = tuple(rule for rule in rules if rule != "strip-inline-readings")
+    if not retry_rules:
+        return value, ()
+    retried, applied_retry = repair_sentence(value, retry_rules)
+    if applied_retry and not _repair_destroys_anchor(value, retried, anchor_words):
+        return retried, applied_retry
+    return value, ()
+
+
+def _without_tested_word_annotations(
+    annotations: Sequence[dict], candidates: Sequence[str]
+) -> list[dict]:
+    """Inline annotations whose payload *is* the tested word, removed.
+
+    ``騎士(ナイト)`` for the card testing ナイト is not a reading of 騎士:
+    the payload spells the tested word (kana-folded), so it must never be
+    stripped from the sentence or moved into the ruby as a reading. Pure.
+    """
+    if not annotations:
+        return []
+    folded = {kana_fold(_fold(cand)) for cand in candidates if strip_renderable(cand).strip()}
+    return [ann for ann in annotations if (ann.get("reading") or "") not in folded]
 
 
 _BOLD_TAG_RE = re.compile(r"<(?:b(?:\s|>)|strong\b)", re.IGNORECASE)
@@ -1037,10 +1092,10 @@ def _bold_repair_for(
             if rules:
                 cleaned, noise_rules = repair_sentence(trimmed_sentence, rules)
                 if noise_rules:
-                    body_check = strip_renderable(target.get("cloze-body")).strip()
-                    if body_check and strip_renderable(trimmed_sentence).count(
-                        body_check
-                    ) != strip_renderable(cleaned).count(body_check):
+                    # Q-D3: noise repair must not delete the tested word.
+                    if _repair_destroys_anchor(
+                        trimmed_sentence, cleaned, _placeable_bold_candidates(target)
+                    ):
                         noise_rules = ()
                     else:
                         work_sentence = cleaned
@@ -1063,10 +1118,7 @@ def _bold_repair_for(
         if rules:
             cleaned, noise_rules = repair_sentence(work_sentence, rules)
             if noise_rules:
-                body_check = strip_renderable(target.get("cloze-body")).strip()
-                if body_check and strip_renderable(work_sentence).count(
-                    body_check
-                ) != strip_renderable(cleaned).count(body_check):
+                if _repair_destroys_anchor(work_sentence, cleaned, placeable):
                     noise_rules = ()
                 else:
                     work_sentence = cleaned
@@ -1100,10 +1152,8 @@ def _bold_repair_for(
     if rules:
         cleaned, noise_rules = repair_sentence(sentence, rules)
         if noise_rules:
-            body_check = strip_renderable(target.get("cloze-body")).strip()
-            if body_check and strip_renderable(sentence).count(body_check) != strip_renderable(
-                cleaned
-            ).count(body_check):
+            # Q-D3: a cloze-less card anchors on its Expression spellings.
+            if _repair_destroys_anchor(sentence, cleaned, _placeable_bold_candidates(target)):
                 noise_rules = ()
             else:
                 sentence = cleaned
@@ -1369,8 +1419,9 @@ def _sentence_repair_write(
     pass through untouched (:func:`normalize.repair_sentence`).
 
     Guards (QUALITY Q-D10):
-    - the tested word (``cloze-body``) must occur exactly as often after the
-      repair as before — the repair must not create or destroy an anchor;
+    - no tested-word spelling may occur less often after the repair than
+      before — the repair must not destroy the bold anchor (a cloze-less
+      card anchors on its Expression spellings, Q-D3);
     - the caller must not already queue another ``Sentence`` write for this
       note — expansion and bold own the field first.
 
@@ -1383,14 +1434,14 @@ def _sentence_repair_write(
     if new_value == sentence:
         return None, None, None
     body = strip_renderable(target.get("cloze-body")).strip()
-    if body:
-        old_plain = strip_renderable(sentence)
-        if old_plain.count(body) != strip_renderable(new_value).count(body):
-            return (
-                None,
-                "repair-anchor-risk",
-                f"the repair would change how often '{body}' occurs in Sentence",
-            )
+    anchor_words = _placeable_bold_candidates(target)
+    if _repair_destroys_anchor(sentence, new_value, anchor_words):
+        label = body or (anchor_words[0] if anchor_words else "the tested word")
+        return (
+            None,
+            "repair-anchor-risk",
+            f"the repair would change how often '{label}' occurs in Sentence",
+        )
     return (
         PlannedWrite(
             note_id=target.note_id,
@@ -2137,7 +2188,9 @@ def _word_recovered_scene_writes(
     new_sentence = _single_bold(new_sentence, written, tuple(_placeable_bold_candidates(target)))
     applied_rules: tuple[str, ...] = ()
     if repair_rules:
-        repaired, applied_rules = repair_sentence(new_sentence, repair_rules)
+        repaired, applied_rules = _guarded_sentence_repair(
+            new_sentence, repair_rules, _placeable_bold_candidates(target)
+        )
         if applied_rules:
             new_sentence = repaired
     current = target.get("Sentence")
@@ -2761,9 +2814,12 @@ def _scene_writes_for(
                 field_rules = (
                     _ruby_repair_rules(repair_rules) if fname == FURIGANA_FIELD else repair_rules
                 )
-                fill_value, _applied = repair_sentence(
-                    value, field_rules, for_ruby=fname == FURIGANA_FIELD
-                )
+                if fname == FURIGANA_FIELD:
+                    fill_value, _applied = repair_sentence(value, field_rules, for_ruby=True)
+                else:
+                    fill_value, _applied = _guarded_sentence_repair(
+                        value, field_rules, _placeable_bold_candidates(candidate)
+                    )
         writes.append(
             PlannedWrite(
                 note_id=candidate.note_id,
@@ -2874,7 +2930,9 @@ def _scene_writes_for(
             # (owner critique 2026-11-16). Same rules, same guard as the
             # in-place repair.
             if repair_rules:
-                repaired, applied_rules = repair_sentence(new_sentence, repair_rules)
+                repaired, applied_rules = _guarded_sentence_repair(
+                    new_sentence, repair_rules, _placeable_bold_candidates(candidate)
+                )
                 if applied_rules:
                     new_sentence = repaired
                     badges += tuple(f"expanded-{rule}" for rule in applied_rules)
@@ -4019,6 +4077,166 @@ def _demote_completion_with_stale_ruby(
     ]
 
 
+def _sentence_has_tested_bold(
+    text: str,
+    candidates: Sequence[str],
+    target: NoteRecord,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None,
+) -> bool:
+    """True when ``text`` carries exactly one bold span, on a tested spelling
+    (or on a morphological match for the card's word). Pure."""
+    spans = _BOLD_RE.findall(text)
+    if len(spans) != 1:
+        return False
+    span = strip_renderable(spans[0]).strip()
+    wanted = {_fold(strip_renderable(cand).strip()) for cand in candidates if cand}
+    if _fold(span) in wanted:
+        return True
+    if morph_tokenizer is None:
+        return False
+    expr = strip_renderable(target.get("Expression")).strip()
+    return _is_morph_match(
+        span,
+        expr,
+        target.get("reading") or "",
+        morph_tokenizer,
+        target.get("furigana"),
+    )
+
+
+def _ensure_bold_survives_final_sentence(
+    target: NoteRecord,
+    writes: list[PlannedWrite],
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+) -> tuple[list[PlannedWrite], str | None, str]:
+    """Final-sentence invariant (Q-D3): no checked Sentence write leaves a
+    provably boldable card without exactly one bold on its tested word.
+
+    Runs last over one target's writes, whatever produced them. When the
+    sentence the plan leaves behind still contains a tested-word spelling
+    but no single bold on it, the bold is placed markup-only (onto the
+    checked write, or as a new ``bold_cloze_word`` row). When a checked
+    write deleted the tested word -- or its bold cannot be placed -- the
+    write (and its paired audio/ruby from the same source) is held back
+    unchecked with badge ``bold-anchor-lost`` instead of shipping a
+    bold-less card; the card's own sentence is then re-checked. Listening
+    fronts, complex bold markup, and cards whose word occurs nowhere are
+    left exactly as they are. Pure.
+
+    Returns ``(writes, held_reason, held_label)``: the reason is
+    ``bold-anchor-lost`` when a write was held back, and the label names
+    the card's Expression for the caller's warning.
+    """
+    held_reason: str | None = None
+    held_label = "(sentence card)"
+    for _ in range(2):
+        fields = dict(target.fields)
+        tags = set(target.tags)
+        for write in writes:
+            if not write.default_checked:
+                continue
+            if write.field == "tags":
+                tags.update(write.new_value.split())
+            else:
+                fields[write.field] = write.new_value
+        effective = NoteRecord(
+            note_id=target.note_id,
+            notetype_id=target.notetype_id,
+            fields=fields,
+            tags=frozenset(tags),
+            mod=target.mod,
+        )
+        checked_sentence = next(
+            (w for w in writes if w.field == "Sentence" and w.default_checked), None
+        )
+        sentence = (
+            checked_sentence.new_value
+            if checked_sentence is not None
+            else (target.get("Sentence") or "")
+        )
+        if is_listening_front(effective) or not sentence.strip():
+            return writes, held_reason, held_label
+        if _has_complex_bold_markup(sentence):
+            return writes, held_reason, held_label
+        candidates = _placeable_bold_candidates(effective)
+        if not candidates:
+            return writes, held_reason, held_label
+        if _sentence_has_tested_bold(sentence, candidates, effective, morph_tokenizer):
+            return writes, held_reason, held_label
+        corrected = _single_bold(sentence, candidates[0], tuple(candidates), morph_tokenizer)
+        if (
+            corrected != sentence
+            and _sentence_has_tested_bold(corrected, candidates, effective, morph_tokenizer)
+            and strip_renderable(corrected) == strip_renderable(sentence)
+        ):
+            if checked_sentence is not None:
+                writes = [
+                    replace(
+                        w,
+                        new_value=corrected,
+                        badges=w.badges
+                        if "bold-ensured" in w.badges
+                        else (*w.badges, "bold-ensured"),
+                    )
+                    if w is checked_sentence
+                    else w
+                    for w in writes
+                ]
+            else:
+                writes = [
+                    *writes,
+                    PlannedWrite(
+                        note_id=target.note_id,
+                        field="Sentence",
+                        op=OP_BOLD_CLOZE_WORD,
+                        old_value=target.get("Sentence") or "",
+                        new_value=corrected,
+                        default_checked=True,
+                        badges=("bold-ensured",),
+                    ),
+                ]
+            return writes, held_reason, held_label
+        if checked_sentence is None:
+            return writes, held_reason, held_label
+        sentence_plain = _fold(strip_renderable(sentence))
+        word_somewhere = _repair_destroys_anchor(
+            target.get("Sentence") or "", sentence, candidates
+        ) or any(
+            folded and folded in sentence_plain
+            for folded in (_fold(strip_renderable(cand).strip()) for cand in candidates)
+        )
+        if not word_somewhere:
+            return writes, held_reason, held_label
+        held_reason = "bold-anchor-lost"
+        held_label = target.get("Expression") or "(sentence card)"
+        held: list[PlannedWrite] = []
+        for write in writes:
+            if write.op == OP_REGENERATE_FURIGANA and write.default_checked:
+                # Generated for the held-back sentence; keeping it would
+                # strand a ruby describing text the card does not end up with.
+                continue
+            paired = (
+                write.default_checked
+                and checked_sentence.source_note_id is not None
+                and write.source_note_id == checked_sentence.source_note_id
+                and write.field in (FURIGANA_FIELD, "Sentence Audio")
+            )
+            if write is checked_sentence or paired:
+                held.append(
+                    replace(
+                        write,
+                        default_checked=False,
+                        badges=write.badges
+                        if "bold-anchor-lost" in write.badges
+                        else (*write.badges, "bold-anchor-lost"),
+                    )
+                )
+            else:
+                held.append(write)
+        writes = held
+    return writes, held_reason, held_label
+
+
 def _append_local_sentence_writes(
     target: NoteRecord,
     target_writes: list[PlannedWrite],
@@ -4227,6 +4445,14 @@ def build_plan(
             ) or detect_inline_readings(target.get("Sentence") or "")
         else:
             inline_cleaned, inline_anns = target.get("Sentence") or "", []
+        kept_anns = _without_tested_word_annotations(
+            inline_anns, _placeable_bold_candidates(target)
+        )
+        if len(kept_anns) != len(inline_anns):
+            # The tested word's own annotation stays in the sentence, so the
+            # cleaned fallback text must keep it too (Q-D3).
+            inline_cleaned = target.get("Sentence") or ""
+        inline_anns = kept_anns
         scene_writes, reason = [], None
         # A shared-audio sibling whose full block still contains/extends this
         # card's sentence (or is the selected source with an updated layout)
@@ -4444,6 +4670,9 @@ def build_plan(
                 _cleaned, active_anns = sources.inline.get(
                     exp_write.source_note_id
                 ) or detect_inline_readings(_parent_sentence)
+                active_anns = _without_tested_word_annotations(
+                    active_anns, _placeable_bold_candidates(target)
+                )
         else:
             active_anns = inline_anns
 
@@ -4607,6 +4836,18 @@ def build_plan(
             ruby_write, _ruby_reason, _ruby_detail = _ruby_repair_write(target, repair_rules)
             if ruby_write is not None:
                 target_writes.append(ruby_write)
+        # Last, whatever produced the writes above: the sentence this plan
+        # leaves behind keeps exactly one bold on a provable tested word, or
+        # the offending write is held back (Q-D3 final-sentence invariant).
+        target_writes, bold_held_reason, bold_held_label = _ensure_bold_survives_final_sentence(
+            target, target_writes, morph_tokenizer=morph_tokenizer
+        )
+        if bold_held_reason is not None:
+            warnings.append(
+                f"note {target.note_id} ({bold_held_label}): sentence write held back"
+                " — it would leave the tested word without its bold"
+            )
+            reasons[target.note_id] = bold_held_reason
         # Tags: union of the target's tags with every contributing source's.
         tags_write = _tags_write_for(target, target_writes, by_id, cfg)
         if tags_write is not None:

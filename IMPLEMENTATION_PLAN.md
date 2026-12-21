@@ -1166,6 +1166,25 @@ below, never as silent scope creep inside a coding session.
   `tests/test_addon_load.py`; needs the owner's live pass (Ring 3): fix a
   card, edit it in EditCurrent, and watch `Fixed ✓` give way to `Fix this
   card` or vanish.
+- **T51 — Final-sentence bold invariant (`PLAN_VERSION` 21; owner report
+  2026-12-21, card 1777325498865 / note 1777325498863).** A scene expansion
+  placed `<b>ナイト</b>`, then `strip-inline-readings` deleted the whole
+  `騎士(ナイト)` parenthetical — the tested word itself, misread as a
+  reading annotation of 騎士 — shipping a checked sentence with no bold
+  and no tested word. Three layers: expansion/recovery/fill repair now
+  runs through `_guarded_sentence_repair` (a repair that removes a
+  tested-word occurrence is refused for that rule, `strip-inline-readings`
+  first); an inline annotation whose payload is a tested-word spelling is
+  never stripped or moved into the ruby; and `_ensure_bold_survives_final_sentence`
+  re-checks every target's final sentence as a backstop — placing a
+  missing bold markup-only or holding the offending checked write (with
+  its paired audio/ruby) back unchecked as `bold-anchor-lost`. The
+  Q-D10/Q-D3 anchor guards in `_bold_repair_for`/`_sentence_repair_write`
+  are candidate-aware now, not cloze-body-only, so cloze-less cards are
+  covered too. QUALITY Q-D3; pinned in `tests/test_plan.py` (five
+  behaviour tests, all failing pre-fix, plus direct unit tests closing
+  the first CI mutation pass's survivors in the new lines — no
+  exemptions, ratchet unchanged at 0).
 - **B9 — Dictionary spelling for kana expressions** (owner ask 2026-11-16;
   text in [`FUTURE_FEATURES.md`](FUTURE_FEATURES.md) §F2, design in
   [`BULK_FIX.md`](BULK_FIX.md) dimension 4 / slice 4). Rewrite a kana-only

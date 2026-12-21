@@ -91,6 +91,8 @@ _BADGE_EXPLANATIONS: dict[str, str] = {
         "Expansion kept the parent's bold — could not retarget to this card's word"
     ),
     "parent-bold-removed": "Parent's bold removed (this card's word was not in the sentence)",
+    "bold-ensured": "Final check placed the single bold on the tested word",
+    "bold-anchor-lost": ("Sentence write held back — it would remove the tested word or its bold"),
     # Scene expansion
     "expands-sentence": "The sentence was completed from a card from the same scene",
     "expansion-guard": "This sentence change needs a check before applying",

@@ -5339,6 +5339,456 @@ def test_a_scene_expansion_strips_and_overrides_the_parents_inline_reading():
     assert "ruby-reading-overridden" in ruby.badges
 
 
+# --- tested word inside an inline annotation (owner report 2026-12-21) ----------
+#
+# Card 1777325498865 (note 1777325498863): Expression/cloze-body ナイト occurs
+# in the sentence only as 騎士(ナイト) — a parenthetical gloss the inline-reading
+# detector reads as a reading annotation of 騎士. A scene expansion placed the
+# bold, then strip-inline-readings deleted the whole parenthetical, shipping a
+# checked sentence with no bold and no tested word at all.
+
+_KNIGHT_FRAGMENT = "私の騎士(ナイト)になって？"
+_KNIGHT_BLOCK = (
+    "（麗美）教えてあげてもいいけど<br>私のお願いも聞いて欲しいなぁ<br>"
+    "私の騎士(ナイト)になって？<br>（伏黒）分かった　それでいい"
+)
+
+
+def _knight_engine(sentence: str) -> str:
+    return sentence.replace("私の騎士", "私の 騎士[きし]")
+
+
+def _knight_child(nid=1777325498863, *, tags=("Yuuna",), **overrides):
+    fields = {
+        "Expression": "ナイト",
+        "furigana": "ナイト",
+        "reading": "",
+        "cloze-body": "ナイト",
+        "cloze-prefix": "",
+        "cloze-suffix": "",
+        "Sentence": _KNIGHT_FRAGMENT,
+        "Sentence (furigana)": "",
+        "Sentence Audio": "",
+        "Picture": "",
+        "Source": "[Judas] JUJUTSU KAISEN - S03E07",
+        "Definition": "knight",
+        "Frequency": "16669",
+    }
+    fields.update(overrides)
+    return rec(nid, fields, tags=tags)
+
+
+def _knight_parent(nid=1777325486168, **overrides):
+    fields = {
+        "Expression": "",
+        "Sentence": _KNIGHT_BLOCK,
+        "Sentence (furigana)": "",
+        "Sentence Audio": "[sound:scene.mp3]",
+        "Picture": '<img src="scene.webp">',
+        "Source": "",
+        "Definition": "knight",
+    }
+    fields.update(overrides)
+    return rec(nid, fields, tags=("Yuuna",))
+
+
+def test_an_expansion_keeps_the_bold_when_the_tested_word_is_the_inline_annotation():
+    cfg = {**_INLINE_RULES, "batch_regenerate_furigana": True}
+    child = _knight_child()
+    parent = _knight_parent()
+    plan = build_plan(
+        [child, parent], cfg, scope_note_ids=[child.note_id], furigana_generator=_knight_engine
+    )
+    sentences = [w for w in plan.writes if w.note_id == child.note_id and w.field == "Sentence"]
+    checked = [w for w in sentences if w.default_checked]
+    assert len(checked) == 1
+    assert checked[0].op == OP_EXPAND_SENTENCE
+    # Exactly one bold, on the tested word, inside the kept parenthetical.
+    assert checked[0].new_value.count("<b>ナイト</b>") == 1
+    assert "私の騎士(<b>ナイト</b>)になって？" in checked[0].new_value
+    assert "expanded-strip-inline-readings" not in checked[0].badges
+    rubies = [w for w in plan.writes if w.field == FURIGANA_FIELD and w.default_checked]
+    assert all(furigana_base_matches(w.new_value, checked[0].new_value) for w in rubies)
+    # Fixpoint (Q-A2): the applied result replans to nothing.
+    applied = {w.field: w.new_value for w in plan.writes if w.field != "tags"}
+    fixed_fields = dict(child.fields)
+    fixed_fields.update(applied)
+    fixed = rec(child.note_id, fixed_fields, tags=child.tags)
+    again = build_plan(
+        [fixed, parent], cfg, scope_note_ids=[child.note_id], furigana_generator=_knight_engine
+    )
+    assert not [w for w in again.writes if w.field == "Sentence"]
+    assert again.writes == ()
+
+
+def test_bold_repair_keeps_the_tested_word_without_a_cloze_body():
+    # Same shape mined word-style: no cloze-body, so the noise guard must key
+    # off the Expression-derived candidates, not only the stored body.
+    cfg = {**_INLINE_RULES, "batch_regenerate_furigana": True}
+    card = _knight_child(
+        1,
+        **{
+            "cloze-body": "",
+            "Sentence Audio": "[sound:own.mp3]",
+            "Picture": '<img src="own.webp">',
+        },
+    )
+    plan = build_plan([card], cfg, scope_note_ids=[1], furigana_generator=_knight_engine)
+    sentences = [w for w in plan.writes if w.field == "Sentence" and w.default_checked]
+    assert len(sentences) == 1
+    assert sentences[0].op == OP_BOLD_CLOZE_WORD
+    assert sentences[0].new_value == "私の騎士(<b>ナイト</b>)になって？"
+    rubies = [w for w in plan.writes if w.field == FURIGANA_FIELD]
+    assert all("ruby-reading-overridden" not in w.badges for w in rubies)
+
+
+def test_the_final_sentence_check_demotes_a_write_that_deletes_the_tested_word():
+    from mining_fixer.plan import _ensure_bold_survives_final_sentence
+
+    target = _knight_child(1)
+    deleting = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=_KNIGHT_FRAGMENT,
+        new_value="私の騎士になって？<br>（伏黒）分かった",
+        default_checked=True,
+        badges=("expands-sentence",),
+        source_note_id=2,
+    )
+    paired_audio = PlannedWrite(
+        note_id=1,
+        field="Sentence Audio",
+        op=OP_FILL,
+        old_value="",
+        new_value="[sound:scene.mp3]",
+        default_checked=True,
+        source_note_id=2,
+    )
+    regenerated_ruby = PlannedWrite(
+        note_id=1,
+        field=FURIGANA_FIELD,
+        op=OP_REGENERATE_FURIGANA,
+        old_value="",
+        new_value="私の騎士[きし]になって？",
+        default_checked=True,
+    )
+    unpaired_audio = PlannedWrite(
+        note_id=1,
+        field="Sentence Audio",
+        op=OP_FILL,
+        old_value="",
+        new_value="[sound:other.mp3]",
+        default_checked=True,
+    )
+    held_audio = PlannedWrite(
+        note_id=1,
+        field="Sentence Audio",
+        op=OP_FILL,
+        old_value="",
+        new_value="[sound:held.mp3]",
+        default_checked=False,
+        source_note_id=2,
+    )
+    paired_picture = PlannedWrite(
+        note_id=1,
+        field="Picture",
+        op=OP_FILL,
+        old_value="",
+        new_value='<img src="scene.webp">',
+        default_checked=True,
+        source_note_id=2,
+    )
+    writes, reason, label = _ensure_bold_survives_final_sentence(
+        target,
+        [deleting, paired_audio, regenerated_ruby, unpaired_audio, held_audio, paired_picture],
+    )
+    assert reason == "bold-anchor-lost"
+    assert label == "ナイト"
+    assert all(w.op != OP_REGENERATE_FURIGANA for w in writes)
+    demoted = next(w for w in writes if w.op == OP_EXPAND_SENTENCE)
+    assert not demoted.default_checked
+    assert "bold-anchor-lost" in demoted.badges
+    audios = [w for w in writes if w.field == "Sentence Audio"]
+    assert not next(w for w in audios if w.new_value == "[sound:scene.mp3]").default_checked
+    # A checked audio from no source and an already-held audio keep their
+    # exact state; only the expansion's own paired fields are held back.
+    assert next(w for w in audios if w.new_value == "[sound:other.mp3]").default_checked
+    held = next(w for w in audios if w.new_value == "[sound:held.mp3]")
+    assert not held.default_checked
+    assert "bold-anchor-lost" not in held.badges
+    # Picture is independent of the sentence text and is never paired.
+    assert next(w for w in writes if w.field == "Picture").default_checked
+    bold = [w for w in writes if w.op == OP_BOLD_CLOZE_WORD and w.default_checked]
+    assert len(bold) == 1
+    assert bold[0].old_value == _KNIGHT_FRAGMENT
+    assert bold[0].new_value == "私の騎士(<b>ナイト</b>)になって？"
+
+
+def test_the_final_sentence_check_restores_bold_on_a_checked_expansion():
+    from mining_fixer.plan import _ensure_bold_survives_final_sentence
+
+    target = _knight_child(1)
+    expansion = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=_KNIGHT_FRAGMENT,
+        new_value=_KNIGHT_BLOCK,
+        default_checked=True,
+        badges=("expands-sentence",),
+        source_note_id=2,
+    )
+    writes, reason, _label = _ensure_bold_survives_final_sentence(target, [expansion])
+    assert reason is None
+    assert len(writes) == 1
+    assert writes[0].default_checked
+    assert writes[0].new_value.count("<b>ナイト</b>") == 1
+    assert "私の騎士(<b>ナイト</b>)になって？" in writes[0].new_value
+    assert "bold-ensured" in writes[0].badges
+
+
+def test_the_final_sentence_check_never_invents_bold():
+    from mining_fixer.plan import _ensure_bold_survives_final_sentence
+
+    # Listening front: the sentence is not displayed, bold is irrelevant.
+    listening = _knight_child(
+        1,
+        tags=("Yuuna", "listening"),
+        **{"Sentence Audio": "[sound:own.mp3]"},
+    )
+    plain_expansion = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=_KNIGHT_FRAGMENT,
+        new_value=_KNIGHT_BLOCK,
+        default_checked=True,
+        badges=("expands-sentence",),
+        source_note_id=2,
+    )
+    writes, reason, _label = _ensure_bold_survives_final_sentence(listening, [plain_expansion])
+    assert reason is None
+    assert writes == [plain_expansion]
+
+    # Tested word absent from both the old and the new sentence: a mis-mine
+    # reported elsewhere, never a guessed bold.
+    absent = _knight_child(1, Sentence="関係ない文ですこれはテストです")
+    repair = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_REPAIR_SENTENCE,
+        old_value="関係ない文ですこれはテストです",
+        new_value="関係ない文ですこれはテストです",
+        default_checked=True,
+        badges=("strip-dash",),
+    )
+    writes, reason, _label = _ensure_bold_survives_final_sentence(absent, [repair])
+    assert reason is None
+    assert writes == [repair]
+
+
+def test_guarded_sentence_repair_retries_without_strip_inline_readings():
+    from mining_fixer.plan import _guarded_sentence_repair
+
+    # strip-inline-readings would delete the tested word; the retry without
+    # it still strips the tail arrow, in the same call.
+    value = "私の騎士(ナイト)になって？➡"
+    assert _guarded_sentence_repair(
+        value, ("strip-arrows", "strip-inline-readings"), ("ナイト",)
+    ) == ("私の騎士(ナイト)になって？", ("strip-arrows",))
+
+
+def test_guarded_sentence_repair_refuses_when_the_retry_still_destroys_the_anchor():
+    from mining_fixer.plan import _guarded_sentence_repair
+
+    # Both rules would remove part of the anchor spelling: keep the text.
+    value = "私の騎士(ナイト―)になって？"
+    assert _guarded_sentence_repair(
+        value, ("strip-inline-readings", "strip-dash"), ("ナイト―",)
+    ) == (value, ())
+
+
+def test_sentence_repair_write_names_the_expression_when_no_cloze_body():
+    from mining_fixer.plan import _sentence_repair_write
+
+    card = _knight_child(1, **{"cloze-body": ""})
+    write, reason, detail = _sentence_repair_write(card, ("strip-inline-readings",))
+    assert write is None
+    assert reason == "repair-anchor-risk"
+    assert detail is not None
+    assert "'ナイト'" in detail
+
+
+def test_sentence_has_tested_bold_recognition():
+    from mining_fixer.plan import _sentence_has_tested_bold
+
+    target = rec(
+        1,
+        {"Expression": "日差し", "reading": "にっさし", "furigana": "", "Sentence": "x"},
+    )
+    assert _sentence_has_tested_bold("私の<b>日差し</b>です", ["日差し"], target, None)
+    assert not _sentence_has_tested_bold("私の<b>ぜひ</b>です", ["日差し"], target, None)
+
+    def stub_tokenizer(_text):
+        return [MorphToken("日射し", "名詞", "日射し", "にっさし")]
+
+    # Alternate-kanji spelling recognized through the reading clause: the
+    # token's reading equals the card's reading and a kanji is shared.
+    assert _sentence_has_tested_bold(
+        "私の<b>日射し</b>です", ["日差し", "にっさし"], target, stub_tokenizer
+    )
+
+
+def test_the_final_sentence_check_demotes_a_duplicated_bold_expansion():
+    from mining_fixer.plan import _ensure_bold_survives_final_sentence
+
+    target = _knight_child(1)
+    expansion = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=_KNIGHT_FRAGMENT,
+        new_value="私の<b>ナイト</b>と<b>ナイト</b>で会った",
+        default_checked=True,
+        badges=("expands-sentence",),
+        source_note_id=2,
+    )
+    writes, reason, label = _ensure_bold_survives_final_sentence(target, [expansion])
+    assert reason == "bold-anchor-lost"
+    assert label == "ナイト"
+    demoted = next(w for w in writes if w.op == OP_EXPAND_SENTENCE)
+    assert not demoted.default_checked
+    assert "bold-ensured" not in demoted.badges
+    bold = [w for w in writes if w.op == OP_BOLD_CLOZE_WORD and w.default_checked]
+    assert len(bold) == 1
+    assert bold[0].old_value == _KNIGHT_FRAGMENT
+    assert bold[0].new_value == "私の騎士(<b>ナイト</b>)になって？"
+
+
+def test_the_final_sentence_check_rejects_a_correction_that_is_still_invalid():
+    from mining_fixer.plan import _ensure_bold_survives_final_sentence
+
+    # _single_bold trims the punctuation out of the second span but the
+    # result still has two bolds: the enforcer must not accept it as a
+    # correction, and holds the checked expansion back instead.
+    target = _knight_child(1)
+    expansion = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=_KNIGHT_FRAGMENT,
+        new_value="<b>ナイト</b><b>ナイト></b>",
+        default_checked=True,
+        badges=("expands-sentence",),
+        source_note_id=2,
+    )
+    writes, reason, label = _ensure_bold_survives_final_sentence(target, [expansion])
+    assert reason == "bold-anchor-lost"
+    assert label == "ナイト"
+    demoted = next(w for w in writes if w.op == OP_EXPAND_SENTENCE)
+    assert not demoted.default_checked
+    assert demoted.new_value == "<b>ナイト</b><b>ナイト></b>"
+
+
+def test_the_final_sentence_check_respects_a_listening_tags_write():
+    from mining_fixer.plan import _ensure_bold_survives_final_sentence
+
+    target = _knight_child(1, **{"Word Audio": "[sound:word.mp3]"})
+    expansion = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=_KNIGHT_FRAGMENT,
+        new_value=_KNIGHT_BLOCK,
+        default_checked=True,
+        badges=("expands-sentence",),
+        source_note_id=2,
+    )
+    tags_write = PlannedWrite(
+        note_id=1,
+        field="tags",
+        op=OP_ADD_TAGS,
+        old_value="Yuuna",
+        new_value="Yuuna listening",
+        default_checked=True,
+    )
+    writes, reason, _label = _ensure_bold_survives_final_sentence(target, [expansion, tags_write])
+    assert reason is None
+    assert writes == [expansion, tags_write]
+
+
+def test_mixed_inline_annotations_move_only_the_non_tested_reading():
+    # Two annotations, one payload is the tested word: only the other
+    # reading moves to the ruby, and the sentence keeps both parentheticals.
+    cfg = {**_INLINE_RULES, "batch_regenerate_furigana": True}
+    card = rec(
+        1,
+        {
+            "Expression": "ナイト",
+            "furigana": "ナイト",
+            "reading": "",
+            "cloze-body": "ナイト",
+            "Sentence": "私の騎士(<b>ナイト</b>)と本町(ほんちゅう)で会った",
+            "Sentence (furigana)": "",
+            "Sentence Audio": "[sound:own.mp3]",
+            "Definition": "knight",
+            "Frequency": "1",
+        },
+    )
+
+    def engine(sentence):
+        return sentence.replace("私の騎士", "私の 騎士[きし]").replace(
+            "と本町", "と 本町[ほんちょう]"
+        )
+
+    plan = build_plan([card], cfg, scope_note_ids=[1], furigana_generator=engine)
+    assert not [w for w in plan.writes if w.field == "Sentence" and w.default_checked]
+    rubies = [w for w in plan.writes if w.field == FURIGANA_FIELD and w.default_checked]
+    assert len(rubies) == 1
+    assert "ruby-reading-overridden" in rubies[0].badges
+    assert "騎士[きし]" in rubies[0].new_value
+    assert "本町[ほんちゅう]" in rubies[0].new_value
+
+
+def test_scene_ruby_fill_restores_the_ruby_speaker_space():
+    # The ruby fill path repairs with for_ruby=True: normalize-parens keeps
+    # (restores) the engine token space inside the speaker tag.
+    cfg = {**CFG, "sentence_repair_rules": ["normalize-parens"]}
+    child = rec(
+        1777400000001,
+        {
+            "Expression": "常磐",
+            "reading": "ときわ",
+            "furigana": "常磐[ときわ]",
+            "cloze-body": "常磐",
+            "Sentence": "（常磐）行くよ",
+            "Sentence (furigana)": "",
+            "Sentence Audio": "[sound:child.mp3]",
+            "Definition": "tokiwa",
+            "Frequency": "1",
+        },
+    )
+    parent = rec(
+        1777400000002,
+        {
+            "Expression": "常磐",
+            "reading": "ときわ",
+            "furigana": "常磐[ときわ]",
+            "cloze-body": "常磐",
+            "Sentence": "（常磐）行くよ",
+            "Sentence (furigana)": "（常磐[ときわ]）行くよ",
+            "Sentence Audio": "[sound:parent.mp3]",
+            "Definition": "tokiwa",
+            "Frequency": "1",
+        },
+    )
+    plan = build_plan([child, parent], cfg, scope_note_ids=[child.note_id])
+    fills = [w for w in plan.writes if w.field == FURIGANA_FIELD and w.op == OP_FILL]
+    assert len(fills) == 1
+    assert fills[0].new_value == "（ 常磐[ときわ]）行くよ"
+
+
 # --- scope propagation to the same subtitle line (B12, issue #20) -------------
 
 

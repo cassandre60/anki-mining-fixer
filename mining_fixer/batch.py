@@ -106,6 +106,7 @@ TEXT_GUARDS = (
     ("cloze-anchor-not-unique", "sentence left alone — the word appears more than once"),
     ("stale-fragment-furigana-risk", "sentence left alone — the furigana would not match"),
     ("paired-with-expansion", "sentence left alone — linked to a change that needs a check"),
+    ("bold-anchor-lost", "sentence left alone — the write would remove the tested word"),
 )
 
 #: Reasons that are worth reporting but are not a decision for the user.
@@ -120,6 +121,7 @@ REPORT_REASONS = frozenset(
         "expression-not-word-like",
         "inline-reading-no-ruby",
         "repair-anchor-risk",
+        "bold-anchor-lost",
     }
 )
 
@@ -141,6 +143,7 @@ _REASON_TEXT = {
     "expression-repair-not-a-kanji-completion": "not a kanji completion — left alone",
     "expression-not-word-like": "furigana base is not word-like — left alone",
     "repair-anchor-risk": "cleaning would move the tested word — left alone",
+    "bold-anchor-lost": "tested word would lose its bold — sentence write held back",
     "inline-reading-no-ruby": (
         "inline reading kept — the show-specific reading could not be moved to the ruby"
     ),

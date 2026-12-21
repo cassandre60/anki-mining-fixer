@@ -209,6 +209,33 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   (all fail on the pre-fix planner). Legitimate inflected bodies
   (読め, 増えて, 演じてる) and internally-split compounds (響き渡る) stay
   trusted — `test_bold_repair_keeps_legitimate_inflected_cloze_body`.
+  The final-sentence invariant (Q-D3, owner report 2026-12-21, card
+  1777325498865: `騎士(ナイト)` — the tested word inside an inline
+  annotation, deleted by expansion repair after the bold was placed) is
+  pinned in `tests/test_plan.py`:
+  `test_an_expansion_keeps_the_bold_when_the_tested_word_is_the_inline_annotation`
+  (checked expansion carries exactly one `<b>ナイト</b>`, no strip badge,
+  ruby base-matches, second plan empty),
+  `test_bold_repair_keeps_the_tested_word_without_a_cloze_body` (the
+  candidate-aware guard on a cloze-less card),
+  `test_the_final_sentence_check_demotes_a_write_that_deletes_the_tested_word`
+  (a synthetic word-deleting checked write is held back `bold-anchor-lost`
+  with its paired audio, and the card's own sentence is bolded instead),
+  `test_the_final_sentence_check_restores_bold_on_a_checked_expansion`,
+  and `test_the_final_sentence_check_never_invents_bold` (listening front
+  and word-absent cards untouched). All five fail on the pre-fix planner.
+  Direct unit tests pin the rest of the new surface (mutation-gate
+  survivors from the first CI pass, closed with tests rather than
+  exemptions):
+  `test_guarded_sentence_repair_retries_without_strip_inline_readings`,
+  `test_guarded_sentence_repair_refuses_when_the_retry_still_destroys_the_anchor`,
+  `test_sentence_repair_write_names_the_expression_when_no_cloze_body`,
+  `test_sentence_has_tested_bold_recognition` (verbatim / foreign /
+  reading-clause morph match),
+  `test_the_final_sentence_check_demotes_a_duplicated_bold_expansion`,
+  `test_the_final_sentence_check_respects_a_listening_tags_write`,
+  `test_mixed_inline_annotations_move_only_the_non_tested_reading`, and
+  `test_scene_ruby_fill_restores_the_ruby_speaker_space`.
 - **The expanded rule set and convergence** are pinned in
   `tests/test_normalize.py` (a line-opening speaker tag's break joins; a
   long parenthetical keeps its break; `test_repair_join_keeps_the_break_after_a_mid_line_parenthetical`
