@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError, replace
+
+import pytest
+
 from mining_fixer.matching import (
     DAY_MS,
     NoteRecord,
+    SceneMatch,
     SceneParentIndex,
+    _boundary_ok,
+    _fillable_and_payload,
     best_word_source,
     find_scene_parents,
+    is_word_media,
+    kana_spelling_candidates,
     rank_scene_parents,
     singleton_kanji_guard,
     word_groups,
@@ -306,3 +315,159 @@ def test_word_source_winners_match_a_per_candidate_scan():
         per_candidate = best_word_source("Frequency", member, group)
         assert per_candidate is not None
         assert per_candidate.record.note_id == winners["Frequency"].record.note_id
+
+
+def test_note_record_is_frozen():
+    record = rec(1, BASE)
+    attribute = "note_id"
+    with pytest.raises(FrozenInstanceError):
+        setattr(record, attribute, 2)
+
+
+def test_boundary_ok_checks_all_four_edges_and_start_position():
+    assert _boundary_ok("abc", "abc", 0)  # whole parent
+    assert _boundary_ok("。abc", "x。abc", 1)  # candidate starts at boundary
+    assert _boundary_ok("abc", "x。abc", 2)  # parent char before is boundary
+    assert _boundary_ok("abc", "abc。def", 0)  # char after is boundary
+    assert _boundary_ok("abc", "x。abc。z", 2)  # end at boundary
+    assert not _boundary_ok("abc", "xabcdef", 1)  # neither edge is boundary
+    assert not _boundary_ok("abc", "xabc。def", 1)  # start edge fails
+    assert not _boundary_ok("abc", "abcdef", 1)
+
+
+def test_is_word_media_reads_sound_and_image_markers():
+    assert is_word_media(" [sound:yomitan_audio.ogg] ")
+    assert is_word_media('<img src="forvo_word.jpg">')
+    assert is_word_media("[sound:dictionary_pack.webm]")
+    assert not is_word_media("[sound:asbp_scene.webm]")
+    assert not is_word_media('<img src="scene.jpg">')
+
+
+def test_scene_index_handles_minimum_length_and_sampled_offsets():
+    parent_rec = parent(1_999_000, "あいう")
+    cand = candidate(2_000_000, "あいう")
+    index = SceneParentIndex.from_parents({parent_rec.note_id: parent_rec})
+    hits = index.find(cand, window_ms=DAY_MS, min_len=3)
+    assert [hit.parent.note_id for hit in hits] == [parent_rec.note_id]
+    long_text = "先生は今 診察中ですので 代わりに伺います 医師の川上です"
+    parent_long = parent(2_999_000, long_text)
+    cand_long = candidate(3_000_000, "先生は今 診察中ですので 代わりに伺います")
+    long_index = SceneParentIndex.from_parents({parent_long.note_id: parent_long})
+    assert [
+        hit.parent.note_id for hit in long_index.find(cand_long, window_ms=DAY_MS, min_len=3)
+    ] == [parent_long.note_id]
+
+
+def test_fillable_and_payload_default_layout_and_sentence_never_copy():
+    cand = candidate(1, "同じ文")
+    par = parent(2, "同じ文", audio="", picture="", source="asbplayerblob")
+    assert _fillable_and_payload(cand, par, (), fill_fields=(), replace_fields=()) == (0, ())
+    assert _fillable_and_payload(
+        cand,
+        par,
+        (),
+        fill_fields=(),
+        replace_fields=("Sentence",),
+    ) == (0, ())
+    assert _fillable_and_payload(
+        cand,
+        par,
+        (),
+        fill_fields=(),
+        replace_fields=("Sentence",),
+        never_copy=frozenset({"Sentence"}),
+    ) == (0, ())
+    different = parent(3, "違う文", audio="", picture="", source="asbplayerblob")
+    assert _fillable_and_payload(
+        cand,
+        different,
+        (),
+        fill_fields=(),
+        replace_fields=("Sentence",),
+        never_copy=frozenset({"Sentence"}),
+    ) == (0, ())
+    assert (
+        _fillable_and_payload(
+            cand,
+            different,
+            (),
+            fill_fields=(),
+            replace_fields=("Sentence",),
+            never_copy=frozenset(),
+        )[0]
+        == 1
+    )
+
+
+def test_rank_scene_parents_preferred_and_fillable_tie_break():
+    cand = candidate(1000, "診察中ですので")
+    p_preferred = parent(
+        900, "先生は今 診察中ですので", audio="", picture="", source="asbplayerblob"
+    )
+    p_other = parent(1100, "先生は今 診察中ですので", audio="", picture="", source="asbplayerblob")
+    p_other = replace(p_other, fields={**p_other.fields, "Picture": '<img src="p.jpeg">'})
+    p_preferred = replace(
+        p_preferred, fields={**p_preferred.fields, "Picture": '<img src="pref.jpeg">'}
+    )
+    ranked = rank_scene_parents(
+        [
+            SceneMatch(p_other, 100, False, True, 0, ()),
+            SceneMatch(p_preferred, 100, False, True, 0, ()),
+        ],
+        cand,
+        fill_fields=(),
+        replace_fields=("Sentence",),
+        preferred_source_ids={900},
+    )
+    assert ranked[0].parent.note_id == 900
+
+    rich = parent(2000 - 100, "先生は今 診察中ですので")
+    poor = parent(2000 + 100, "先生は今 診察中ですので")
+    rich = replace(
+        rich,
+        fields={
+            **rich.fields,
+            "Picture": '<img src="rich.jpeg">',
+            "Translation": "translation",
+        },
+    )
+    poor = replace(
+        poor, fields={**poor.fields, "Picture": '<img src="poor.jpeg">', "Translation": ""}
+    )
+    ranked2 = rank_scene_parents(
+        [
+            SceneMatch(poor, 100, False, True, 0, ()),
+            SceneMatch(rich, 100, False, True, 0, ()),
+        ],
+        candidate(2000, "先生は今 診察中ですので"),
+        fill_fields=("Picture", "Translation"),
+        replace_fields=(),
+    )
+    assert ranked2[0].parent.note_id == rich.note_id
+    assert ranked2[0].fillable > ranked2[1].fillable
+
+
+def test_kana_spelling_candidates_handles_empty_and_three_kanji():
+    assert kana_spelling_candidates("", "漢字[かんじ]") == []
+    assert kana_spelling_candidates("漢字", "") == []
+    three = kana_spelling_candidates("漢字語", "漢[かん]字[じ]語[ご]")
+    assert len(three) == 8
+    assert "漢字語" in three and "かんじご" in three
+    assert kana_spelling_candidates("漢字語", "漢[かん]字[じ]語[ご]") == list(dict.fromkeys(three))
+
+
+def test_singleton_kanji_guard_handles_none_singletons_kana_and_other_kanji_groups():
+    none_key = rec(1, {**BASE, "Expression": "", "reading": ""})
+    assert singleton_kanji_guard(none_key, {}) is False
+    tail = rec(2, {**BASE, "Expression": "尾ける", "reading": "つける"})
+    twin = rec(3, {**BASE, "Expression": "尾ける", "reading": "つける"})
+    assert singleton_kanji_guard(tail, word_groups([tail, twin])) is False
+    kana = rec(4, {**BASE, "Expression": "つける", "reading": "つける"})
+    assert singleton_kanji_guard(kana, word_groups([kana])) is False
+    # Same-reading kana group with only one member is not evidence.
+    kana_single = rec(5, {**BASE, "Expression": "つける", "reading": "つける"})
+    assert singleton_kanji_guard(tail, word_groups([tail, kana_single])) is False
+    # Another kanji spelling with two members is not a kana-only twin.
+    other_kanji = rec(6, {**BASE, "Expression": "着ける", "reading": "つける"})
+    other_kanji2 = rec(7, {**BASE, "Expression": "着ける", "reading": "つける"})
+    assert singleton_kanji_guard(tail, word_groups([tail, other_kanji, other_kanji2])) is False
