@@ -5,7 +5,8 @@
 # are printed for triage (test or protected exemption) without turning the
 # nightly red; remove --report-only once the baseline is clean. plan.py is
 # intentionally excluded here: its ~1,000 mutants need a split/parallel
-# plan before it fits the nightly budget.
+# plan before it fits the nightly budget. report.py is presentation/R2 and is
+# covered by its exact-string tests; full mutation on prose is low-value.
 name: mutation-nightly
 
 on:
@@ -40,8 +41,6 @@ jobs:
             tests: tests/test_matching.py tests/test_golden_scene.py tests/test_plan.py
           - module: mining_fixer/normalize.py
             tests: tests/test_normalize.py tests/test_normalize_properties.py tests/test_plan_invariants.py
-          - module: mining_fixer/report.py
-            tests: tests/test_report_summary.py tests/test_plan.py
           - module: mining_fixer/settings_model.py
             tests: tests/test_settings_model.py tests/test_addon_load.py
     steps:
