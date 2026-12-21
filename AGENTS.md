@@ -145,6 +145,10 @@ The suite is hermetic and sub-second, so local runs are cheap and allowed.
 Anything that needs a **real collection** is not a suite test: run it as an
 ad-hoc script against a *copy* (see `TEST_STRATEGY.md`, Ring 3).
 
+**Resuming quality work:** read `TEST_STRATEGY.md` → “Quality-hardening handoff
+(2026-12-21)” for the current gate state, remaining `plan.py` mutation split,
+property fixes and optional follow-ups.
+
 ## 5. Commits and attribution
 
 - Conventional Commits (`feat:`, `fix:`, `refactor:`, `chore:`, `docs:`),

@@ -702,3 +702,46 @@ ln -s "$HOME/.local/share/Anki2/User 1/collection.media" /tmp/opencode/probe/col
   (catches Qt/Anki signature mismatches without booting a GUI process).
 - `test_addon_load.py` also asserts the menu labels contain no Qt mnemonic
   `&`, a rendering hazard that no runtime test would catch.
+
+## Quality-hardening handoff (2026-12-21)
+
+Resume here after a context reset. The audit's P0/P1/P2 code work is complete;
+the gates are live and `main` requires a PR plus the `suites` status check.
+
+**What is in place**
+- `tests/test_normalize_properties.py`: property invariants for the repair
+  pipeline (idempotence, visible-text preservation) and pure normalizers
+  (norm/reading/furigana/override consistency/idempotence).
+- `tests/test_plan_invariants.py`: generated single-record and scene-pair
+  planner contracts, Q-A2 fixpoint, and Q-C13 detection superset properties.
+- `scripts/check_test_integrity.py`: PR diff tripwire for removed tests,
+  assertions, skip markers and code suppressions (E402 on import lines is
+  allowed as the sys.path bootstrap).
+- `scripts/check_mutation_gate.py`: diff-scoped mutation gate plus
+  `--all-lines` nightly mode; `.gates/mutation-exemptions.json` has 12
+  protected equivalent entries (matching index tie/offset cases) and
+  `.gates/mutation-ratchet.json` is set to match. Do not grow exemptions
+  without an explicit owner-reviewed ratchet update and a written reason.
+- `.github/workflows/mutation-nightly.yml`: enforcing nightly full-file
+  mutation over `replan`, `applier`, `batch`, `fieldconfig`, `matching`,
+  `normalize` and `settings_model`; all seven are baseline clean. `report.py`
+  is excluded as presentation/R2; `plan.py` is excluded pending a split plan
+  (about 1,084 mutants).
+- `scripts/scene_audit.py --fixture`: frozen class F/G audit in CI over the
+  real-card capture and the golden parent/child fixture.
+- Property fixes landed along the way: `repair_sentence` repeats its rule pass
+  to a fixpoint, `detect_inline_readings` repeats adjacent-reading detection,
+  and the mutation runner isolates Python bytecode per test process to avoid
+  stale `.pyc` reuse.
+
+**Remaining / optional**
+1. Split `plan.py` into logical mutation chunks (scene, bold, expression,
+   definition, planner helpers), add targeted test commands, run
+   `--all-lines --report-only` to triage, then turn on enforcement. This is
+   optional; PR diff-scoped mutation already covers changed planner lines.
+2. Branch protection does not require CODEOWNERS approval yet (the owner is
+   the only reviewer); enable that only with a second reviewer/account.
+3. Product backlog is separate: issues #28 (Japanese Support notice), #31
+   (dialog before/after preview), #32 (reviewer per-card stall).
+4. Never start Anki/Qt; verify runtime updates by restarting Anki on the
+   author's machine and use collection copies for Ring 3.
