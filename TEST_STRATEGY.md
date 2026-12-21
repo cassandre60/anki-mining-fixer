@@ -222,6 +222,18 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   `test_the_final_sentence_check_restores_bold_on_a_checked_expansion`,
   and `test_the_final_sentence_check_never_invents_bold` (listening front
   and word-absent cards untouched). All five fail on the pre-fix planner.
+  Direct unit tests pin the rest of the new surface (mutation-gate
+  survivors from the first CI pass, closed with tests rather than
+  exemptions):
+  `test_guarded_sentence_repair_retries_without_strip_inline_readings`,
+  `test_guarded_sentence_repair_refuses_when_the_retry_still_destroys_the_anchor`,
+  `test_sentence_repair_write_names_the_expression_when_no_cloze_body`,
+  `test_sentence_has_tested_bold_recognition` (verbatim / foreign /
+  reading-clause morph match),
+  `test_the_final_sentence_check_demotes_a_duplicated_bold_expansion`,
+  `test_the_final_sentence_check_respects_a_listening_tags_write`,
+  `test_mixed_inline_annotations_move_only_the_non_tested_reading`, and
+  `test_scene_ruby_fill_restores_the_ruby_speaker_space`.
 - **The expanded rule set and convergence** are pinned in
   `tests/test_normalize.py` (a line-opening speaker tag's break joins; a
   long parenthetical keeps its break; `test_repair_join_keeps_the_break_after_a_mid_line_parenthetical`

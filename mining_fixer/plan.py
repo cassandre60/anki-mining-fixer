@@ -4108,7 +4108,7 @@ def _ensure_bold_survives_final_sentence(
     target: NoteRecord,
     writes: list[PlannedWrite],
     morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
-) -> tuple[list[PlannedWrite], str | None]:
+) -> tuple[list[PlannedWrite], str | None, str]:
     """Final-sentence invariant (Q-D3): no checked Sentence write leaves a
     provably boldable card without exactly one bold on its tested word.
 
@@ -4122,8 +4122,13 @@ def _ensure_bold_survives_final_sentence(
     bold-less card; the card's own sentence is then re-checked. Listening
     fronts, complex bold markup, and cards whose word occurs nowhere are
     left exactly as they are. Pure.
+
+    Returns ``(writes, held_reason, held_label)``: the reason is
+    ``bold-anchor-lost`` when a write was held back, and the label names
+    the card's Expression for the caller's warning.
     """
     held_reason: str | None = None
+    held_label = "(sentence card)"
     for _ in range(2):
         fields = dict(target.fields)
         tags = set(target.tags)
@@ -4150,14 +4155,14 @@ def _ensure_bold_survives_final_sentence(
             else (target.get("Sentence") or "")
         )
         if is_listening_front(effective) or not sentence.strip():
-            return writes, held_reason
+            return writes, held_reason, held_label
         if _has_complex_bold_markup(sentence):
-            return writes, held_reason
+            return writes, held_reason, held_label
         candidates = _placeable_bold_candidates(effective)
         if not candidates:
-            return writes, held_reason
+            return writes, held_reason, held_label
         if _sentence_has_tested_bold(sentence, candidates, effective, morph_tokenizer):
-            return writes, held_reason
+            return writes, held_reason, held_label
         corrected = _single_bold(sentence, candidates[0], tuple(candidates), morph_tokenizer)
         if (
             corrected != sentence
@@ -4190,9 +4195,9 @@ def _ensure_bold_survives_final_sentence(
                         badges=("bold-ensured",),
                     ),
                 ]
-            return writes, held_reason
+            return writes, held_reason, held_label
         if checked_sentence is None:
-            return writes, held_reason
+            return writes, held_reason, held_label
         sentence_plain = _fold(strip_renderable(sentence))
         word_somewhere = _repair_destroys_anchor(
             target.get("Sentence") or "", sentence, candidates
@@ -4201,8 +4206,9 @@ def _ensure_bold_survives_final_sentence(
             for folded in (_fold(strip_renderable(cand).strip()) for cand in candidates)
         )
         if not word_somewhere:
-            return writes, held_reason
+            return writes, held_reason, held_label
         held_reason = "bold-anchor-lost"
+        held_label = target.get("Expression") or "(sentence card)"
         held: list[PlannedWrite] = []
         for write in writes:
             if write.op == OP_REGENERATE_FURIGANA and write.default_checked:
@@ -4228,7 +4234,7 @@ def _ensure_bold_survives_final_sentence(
             else:
                 held.append(write)
         writes = held
-    return writes, held_reason
+    return writes, held_reason, held_label
 
 
 def _append_local_sentence_writes(
@@ -4833,13 +4839,12 @@ def build_plan(
         # Last, whatever produced the writes above: the sentence this plan
         # leaves behind keeps exactly one bold on a provable tested word, or
         # the offending write is held back (Q-D3 final-sentence invariant).
-        target_writes, bold_held_reason = _ensure_bold_survives_final_sentence(
+        target_writes, bold_held_reason, bold_held_label = _ensure_bold_survives_final_sentence(
             target, target_writes, morph_tokenizer=morph_tokenizer
         )
         if bold_held_reason is not None:
-            expr_label = target.get("Expression") or "(sentence card)"
             warnings.append(
-                f"note {target.note_id} ({expr_label}): sentence write held back"
+                f"note {target.note_id} ({bold_held_label}): sentence write held back"
                 " — it would leave the tested word without its bold"
             )
             reasons[target.note_id] = bold_held_reason

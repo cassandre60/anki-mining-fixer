@@ -1181,8 +1181,10 @@ below, never as silent scope creep inside a coding session.
   its paired audio/ruby) back unchecked as `bold-anchor-lost`. The
   Q-D10/Q-D3 anchor guards in `_bold_repair_for`/`_sentence_repair_write`
   are candidate-aware now, not cloze-body-only, so cloze-less cards are
-  covered too. QUALITY Q-D3; pinned in `tests/test_plan.py` (five tests,
-  all failing pre-fix).
+  covered too. QUALITY Q-D3; pinned in `tests/test_plan.py` (five
+  behaviour tests, all failing pre-fix, plus direct unit tests closing
+  the first CI mutation pass's survivors in the new lines — no
+  exemptions, ratchet unchanged at 0).
 - **B9 — Dictionary spelling for kana expressions** (owner ask 2026-11-16;
   text in [`FUTURE_FEATURES.md`](FUTURE_FEATURES.md) §F2, design in
   [`BULK_FIX.md`](BULK_FIX.md) dimension 4 / slice 4). Rewrite a kana-only
