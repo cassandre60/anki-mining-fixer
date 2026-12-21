@@ -77,10 +77,9 @@ over the pure-core modules (`replan`, `applier`, `batch`, `fieldconfig`,
 `matching`, `normalize`, `settings_model`), each with its targeted test
 modules. `report.py` is deliberately excluded: it is presentation/R2, where
 full mutation on human-readable prose is low-value; its exact-string tests
-remain in the normal suite. It is a scheduled/dispatchable T3 job, not a PR check. It starts
-in `--report-only` mode: survivors are printed for triage (test or protected
-exemption) without turning the nightly red; remove that flag once the baseline
-is clean. `plan.py` is excluded until its ~1,000 mutants get a split/parallel
+remain in the normal suite. It is a scheduled/dispatchable T3 job, not a PR
+check. Survivors fail the nightly and are triaged with a test or a protected
+exemption. `plan.py` is excluded until its ~1,000 mutants get a split/parallel
 plan. Run one module locally with:
 
 ```bash

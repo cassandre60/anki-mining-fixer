@@ -1,12 +1,11 @@
 # Nightly full-file mutation baseline — not a PR gate.
 #
 # Runs the same token-level mutation gate over selected pure-core modules
-# (all lines, targeted test modules per job). Initially report-only: survivors
-# are printed for triage (test or protected exemption) without turning the
-# nightly red; remove --report-only once the baseline is clean. plan.py is
-# intentionally excluded here: its ~1,000 mutants need a split/parallel
-# plan before it fits the nightly budget. report.py is presentation/R2 and is
-# covered by its exact-string tests; full mutation on prose is low-value.
+# (all lines, targeted test modules per job). Survivors fail the job and must
+# be triaged with a test or a protected exemption. plan.py is intentionally
+# excluded here: its ~1,000 mutants need a split/parallel plan before it fits
+# the nightly budget. report.py is presentation/R2 and is covered by its
+# exact-string tests; full mutation on prose is low-value.
 name: mutation-nightly
 
 on:
@@ -58,5 +57,4 @@ jobs:
             --all-lines \
             --paths "${{ matrix.module }}" \
             --test-cmd "python -m pytest ${{ matrix.tests }} -q -x" \
-            --timeout 180 \
-            --report-only
+            --timeout 180
