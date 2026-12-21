@@ -96,7 +96,24 @@ first, with the reason.
   present (`plan.is_listening_front`, verified against the template). Several
   distinct candidates, unsafe occurrences, and complex/non-simple bold markup
   (`_has_complex_bold_markup`) remain `cloze-word-ambiguous` / left alone,
-  never guessed. The word is located under **width folding**: a subtitle dump can
+  never guessed. **Final-sentence invariant (owner report 2026-12-21, card
+  1777325498865 / note 1777325498863):** whatever writes `Sentence` — bold
+  repair, subtitle repair, a scene expansion, a word-anchored recovery — the
+  sentence the plan leaves behind must still carry exactly one bold on the
+  tested word whenever the word is provably in it and the front shows the
+  sentence. Expansion repair therefore runs through the Q-D10 anchor guard:
+  a repair that would remove a tested-word occurrence is refused for that
+  rule (`strip-inline-readings` first), never applied over a placed bold.
+  An inline annotation whose payload *is* a tested-word spelling
+  (`騎士(ナイト)` for ナイト) is that word, not a reading of its base: it is
+  never stripped and never moved into the ruby. As a backstop independent
+  of every producer, `_ensure_bold_survives_final_sentence` re-checks each
+  target's final sentence before tags are planned: it places a missing
+  bold markup-only, or holds the offending checked write (with its paired
+  audio/ruby) back unchecked as `bold-anchor-lost` rather than shipping a
+  bold-less card. Listening fronts, complex bold markup, and cards whose
+  word occurs nowhere are untouched — the invariant never invents a bold.
+  The word is located under **width folding**: a subtitle dump can
   carry half-width katakana (`ｽﾍﾟｸﾄﾗﾑ`) where the mined word and its furigana
   are full-width (`スペクトラム`), so the match is made on the NFKC-folded
   text while the bold wraps the sentence's own characters (author's
@@ -200,8 +217,9 @@ first, with the reason.
   BULK_FIX.md). Unknown
   rule names are warned about and ignored. A repair write is never issued
   when another `Sentence` write (expansion or bold) is queued for the same
-  note, and it is dropped when it would change how often the tested word
-  (`cloze-body`) occurs. The rules repeat in fixed order until a pass
+  note, and it is dropped when it would remove a tested-word spelling
+  (the `cloze-body`, or on a cloze-less card an Expression-derived
+  spelling). The rules repeat in fixed order until a pass
   changes nothing, so a cleanup that exposes another rule's input
   (`strip-dash` exposing a tail arrow for `strip-arrows`) finishes in the
   same call; the transformation is idempotent. By owner

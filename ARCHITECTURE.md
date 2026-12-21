@@ -187,7 +187,7 @@ targeted word-mate fetches — Q-P1 item 8) instead of the whole deck.
 - `NoteState`, `ApplyDecision` (`applier.py`) — the live values read back at
   apply time and the resulting writes/skips.
 
-`PLAN_VERSION` (currently **20**) is bumped whenever the plan's meaning changes;
+`PLAN_VERSION` (currently **21**) is bumped whenever the plan's meaning changes;
 it is recorded in every audit log so old and new plans are distinguishable.
 
 ## The ten ops
@@ -196,8 +196,8 @@ it is recorded in every audit log so old and new plans are distinguishable.
 |---|---|---|
 | `fill` | no | target field is empty (`old_value == ""`) and not in `FIELD_NEVER_COPY` / `never_copy_fields`; the one exception is plain `Definition`, filled only by the duplicate rule (Q-D18), whose only switch is the GUI setting `batch_copy_definition`; a `Translation` fill additionally requires sentence correspondence (Q-D19) |
 | `replace_source` | yes | old value is an asbplayer blob URL; the URL is kept in the run log |
-| `expand_sentence` | yes | the card is missing its `Sentence Audio`; the scene matcher proved its sentence is contained in the new one (so the fragment is kept, Q-D16); the cloze anchor occurs exactly once — or inside the card's own fragment; furigana ships in the same row, is regenerated in the same plan, or the row is unchecked |
-| `bold_cloze_word` | yes (markup / noise only) | `strip_renderable(new) == strip_renderable(cleaned_old)`; unique candidate word; a repeated occurrence bolds the first safe occurrence in reading order (Q-D3); exactly one bold in result |
+| `expand_sentence` | yes | the card is missing its `Sentence Audio`; the scene matcher proved its sentence is contained in the new one (so the fragment is kept, Q-D16); the cloze anchor occurs exactly once — or inside the card's own fragment; furigana ships in the same row, is regenerated in the same plan, or the row is unchecked; expansion repair must not remove the tested-word anchor (Q-D3) |
+| `bold_cloze_word` | yes (markup / noise only) | `strip_renderable(new) == strip_renderable(cleaned_old)`; unique candidate word; a repeated occurrence bolds the first safe occurrence in reading order (Q-D3); exactly one bold in result; `_ensure_bold_survives_final_sentence` re-checks every target's final sentence and holds back (`bold-anchor-lost`) any checked Sentence write that would break it |
 | `repair_sentence` | yes (configured noise only) | only the configured rules change the value; no other `Sentence` write queued; tested-word occurrence count unchanged; an inline reading (`strip-inline-readings`) requires a ruby write that can carry its reading (Q-C10) |
 | `regenerate_furigana` | yes | generated from the post-write sentence; no other `Sentence (furigana)` write queued; ruby base text must equal the sentence (`furigana_base_matches`); an inline-reading override may replace the reading of the annotated span only (Q-C10) |
 | `repair_expression` | yes | self-oracled from the note's own `furigana` base; reading matches `reading_from_furigana`; word-like kanji completion or inflection normalization, with kana-only verb lemma checks via `morph_tokenizer`; deferred while word fills are queued |
