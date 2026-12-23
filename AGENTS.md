@@ -58,13 +58,16 @@ enriched siblings. Two halves:
    in the suite and by asking the author to restart Anki; never by launching
    it. `python3 -m pip install` and `ruff`/`pytest` are fine; a GUI process is
    not.
-3. **No heavy jobs on the author's machine.** No full-collection copies, no
-   whole-deck scans, no background or forked workers, no `--watch`, no growing
-   `/tmp` artifacts. Work from one existing snapshot when there is one,
-   otherwise a single scoped read-only query (a few thousand notes at most),
-   and delete what you create. The fast gates are `ruff check .`,
-   `ruff format --check .` and the pytest suite (seconds). Anything bigger is
-   a CI job.
+3. **No heavy jobs on the author's machine — CI only.** No full-collection
+   copies, no whole-deck scans, no background or forked workers, no `--watch`,
+   no growing `/tmp` artifacts. Work from one existing snapshot when there is
+   one, otherwise a single scoped read-only query (a few thousand notes at
+   most), and delete what you create. **Never run `pytest`, the mutation gate
+   (`scripts/check_mutation_gate.py`), the scene audit, or any test suite on
+   the author's laptop** — running pytest locally killed the author's laptop
+   (2026-12-23). Local gates are ONLY static checks: `ruff check .`,
+   `ruff format --check .`, `pyright`. Every test, mutation gate, and audit
+   runs in GitHub Actions via CI.
 4. **The pure core stays pure.** `normalize.py`, `fieldconfig.py`,
    `matching.py`, `plan.py`, `report.py`, `batch.py`, `applier.py` must not
    import `anki`, `aqt` or PyQt — `tests/test_layer_boundary.py` fails if they
@@ -116,8 +119,8 @@ enriched siblings. Two halves:
 
 - Arch Linux; Anki 26.09.4 (`/usr/bin/anki`, PyQt6 6.12); system `python3` is
   what has the `anki` package, so headless tooling runs with plain `python3`.
-- `ruff` is in `/usr/bin`; pytest is **not** in system Python (Arch splits
-  it) — CI installs it, or use a venv.
+- `ruff` is in `/usr/bin`; pytest is **never run locally** (see rule 3) —
+  GitHub CI installs and runs it.
 - Repo layout: pure core + add-on shell in `mining_fixer/`, tests in
   `tests/` (a `conftest.py` puts the repo root on `sys.path`).
 - CI installs only `ruff`/`pytest`/`pyright` — **no Anki, no PyQt6** — so
@@ -130,20 +133,22 @@ enriched siblings. Two halves:
 ## 4. Gates before you present work
 
 ```bash
-ruff check . && ruff format --check . && pyright   # must be clean
-python3 -m pytest                                  # Anki-only checks self-skip without Anki; derive the count at read time (`--collect-only`), never hard-code it
+ruff check . && ruff format --check . && pyright   # local static gates only — must be clean
 ```
 
-Then push and watch CI — it is the gate, and it runs without Anki (the
-Anki-only import checks self-skip):
+**Do NOT run pytest, the mutation gate, or the scene audit locally.** Push and
+let GitHub CI run the whole suite (tests, test-integrity check, mutation gate,
+frozen scene audit — it runs without Anki and Anki-only checks self-skip):
 
 ```bash
+git push
 gh run watch --exit-status
 ```
 
-The suite is hermetic and sub-second, so local runs are cheap and allowed.
-Anything that needs a **real collection** is not a suite test: run it as an
-ad-hoc script against a *copy* (see `TEST_STRATEGY.md`, Ring 3).
+Test counts are derived in CI/read time (`--collect-only` there), never
+hard-coded. Anything that needs a **real collection** is not a suite test: run
+it as an ad-hoc script against a *copy* (see `TEST_STRATEGY.md`, Ring 3) — not
+on the author's laptop.
 
 **Resuming quality work:** read `TEST_STRATEGY.md` → “Quality-hardening handoff
 (2026-12-21)” for the current gate state, remaining `plan.py` mutation split,
