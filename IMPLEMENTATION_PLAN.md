@@ -1030,6 +1030,32 @@ below, never as silent scope creep inside a coding session.
   self-derived `reading`). No collection edit; restart Anki to pick up
   the change.
 
+- **T72 — Slice formatting porting across overlapping scene clips (owner
+  report 2026-12-21 / 2026-12-23, cards 1742216763802 / 1742216792268;
+  `PLAN_VERSION` 26→27).** A card mined from a shorter `Sentence Audio` clip
+  keeps its own audio (Q-D16 forbids expanding it onto a longer block), so a
+  longer neighbour cleaned by hand (merged lines, no padding spaces, speaker
+  tags added) never reached it. `normalize.extract_formatted_slice` now
+  extracts the donor's raw span for the card's exact matching words (after
+  configured repairs; unique, boundary-checked; optional short speaker tags
+  from the donor lines allowed, extra spoken words refused) and
+  `normalize.layout_cleanliness` / `layout_strictly_cleaner` require a
+  strictly cleaner layout (fewer mid-clause single breaks, fewer breaks, fewer
+  padding spaces — an acyclic partial order). `plan._slice_formatting_writes_for`
+  ports that slice with the card's own bold placed on its tested word, keeps
+  its audio/picture/source, copies a matching donor ruby slice or lets the
+  ruby tier regenerate (`ruby-will-be-regenerated`) / guards stale ruby; user
+  ruby context blocks it; disagreeing donors are reported, never guessed.
+  A speaker-tag-agnostic projected `SceneParentIndex` finds the donor even
+  after speaker tags were added, and `expand_scope_with_neighbours` adds
+  shorter-audio neighbours whose overlap would be ported, so one Apply from
+  the cleaned card fixes them too. QUALITY Q-D16 and TEST_STRATEGY amended;
+  pinned by the slice tests in `tests/test_normalize.py`,
+  `tests/test_matching.py` and `tests/test_plan.py`. Verified read-only on the
+  live 桃太郎 scene: fixing 人々 directly plans the speaker/layout Sentence
+  write + regenerated ruby checked; second plan is empty. No collection edit;
+  restart Anki and fix the card to apply.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in

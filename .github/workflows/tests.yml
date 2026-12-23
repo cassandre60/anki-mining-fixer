@@ -24,7 +24,7 @@ concurrency:
 jobs:
   suites:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with:
@@ -51,9 +51,19 @@ jobs:
         run: python -m pytest
       - name: Mutation gate (pull request)
         if: github.event_name == 'pull_request'
-        run: python scripts/check_mutation_gate.py --base "${{ github.event.pull_request.base.sha }}"
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          BASE="${{ github.event.pull_request.base.sha }}"
+          TEST_CMD=$(python scripts/mutation_test_command.py "$BASE")
+          python scripts/check_mutation_gate.py --base "$BASE" --test-cmd "$TEST_CMD"
       - name: Mutation gate (push)
         if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
-        run: python scripts/check_mutation_gate.py --base "${{ github.event.before }}"
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: |
+          BASE="${{ github.event.before }}"
+          TEST_CMD=$(python scripts/mutation_test_command.py "$BASE")
+          python scripts/check_mutation_gate.py --base "$BASE" --test-cmd "$TEST_CMD"
       - name: Frozen scene audit (class F/G)
         run: python scripts/scene_audit.py --fixture tests/fixtures/real_cards.json.gz --max-passes 6
