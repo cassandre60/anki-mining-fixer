@@ -466,9 +466,14 @@ first, with the reason.
   every surface previews the exact write before applying; unchecked it
   was invisible to the reviewer/batch paths and read as "nothing to
   fix" (third act of the same report). A competing group still diverges
-  unchecked, and neighbour ports keep the `mod` demotion. Disagreeing
-  layouts at the applicable tier refuse the port, and an equal-`mod`
-  source stays divergent against a competing payload group. Paired
+  unchecked, and neighbour ports keep the `mod` demotion. The demoted
+  tier anchors at the earliest-created sibling's layout (the first card
+  mined from a scene): note ids never change, so fixpoint passes cannot
+  oscillate — an unanchored unique-other rule ported the card in pass 1
+  and pulled it back in pass 2, landing nowhere (fourth act of the same
+  report, run log 2026-12-23 13:51). Disagreeing layouts at the
+  applicable tier refuse the port, and an equal-`mod` source stays
+  divergent against a competing payload group. Paired
   `Sentence (furigana)` must match both
   base text and line-break layout (`furigana_format_matches`) before being
   copied, else it is regenerated in the same pass.
@@ -484,8 +489,9 @@ first, with the reason.
   `test_shared_audio_receiving_requires_a_selected_candidate_with_known_mod`,
   `test_selected_card_receiving_from_an_older_sibling_ships_checked`,
   `test_selected_card_receiving_refuses_two_older_layouts`,
-  `test_receiving_is_a_no_op_when_newer_sibling_shares_the_candidate_layout` and
-  `test_equal_mod_receiving_stays_divergent_against_a_payload_majority`.
+  `test_receiving_is_a_no_op_when_newer_sibling_shares_the_candidate_layout`,
+  `test_equal_mod_receiving_stays_divergent_against_a_payload_majority` and
+  `test_receiving_port_is_stable_across_fixpoint_passes`.
   The morphological anchor's reading clause mirrors `_is_morph_match` (token
   reading equals the card's reading **and** a kanji is shared with the
   `Expression` — never reading-only): an alternate spelling whose lemma is
