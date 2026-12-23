@@ -63,7 +63,10 @@ def main(argv: list[str]) -> int:
     if not tests:
         print("python -m pytest -q -x")
         return 0
-    print("python -m pytest -q -x " + " ".join(sorted(tests)))
+    # test_addon_load.py purges and re-imports the add-on package; existing
+    # test_plan ordering relies on it running first.
+    ordered = ["tests/test_addon_load.py", *sorted(tests - {"tests/test_addon_load.py"})]
+    print("python -m pytest -q -x " + " ".join(ordered))
     return 0
 
 
