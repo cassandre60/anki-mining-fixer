@@ -249,7 +249,9 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   `test_slice_formatting_refuses_divergent_layouts_and_prefers_selected_source`,
   `test_slice_formatting_refuses_extra_spoken_words_and_dirty_donor`,
   `test_slice_formatting_places_bold_when_target_has_none`,
-  `test_selecting_cleaner_donor_expands_scope_to_shorter_audio_neighbours`) —
+  `test_selecting_cleaner_donor_expands_scope_to_shorter_audio_neighbours`,
+  `test_slice_layout_detection_flags_cleaner_donor_in_bounded_context`,
+  `test_detect_preview_flags_slice_candidate_in_batch_window`) —
   all fail on the pre-change planner.
 - **The expanded rule set and convergence** are pinned in
   `tests/test_normalize.py` (a line-opening speaker tag's break joins; a

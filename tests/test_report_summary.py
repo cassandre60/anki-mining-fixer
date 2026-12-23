@@ -27,6 +27,7 @@ from mining_fixer.report import (
     change_lines,
     change_lines_with_notes,
     change_summary,
+    detection_lines_with_notes,
     detection_list_heading,
     detection_title,
     field_label,
@@ -865,3 +866,14 @@ def test_detection_report_states_own_fields_scope_and_fix_time_checks():
     assert "does not" in text and "compare cards" in text
     assert "Fix" in text and "full plan" in text
     assert "nothing detected in own fields" in text
+
+
+def test_detection_summary_names_slice_layout_candidate():
+    report = _detection_report({1: ("slice-layout",)}, cards_with_issues=1)
+    assert detection_title(report) == "1 card with detected issues"
+    lines = detection_lines_with_notes(report, {1: note(1)})
+    assert lines == [(1, "診察 — detected in scene: cleaner layout in a longer scene card")]
+    text = render_detection_summary(report, {1: note(1)}, {"scope": 1})
+    assert "with detected issues: 1" in text
+    assert "cleaner layout in a longer scene card" in text
+    assert "does not compare cards except" in text

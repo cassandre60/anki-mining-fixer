@@ -334,6 +334,8 @@ def _expected_detection_categories(write: PlannedWrite, cfg: dict) -> frozenset[
     if write.op == OP_REPLACE_SOURCE:
         return frozenset({"blob-or-missing-source"})
     if write.op == OP_EXPAND_SENTENCE:
+        if "slice-formatting-ported" in write.badges:
+            return frozenset({"slice-layout"})
         return frozenset({"missing-scene-field"})
     if write.op == OP_REGENERATE_FURIGANA:
         return frozenset({"ruby-mismatch"})
@@ -359,7 +361,7 @@ def _assert_detection_covers(
             writes.append(write)
     if not expected:
         return
-    flags = set(detect_issues(records, cfg).flags_by_note.get(note_id, ()))
+    flags = set(detect_issues(records, cfg, context_records=records).flags_by_note.get(note_id, ()))
     assert expected & flags, (records, writes, expected, flags, plan.reasons)
 
 

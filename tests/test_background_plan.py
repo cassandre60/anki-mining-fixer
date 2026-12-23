@@ -584,3 +584,75 @@ def test_plan_preview_uses_bounded_reads_and_word_mate_fetch(controller):
     sql_kinds = [sql for sql, _args in col.calls]
     assert any("between" in sql for sql in sql_kinds)
     assert any("like" in sql for sql in sql_kinds)
+
+
+def test_detect_preview_flags_slice_candidate_in_batch_window(controller):
+    # Owner report 2026-12-23 (card 1742216763802): the batch window said
+    # no issues were detected because own-field detection cannot see the
+    # cleaner layout in the longer same-scene card. The bounded preview
+    # now flags that candidate for the selected card itself, even with
+    # neighbour expansion unticked.
+    ci = controller
+    t = 1_700_000_000_000
+    target_sentence = (
+        "ど、どうか・・・\u3000いのちだけは、<br>おたすけ\u3000ください!!<br>"
+        "もう\u3000<b>人びと</b>を\u3000くるしめる\u3000ことは<br>しないと\u3000ちかうか？"
+    )
+    target_ruby = (
+        "ど、どうか・・・\u3000いのちだけは、<br>おたすけ\u3000ください!!<br>"
+        "もう\u3000 人[ひと]びとを\u3000くるしめる\u3000ことは<br>しないと\u3000ちかうか？"
+    )
+    donor_sentence = (
+        "（鬼）ど、どうか・・・\u3000いのちだけは、おたすけください!!<br>"
+        "（桃太郎）もう人びとをくるしめることはしないとちかうか？<br>"
+        "（鬼）ちかいます！<b>にどと</b>しません!!<br>（桃太郎）ほんとうだな？"
+    )
+    target = _row(
+        t,
+        {
+            "Expression": "人びと",
+            "reading": "ひとびと",
+            "furigana": "人[ひと]びと",
+            "Sentence": target_sentence,
+            "Sentence (furigana)": target_ruby,
+            "Sentence Audio": "[sound:short.mp3]",
+            "Picture": '<img src="p.webp">',
+            "Source": "Show S01E01.mp4 (7m43s)",
+            "Definition": "people",
+            "Extended definition": "people",
+        },
+    )
+    donor = _row(
+        t + 28_466,
+        {
+            "Expression": "二度と",
+            "reading": "にどと",
+            "furigana": "二度[にど]と",
+            "Sentence": donor_sentence,
+            "Sentence (furigana)": target_ruby,
+            "Sentence Audio": "[sound:long.mp3]",
+            "Picture": '<img src="p.webp">',
+            "Source": "Show S01E01.mp4 (7m43s)",
+            "Definition": "never again",
+            "Extended definition": "never again",
+        },
+    )
+    col = _ScopedCollection([target, donor])
+    cfg = {
+        "deck_name": "Deck",
+        "note_type_name": "Mining",
+        "fix_neighbours": False,
+        "window_days": 3,
+        "batch_scene_propagation": True,
+        "scene_replace_fields": ["Source", "Sentence"],
+        "scene_fill_fields": ["Sentence Audio", "Picture", "Sentence (furigana)"],
+        "word_fill_fields": [],
+        "sentence_repair_rules": ["strip-arrows", "strip-nbsp", "normalize-parens"],
+    }
+    preview = ci.detect_preview(col, cfg, [t])
+    assert preview.error is None
+    assert preview.report is not None
+    assert preview.report.flags_by_note[t] == ("slice-layout",)
+    assert preview.report.cards_with_issues == 1
+    assert preview.neighbours == ()
+    assert set(preview.records_by_id) == {t}

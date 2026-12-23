@@ -337,7 +337,7 @@ class BatchDialog(QDialog):
         parts = [preview.scope_label] if preview.scope_label else []
         breakdown = detection_breakdown(report)
         if breakdown:
-            parts.append(f"detected in own fields: {breakdown}")
+            parts.append(f"detected: {breakdown}")
         informational = detection_breakdown(report, INFORMATIONAL_CATEGORIES)
         if informational:
             parts.append(

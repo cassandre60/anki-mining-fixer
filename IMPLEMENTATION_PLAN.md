@@ -1056,6 +1056,21 @@ below, never as silent scope creep inside a coding session.
   write + regenerated ruby checked; second plan is empty. No collection edit;
   restart Anki and fix the card to apply.
 
+- **T73 — Batch window previews the slice-layout candidate (owner report
+  2026-12-23, card 1742216763802).** Solving found the T72 slice port, but
+  batch detection is own-fields only, so the window still said no issues
+  were detected and gave the user no reason to press Fix.
+  `plan.detect_issues` now accepts bounded-window context records and flags
+  `slice-layout` (actionable) when the Q-D16 slice guards reachable without
+  an engine all pass; `collection_io.detect_preview` loads that bounded
+  window for the selected cards even when neighbour expansion is off, and
+  the batch window/report label the row as a scene layout candidate rather
+  than an own-field issue. Fix still runs the full plan, which remains the
+  exact outcome. QUALITY Q-C13 amended; pinned by the slice detection tests
+  in `tests/test_plan.py`, `tests/test_background_plan.py` and
+  `tests/test_report_summary.py`. No collection edit; restart Anki after
+  merge/pull.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in
