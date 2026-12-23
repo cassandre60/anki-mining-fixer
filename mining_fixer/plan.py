@@ -2648,15 +2648,7 @@ def _slice_formatting_improves(
     """
     target_sentence = target.get("Sentence") or ""
     donor_sentence = donor.get("Sentence") or ""
-    if not target_sentence.strip() or not donor_sentence.strip():
-        return False
     if detect_inline_readings(target_sentence)[1] or detect_inline_readings(donor_sentence)[1]:
-        return False
-    target_key = strip_speaker_tags_from_key(norm_sentence_match(target_sentence))
-    donor_key = strip_speaker_tags_from_key(norm_sentence_match(donor_sentence))
-    if len(target_key) < MIN_FRAGMENT_CHARS or len(donor_key) <= len(target_key):
-        return False
-    if target_key not in donor_key:
         return False
     donor_slice = extract_formatted_slice(donor_sentence, target_sentence, repair_rules)
     if donor_slice is None:
@@ -4921,7 +4913,6 @@ def build_plan(
             scene_dimension
             and scene_replace_sentence
             and not any(w.field == "Sentence" and w.default_checked for w in scene_writes)
-            and not any(w.field == "Sentence" and w.default_checked for w in target_writes)
         ):
             slice_writes, slice_warning = _slice_formatting_writes_for(
                 target,

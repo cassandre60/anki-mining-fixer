@@ -7204,6 +7204,14 @@ def test_slice_formatting_helper_guards_and_private_writes():
     assert not _slice_formatting_improves(inline_target, donor, rules)
     inline_donor = rec(4, {"Sentence": "前 本町(ほんちゅう)通り 後"})
     assert not _slice_formatting_improves(target, inline_donor, rules)
+    clean_plain = rec(40, {"Sentence": "前本町通り！後"})
+    dirty_inline = rec(41, {"Sentence": "前　本町(ほんちゅう)　通り"})
+    assert not _slice_formatting_improves(dirty_inline, clean_plain, rules)
+    assert not _slice_formatting_improves(
+        rec(42, {"Sentence": "前　本町　通り"}),
+        rec(43, {"Sentence": "前本町(ほんちゅう)通り！後"}),
+        rules,
+    )
     assert not _slice_formatting_improves(rec(5, {"Sentence": "あい"}), donor, rules)
     assert not _slice_formatting_improves(
         rec(6, {"Sentence": _SLICE_TARGET_SENTENCE}),
@@ -7280,6 +7288,28 @@ def test_slice_formatting_helper_guards_and_private_writes():
     # Wrong-note-type donor is skipped.
     wrong_type = replace(donor, notetype_id=2)
     assert run(target, [wrong_type]) == ([], None)
+    # ... including when its raw text matches and it reaches the donor loop.
+    simple_target = _slice_card(
+        100,
+        "二",
+        "に",
+        "二[に]",
+        "一。　<br><b>二</b>。　<br>三。　<br>四。",
+        "",
+        "t.mp3",
+    )
+    simple_donor = _slice_card(
+        200,
+        "一",
+        "いち",
+        "一[いち]",
+        "一。二。三。四。五。",
+        "",
+        "d.mp3",
+    )
+    assert run(simple_target, [simple_donor])[0]
+    wrong_type_simple = replace(simple_donor, notetype_id=2)
+    assert run(simple_target, [wrong_type_simple]) == ([], None)
 
     # Stale ruby (donor ruby layout differs from the new sentence): unchecked
     # without an engine, ruby-will-be-regenerated with one.
