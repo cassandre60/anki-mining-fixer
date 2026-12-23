@@ -6,6 +6,8 @@ from mining_fixer.normalize import (
     REPAIR_RULES,
     contains_speaker_tag,
     detect_inline_readings,
+    extract_formatted_ruby_slice,
+    extract_formatted_slice,
     furigana_base,
     furigana_base_matches,
     gloss_adds_content_beyond,
@@ -13,6 +15,8 @@ from mining_fixer.normalize import (
     is_empty_glossary_shell,
     is_ordered_subsequence,
     kana_fold,
+    layout_cleanliness,
+    layout_strictly_cleaner,
     norm_reading,
     norm_sentence,
     norm_sentence_match,
@@ -21,6 +25,7 @@ from mining_fixer.normalize import (
     repair_sentence,
     sentence_layout_key,
     strip_furigana_annotation_space,
+    strip_speaker_tags_from_key,
     trim_definition_line_breaks,
     word_key,
 )
@@ -1044,3 +1049,110 @@ def test_is_ordered_subsequence_detects_middle_insertions_and_rejects_conflicts(
     assert not is_ordered_subsequence(conflict, full)
     # Scattered single characters across unrelated text are rejected.
     assert not is_ordered_subsequence("あいうえ", "あxxxいyyyうzzzえ")
+
+
+_TATARO_RULES = ("strip-arrows", "strip-nbsp", "normalize-parens")
+_TATARO_TARGET = (
+    "ど、どうか・・・\u3000いのちだけは、<br>おたすけ\u3000ください!!<br>"
+    "もう\u3000<b>人びと</b>を\u3000くるしめる\u3000ことは<br>しないと\u3000ちかうか？"
+)
+_TATARO_DONOR = (
+    "ど、どうか・・・\u3000いのちだけは、おたすけください!!<br><br>"
+    "もう人びとをくるしめることはしないとちかうか？<br><br>"
+    "ちかいます！<b>にどと</b>しません!!<br><br>ほんとうだな？"
+)
+_TATARO_DONOR_SPEAKERS = (
+    "（鬼）ど、どうか・・・\u3000いのちだけは、おたすけください!!<br>"
+    "（桃太郎）もう人びとをくるしめることはしないとちかうか？<br>"
+    "（鬼）ちかいます！<b>にどと</b>しません!!<br>（桃太郎）ほんとうだな？"
+)
+
+
+def test_extract_formatted_slice_matches_contiguous_span_and_preserves_layout():
+    sliced = extract_formatted_slice(_TATARO_DONOR, _TATARO_TARGET, _TATARO_RULES)
+    assert sliced == (
+        "ど、どうか・・・\u3000いのちだけは、おたすけください!!<br><br>"
+        "もう人びとをくるしめることはしないとちかうか？"
+    )
+    # Equal normalized text is refused in strict mode (shared-audio rules own it).
+    donor = "沼を<b>泳いでる</b><br>気分だった"
+    target = "沼を泳いでる気分だった"
+    assert extract_formatted_slice(donor, target) is None
+    assert extract_formatted_slice(donor, target, strict=False) == "沼を泳いでる<br>気分だった"
+
+
+def test_extract_formatted_slice_refuses_ambiguous_and_boundary_misses():
+    # The target key occurs twice: never guess which occurrence.
+    assert extract_formatted_slice("同じことは同じこと", "同じこと") is None
+    # Interior span without boundaries is refused; punctuation boundaries pass.
+    assert extract_formatted_slice("前あいう後", "あいう") is None
+    assert extract_formatted_slice("。あいう！", "あいう") == "あいう"
+    # A donor shorter than the target cannot contain it.
+    assert extract_formatted_slice("あいう", "あいうえお") is None
+    # Very short keys are ignored before slicing.
+    assert extract_formatted_slice("あいうえお", "あい", min_chars=3) is None
+
+
+def test_extract_formatted_slice_ports_speaker_tags_and_refuses_extra_spoken_words():
+    target_plain = (
+        "ど、どうか・・・\u3000いのちだけは、おたすけください!!<br>"
+        "もう人びとをくるしめることはしないとちかうか？"
+    )
+    sliced = extract_formatted_slice(_TATARO_DONOR_SPEAKERS, target_plain, _TATARO_RULES)
+    assert sliced == (
+        "（鬼）ど、どうか・・・\u3000いのちだけは、おたすけください!!<br>"
+        "（桃太郎）もう人びとをくるしめることはしないとちかうか？"
+    )
+    # Extra spoken text inside the line slice is not a speaker annotation:
+    # the slice is refused rather than pulling in spoken words the audio lacks.
+    assert (
+        extract_formatted_slice(
+            "（鬼）あいう（桃太郎）えお！かきくけこ", "あいうえお！", _TATARO_RULES
+        )
+        is None
+    )
+    # Speaker tags are only removable in a donor; a target tag is not dropped
+    # by the optional-speaker-tag fallback.
+    assert extract_formatted_slice("（鬼）あいうえお", "（鬼）あいうえお", strict=False) == (
+        "（鬼）あいうえお"
+    )
+    assert strip_speaker_tags_from_key("(鬼)あいう(桃太郎)えお") == "あいうえお"
+    long_tag = "(12345678901234567)あ"
+    assert strip_speaker_tags_from_key(long_tag) == long_tag
+
+
+def test_layout_cleanliness_partial_order_dominates_without_cycles():
+    donor_slice = (
+        "ど、どうか・・・\u3000いのちだけは、おたすけください!!<br><br>"
+        "もう人びとをくるしめることはしないとちかうか？"
+    )
+    assert layout_cleanliness(_TATARO_TARGET, _TATARO_RULES) == (2, 3, 6)
+    assert layout_cleanliness(donor_slice, _TATARO_RULES) == (0, 2, 1)
+    assert layout_strictly_cleaner(donor_slice, _TATARO_TARGET, _TATARO_RULES)
+    assert not layout_strictly_cleaner(_TATARO_TARGET, donor_slice, _TATARO_RULES)
+    assert not layout_strictly_cleaner(donor_slice, donor_slice, _TATARO_RULES)
+    assert layout_cleanliness("文です。<br>次です。") == (0, 1, 0)
+    assert layout_cleanliness("文です<br>次です") == (1, 1, 0)
+    assert layout_cleanliness("文です<br><br>次です") == (0, 2, 0)
+    # Bold tags do not affect layout cleanliness.
+    assert layout_cleanliness("文<b>です</b><br>次") == layout_cleanliness("文です<br>次")
+
+
+def test_extract_formatted_ruby_slice_keeps_annotations_and_rejects_bad_shape():
+    donor_ruby = (
+        "（ 鬼[おに]）ど、どうか・・・\u3000いのちだけは、おたすけください!!<br>"
+        "（ 桃太郎[ももたろう]）もう 人[ひと]びとをくるしめることはしないとちかうか？<br>"
+        "（ 鬼[おに]）ちかいます！にどとしません!!"
+    )
+    target_key = norm_sentence_match(
+        "（鬼）ど、どうか・・・\u3000いのちだけは、おたすけください!!<br>"
+        "（桃太郎）もう人びとをくるしめることはしないとちかうか？"
+    )
+    sliced = extract_formatted_ruby_slice(donor_ruby, target_key)
+    assert sliced == (
+        "（ 鬼[おに]）ど、どうか・・・\u3000いのちだけは、おたすけください!!<br>"
+        "（ 桃太郎[ももたろう]）もう 人[ひと]びとをくるしめることはしないとちかうか？"
+    )
+    assert furigana_base_matches(sliced, target_key)
+    assert extract_formatted_ruby_slice("（ 鬼[おに）あいう", target_key) is None
+    assert extract_formatted_ruby_slice(donor_ruby, "存在しない文章") is None

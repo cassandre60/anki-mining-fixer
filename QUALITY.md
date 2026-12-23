@@ -452,8 +452,44 @@ first, with the reason.
   more recently edited sibling. Paired `Sentence (furigana)` must match both
   base text and line-break layout (`furigana_format_matches`) before being
   copied, else it is regenerated in the same pass.
-  Verified by `test_expansion_inherits_hand_corrected_sentence_when_cloze_body_empty`
-  and `test_selected_card_ports_formatting_and_speakers_to_same_audio_neighbours`.
+  **Slice formatting porting (owner reports 2026-12-21 / 2026-12-23, cards
+  1742216763802 / 1742216792268):** a card that owns its own (shorter)
+  `Sentence Audio` is never expanded onto a longer neighbour's block, but
+  when a longer same-scene neighbour inside the window holds the card's own
+  words (after configured repairs, once, contiguous or with only short
+  parenthesised speaker tags inserted — `normalize.extract_formatted_slice`
+  refuses ambiguity, missing boundaries and missing keys) in a **strictly
+  cleaner layout** (`normalize.layout_cleanliness`: fewer mid-clause single
+  breaks, fewer breaks, fewer padding spaces) the overlapping text inherits
+  that layout: speakers/paragraph breaks come along, while the card keeps its
+  own audio, its extra lines are excluded and its own tested word is bolded
+  (`slice-formatting-ported`, `ports-scene-formatting`). A dirty or equal
+  layout donor, or a donor that would add spoken words, is refused — never
+  guessed; equal-text layout differences stay with the shared-audio rule.
+  User-authored ruby context (Q-D11) blocks the port; a donor ruby slice
+  matching the final sentence base and layout copies checked (`scene-furigana`
+  when filling an empty field), else the ruby tier regenerates it in the same
+  plan when the engine is available (`ruby-will-be-regenerated`), or the
+  sentence write ships unchecked (`stale-fragment-furigana-risk`). Disagreeing
+  cleaner donors are reported (`scene slice layouts disagree — left alone`),
+  never guessed; an explicitly selected source wins. Scope expansion adds
+  shorter-audio neighbours whose overlap would be ported (`SliceParentIndex`
+  matches speaker-tag-agnostically), so one Apply from the cleaned card fixes
+  them too; cleanliness dominance is strict and acyclic, so a second Apply is
+  a no-op (Q-A2).
+  Verified by `test_expansion_inherits_hand_corrected_sentence_when_cloze_body_empty`,
+  `test_selected_card_ports_formatting_and_speakers_to_same_audio_neighbours`,
+  `test_slice_formatting_ports_cleaner_layout_and_speakers_without_overwriting_audio`,
+  `test_slice_formatting_uses_matching_donor_ruby_without_a_generator`,
+  `test_slice_formatting_guards_stale_ruby_without_an_engine`,
+  `test_slice_formatting_protects_user_authored_ruby_context`,
+  `test_slice_formatting_refuses_divergent_layouts_and_prefers_selected_source`,
+  `test_slice_formatting_refuses_extra_spoken_words_and_dirty_donor`,
+  `test_slice_formatting_places_bold_when_target_has_none`,
+  `test_selecting_cleaner_donor_expands_scope_to_shorter_audio_neighbours`,
+  `test_extract_formatted_slice_*`, `test_layout_cleanliness_*`,
+  `test_extract_formatted_ruby_slice_*`, and
+  `test_slice_parent_index_*`.
   The morphological anchor's reading clause mirrors `_is_morph_match` (token
   reading equals the card's reading **and** a kanji is shared with the
   `Expression` — never reading-only): an alternate spelling whose lemma is

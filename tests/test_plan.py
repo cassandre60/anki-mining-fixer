@@ -6303,3 +6303,484 @@ def test_word_group_winners_are_computed_once_per_group(monkeypatch):
     assert calls == [3]  # one group, scanned once for both targets
     freq_rows = [w for w in result.writes if w.field == "Frequency"]
     assert {w.note_id for w in freq_rows} == {1, 2}
+
+
+# --- slice formatting porting (QUALITY Q-D16) --------------------------------
+
+_SLICE_RULES = [
+    "flatten-div-blocks",
+    "strip-arrows",
+    "join-speaker-lines",
+    "strip-dash",
+    "strip-dash-variants",
+    "strip-nbsp",
+    "normalize-parens",
+    "strip-inline-readings",
+]
+_SLICE_TARGET_SENTENCE = (
+    "ど、どうか・・・\u3000いのちだけは、<br>おたすけ\u3000ください!!<br>"
+    "もう\u3000<b>人びと</b>を\u3000くるしめる\u3000ことは<br>しないと\u3000ちかうか？"
+)
+_SLICE_TARGET_RUBY = (
+    "ど、どうか・・・\u3000いのちだけは、<br>おたすけ\u3000ください!!<br>"
+    "もう\u3000 人[ひと]びとを\u3000くるしめる\u3000ことは<br>しないと\u3000ちかうか？"
+)
+_SLICE_DONOR_SENTENCE = (
+    "（鬼）ど、どうか・・・\u3000いのちだけは、おたすけください!!<br>"
+    "（桃太郎）もう人びとをくるしめることはしないとちかうか？<br>"
+    "（鬼）ちかいます！<b>にどと</b>しません!!<br>（桃太郎）ほんとうだな？"
+)
+_SLICE_DONOR_RUBY_MATCHING = (
+    "（ 鬼[おに]）ど、どうか・・・\u3000いのちだけは、おたすけください!!<br>"
+    "（ 桃太郎[ももたろう]）もう 人[ひと]びとをくるしめることはしないとちかうか？<br>"
+    "（ 鬼[おに]）ちかいます！にどとしません!!<br>（ 桃太郎[ももたろう]）ほんとうだな？"
+)
+_SLICE_DONOR_RUBY_STALE = (
+    "ど、どうか・・・\u3000いのちだけは、おたすけください!!<br><br>"
+    "もう 人[ひと]びとをくるしめることはしないとちかうか？<br><br>"
+    "ちかいます！にどとしません!!<br><br>ほんとうだな？"
+)
+_SLICE_TARGET_ID = 1742216763802
+_SLICE_DONOR_ID = 1742216792268
+_SLICE_SIBLING_ID = 1742216697425
+
+
+def _slice_cfg(**overrides):
+    cfg = {
+        **CFG,
+        "sentence_repair_rules": list(_SLICE_RULES),
+        "batch_strip_inline_readings": True,
+        "batch_regenerate_furigana": True,
+        "batch_scene_propagation": True,
+        "batch_repair_expression": True,
+        "window_days": 3,
+        "min_sentence_len": 6,
+        "fix_neighbours": True,
+        "scene_fill_fields": ["Sentence Audio", "Picture", "Sentence (furigana)"],
+        "scene_replace_fields": ["Source", "Sentence"],
+        "scene_optin_fields": [],
+        "word_fill_fields": [],
+        "never_copy_fields": [],
+        "definition_fields": ["Definition", "Extended definition"],
+    }
+    cfg.update(overrides)
+    return cfg
+
+
+def _slice_engine(sentence):
+    import re
+
+    return re.sub(
+        r"([\u4e00-\u9fff]+)",
+        lambda match: " " + match.group(1) + "[" + match.group(1) + "]",
+        sentence,
+    )
+
+
+def _slice_card(
+    note_id,
+    expression,
+    reading,
+    furigana,
+    sentence,
+    ruby,
+    audio,
+    *,
+    mod=0,
+    tags=("yomitan",),
+):
+    return rec(
+        note_id,
+        {
+            "Expression": expression,
+            "reading": reading,
+            "furigana": furigana,
+            "Sentence": sentence,
+            "Sentence (furigana)": ruby,
+            "Sentence Audio": f"[sound:{audio}]",
+            "Picture": '<img src="pic.webp">',
+            "Source": "Show S01E01.mp4 (7m43s)",
+            "Definition": "gloss",
+            "Extended definition": "extended gloss",
+            "Translation": "",
+            "Word Audio": "[sound:word.ogg]",
+            "Pitch Accent": "0",
+            "Frequency": "1000",
+            "cloze-prefix": "",
+            "cloze-body": "",
+            "cloze-suffix": "",
+        },
+        tags=tags,
+        mod=mod,
+    )
+
+
+def _slice_target(**overrides):
+    fields = {
+        "Expression": "人びと",
+        "reading": "ひとびと",
+        "furigana": "人[ひと]びと",
+        "sentence": _SLICE_TARGET_SENTENCE,
+        "ruby": _SLICE_TARGET_RUBY,
+        "audio": "target_463860.mp3",
+    }
+    fields.update(overrides)
+    return _slice_card(
+        _SLICE_TARGET_ID,
+        fields["Expression"],
+        fields["reading"],
+        fields["furigana"],
+        fields["sentence"],
+        fields["ruby"],
+        fields["audio"],
+        mod=1797872131,
+        tags=("yomitan", "Cards_For_The_Afterlife"),
+    )
+
+
+def _slice_donor(**overrides):
+    fields = {
+        "sentence": _SLICE_DONOR_SENTENCE,
+        "ruby": _SLICE_DONOR_RUBY_STALE,
+        "audio": "donor_463804.mp3",
+    }
+    fields.update(overrides)
+    return _slice_card(
+        _SLICE_DONOR_ID,
+        "二度と",
+        "にどと",
+        "二度[にど]と",
+        fields["sentence"],
+        fields["ruby"],
+        fields["audio"],
+        mod=1797872238,
+        tags=("yomitan", "mining-ressource"),
+    )
+
+
+def _slice_sibling(**overrides):
+    fields = {
+        "Expression": "苦しめる",
+        "reading": "くるしめる",
+        "furigana": "苦[くる]しめる",
+        "sentence": _SLICE_TARGET_SENTENCE.replace("<b>人びと</b>", "人びと").replace(
+            "くるしめる", "<b>くるしめる</b>"
+        ),
+        "ruby": _SLICE_TARGET_RUBY,
+        "audio": "target_463860.mp3",
+    }
+    fields.update(overrides)
+    return _slice_card(
+        _SLICE_SIBLING_ID,
+        fields["Expression"],
+        fields["reading"],
+        fields["furigana"],
+        fields["sentence"],
+        fields["ruby"],
+        fields["audio"],
+        mod=1797872065,
+    )
+
+
+def _slice_applied(records, plan):
+    fields_by_id = {record.note_id: dict(record.fields) for record in records}
+    tags_by_id = {record.note_id: set(record.tags) for record in records}
+    for write in plan.writes:
+        if not write.default_checked:
+            continue
+        if write.field == "tags":
+            tags_by_id[write.note_id] = set(write.new_value.split())
+        else:
+            fields_by_id[write.note_id][write.field] = write.new_value
+    return [
+        rec(
+            record.note_id,
+            fields_by_id[record.note_id],
+            tags=tuple(sorted(tags_by_id[record.note_id])),
+            mod=record.mod,
+        )
+        for record in records
+    ]
+
+
+def test_slice_formatting_ports_cleaner_layout_and_speakers_without_overwriting_audio():
+    target = _slice_target()
+    donor = _slice_donor()
+    cfg = _slice_cfg()
+    plan = build_plan(
+        [target, donor],
+        cfg,
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        furigana_generator=_slice_engine,
+        morph_tokenizer=lambda _text: [],
+    )
+    rows = [write for write in plan.writes if write.note_id == target.note_id]
+    sentence = next(write for write in rows if write.field == "Sentence")
+    assert sentence.op == OP_EXPAND_SENTENCE
+    assert sentence.default_checked
+    assert sentence.source_note_id == donor.note_id
+    assert sentence.new_value == (
+        "（鬼）ど、どうか・・・\u3000いのちだけは、おたすけください!!<br>"
+        "（桃太郎）もう<b>人びと</b>をくるしめることはしないとちかうか？"
+    )
+    assert "ports-scene-formatting" in sentence.badges
+    assert "slice-formatting-ported" in sentence.badges
+    assert "fragment-kept-in-scene" in sentence.badges
+    assert "ruby-will-be-regenerated" in sentence.badges
+    # The card keeps its own shorter audio, picture and source.
+    assert not any(write.field in ("Sentence Audio", "Picture", "Source") for write in rows)
+    assert "ちかいます" not in sentence.new_value
+    ruby = next(write for write in rows if write.field == FURIGANA_FIELD)
+    assert ruby.default_checked
+    assert furigana_base_matches(ruby.new_value, sentence.new_value)
+
+    # One run is the whole fix: re-planning after applying every checked row is empty.
+    after = _slice_applied([target, donor], plan)
+    again = build_plan(
+        after,
+        cfg,
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        furigana_generator=_slice_engine,
+        morph_tokenizer=lambda _text: [],
+    )
+    assert not again.writes
+
+
+def test_slice_formatting_uses_matching_donor_ruby_without_a_generator():
+    target = _slice_target()
+    donor = _slice_donor(ruby=_SLICE_DONOR_RUBY_MATCHING)
+    cfg = _slice_cfg(batch_regenerate_furigana=False)
+    plan = build_plan(
+        [target, donor],
+        cfg,
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        morph_tokenizer=lambda _text: [],
+    )
+    rows = [write for write in plan.writes if write.note_id == target.note_id]
+    sentence = next(write for write in rows if write.field == "Sentence")
+    ruby = next(write for write in rows if write.field == FURIGANA_FIELD)
+    assert sentence.default_checked
+    assert ruby.default_checked
+    assert ruby.op == OP_EXPAND_SENTENCE
+    assert ruby.new_value == (
+        "（ 鬼[おに]）ど、どうか・・・\u3000いのちだけは、おたすけください!!<br>"
+        "（ 桃太郎[ももたろう]）もう 人[ひと]びとをくるしめることはしないとちかうか？"
+    )
+    assert furigana_base_matches(ruby.new_value, sentence.new_value)
+    # An empty ruby is filled with the donor slice.
+    empty_target = _slice_target(ruby="")
+    plan_fill = build_plan(
+        [empty_target, donor],
+        cfg,
+        scope_note_ids=[empty_target.note_id],
+        media_exists=lambda _name: True,
+        morph_tokenizer=lambda _text: [],
+    )
+    fill_rows = [w for w in plan_fill.writes if w.note_id == empty_target.note_id]
+    fill_ruby = next(w for w in fill_rows if w.field == FURIGANA_FIELD)
+    assert fill_ruby.op == OP_FILL
+    assert fill_ruby.default_checked
+    assert "scene-furigana" in fill_ruby.badges
+
+
+def test_slice_formatting_guards_stale_ruby_without_an_engine():
+    target = _slice_target()
+    donor = _slice_donor(ruby=_SLICE_DONOR_RUBY_STALE)
+    cfg = _slice_cfg(batch_regenerate_furigana=False)
+    plan = build_plan(
+        [target, donor],
+        cfg,
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        morph_tokenizer=lambda _text: [],
+    )
+    rows = [write for write in plan.writes if write.note_id == target.note_id]
+    sentence = next(write for write in rows if write.field == "Sentence")
+    assert not sentence.default_checked
+    assert "stale-fragment-furigana-risk" in sentence.badges
+    assert not any(write.field == FURIGANA_FIELD for write in rows)
+
+
+def test_slice_formatting_protects_user_authored_ruby_context():
+    target = _slice_target(
+        ruby="（ 桃太郎[ももたろう]）" + _SLICE_TARGET_RUBY,
+    )
+    donor = _slice_donor(ruby=_SLICE_DONOR_RUBY_MATCHING)
+    plan = build_plan(
+        [target, donor],
+        _slice_cfg(),
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        furigana_generator=_slice_engine,
+        morph_tokenizer=lambda _text: [],
+    )
+    rows = [write for write in plan.writes if write.note_id == target.note_id]
+    assert not any(write.field == "Sentence" for write in rows)
+    assert not any("slice-formatting-ported" in write.badges for write in rows)
+
+
+def test_slice_formatting_refuses_divergent_layouts_and_prefers_selected_source():
+    target = _slice_card(
+        1_000_000,
+        "二",
+        "に",
+        "二[に]",
+        "一。　<br><b>二</b>。　<br>三。　<br>四。",
+        "",
+        "target.mp3",
+    )
+    donor_one = _slice_card(
+        1_000_050,
+        "一",
+        "いち",
+        "一[いち]",
+        "（鬼）一。<br>二。三。四。<br>五。",
+        "",
+        "donor_one.mp3",
+    )
+    donor_two = _slice_card(
+        1_000_060,
+        "三",
+        "さん",
+        "三[さん]",
+        "（桃太郎）一。二。<br>三。四。<br>六。",
+        "",
+        "donor_two.mp3",
+    )
+    cfg = _slice_cfg(batch_regenerate_furigana=False)
+    plan = build_plan(
+        [target, donor_one, donor_two],
+        cfg,
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        morph_tokenizer=lambda _text: [],
+    )
+    rows = [write for write in plan.writes if write.note_id == target.note_id]
+    assert not any(write.field == "Sentence" for write in rows)
+    assert any("scene slice layouts disagree" in warning for warning in plan.warnings)
+
+    # An explicitly selected donor wins over the disagreement.
+    selected = build_plan(
+        [target, donor_one, donor_two],
+        cfg,
+        scope_note_ids=[donor_one.note_id, target.note_id],
+        neighbour_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        morph_tokenizer=lambda _text: [],
+    )
+    target_rows = [write for write in selected.writes if write.note_id == target.note_id]
+    sentence = next(write for write in target_rows if write.field == "Sentence")
+    assert sentence.default_checked
+    assert sentence.source_note_id == donor_one.note_id
+    assert sentence.new_value == "（鬼）一。<br><b>二</b>。三。四。"
+
+
+def test_slice_formatting_refuses_extra_spoken_words_and_dirty_donor():
+    target = _slice_target()
+    # Extra spoken text on the same line as the card's last word is refused.
+    same_line_extra = _slice_donor(
+        sentence=(
+            "（鬼）ど、どうか・・・\u3000いのちだけは、おたすけください!!<br>"
+            "（桃太郎）もう人びとをくるしめることはしないとちかうか？ちかいます！<br>"
+            "（鬼）<b>にどと</b>しません!!"
+        ),
+        ruby="",
+    )
+    plan = build_plan(
+        [target, same_line_extra],
+        _slice_cfg(),
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        furigana_generator=_slice_engine,
+        morph_tokenizer=lambda _text: [],
+    )
+    assert not any(w.note_id == target.note_id and w.field == "Sentence" for w in plan.writes)
+    # A donor with the same dirty layout is not cleaner: nothing to port.
+    same_layout = _slice_donor(
+        sentence=_SLICE_TARGET_SENTENCE.replace("<b>人びと</b>", "人びと").replace(
+            "くるしめる", "<b>くるしめる</b>"
+        ),
+        ruby=_SLICE_TARGET_RUBY,
+    )
+    plan_dirty = build_plan(
+        [target, same_layout],
+        _slice_cfg(),
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        furigana_generator=_slice_engine,
+        morph_tokenizer=lambda _text: [],
+    )
+    assert not any(w.note_id == target.note_id and w.field == "Sentence" for w in plan_dirty.writes)
+
+
+def test_slice_formatting_places_bold_when_target_has_none():
+    target = _slice_target(
+        sentence=_SLICE_TARGET_SENTENCE.replace("<b>人びと</b>", "人びと"),
+    )
+    donor = _slice_donor(ruby=_SLICE_DONOR_RUBY_MATCHING)
+    plan = build_plan(
+        [target, donor],
+        _slice_cfg(batch_regenerate_furigana=False),
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        morph_tokenizer=lambda _text: [],
+    )
+    sentence = next(w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence")
+    assert sentence.default_checked
+    assert "<b>人びと</b>" in sentence.new_value
+    assert strip_renderable(sentence.new_value) == strip_renderable(
+        sentence.new_value.replace("<b>人びと</b>", "人びと")
+    )
+
+
+def test_selecting_cleaner_donor_expands_scope_to_shorter_audio_neighbours():
+    target = _slice_target()
+    sibling = _slice_sibling()
+    donor = _slice_donor(ruby=_SLICE_DONOR_RUBY_MATCHING)
+    unrelated = _slice_card(
+        1742216699999,
+        "別語",
+        "べつご",
+        "別語[べつご]",
+        "まったく関係のない別の台詞です。",
+        "",
+        "unrelated.mp3",
+    )
+    cfg = _slice_cfg(batch_regenerate_furigana=False)
+    records = [target, sibling, donor, unrelated]
+    expanded = expand_scope_with_neighbours(records, cfg, [donor.note_id])
+    assert expanded == [donor.note_id, sibling.note_id, target.note_id]
+    neighbours = [nid for nid in expanded if nid != donor.note_id]
+    plan = build_plan(
+        records,
+        cfg,
+        scope_note_ids=expanded,
+        neighbour_note_ids=neighbours,
+        media_exists=lambda _name: True,
+        morph_tokenizer=lambda _text: [],
+    )
+    for note_id, expected_bold in (
+        (target.note_id, "<b>人びと</b>"),
+        (sibling.note_id, "<b>くるしめる</b>"),
+    ):
+        rows = [w for w in plan.writes if w.note_id == note_id]
+        sentence = next(w for w in rows if w.field == "Sentence")
+        assert sentence.default_checked
+        assert sentence.source_note_id == donor.note_id
+        assert expected_bold in sentence.new_value
+        assert "scene-neighbour" in sentence.badges
+        assert "ports-scene-formatting" in sentence.badges
+    assert not any(w.note_id == donor.note_id and w.field == "Sentence" for w in plan.writes)
+    assert not any(w.note_id == unrelated.note_id for w in plan.writes)
+    after = _slice_applied(records, plan)
+    again = build_plan(
+        after,
+        cfg,
+        scope_note_ids=expanded,
+        media_exists=lambda _name: True,
+        morph_tokenizer=lambda _text: [],
+    )
+    assert not again.writes

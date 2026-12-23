@@ -36,6 +36,7 @@ from .matching import (
     NoteRecord,
     SceneMatch,
     SceneParentIndex,
+    SliceParentIndex,
     WordSource,
     best_word_source,
     find_scene_parents,
@@ -51,6 +52,8 @@ from .normalize import (
     MorphToken,
     contains_speaker_tag,
     detect_inline_readings,
+    extract_formatted_ruby_slice,
+    extract_formatted_slice,
     furigana_base,
     furigana_base_matches,
     furigana_format_matches,
@@ -59,6 +62,8 @@ from .normalize import (
     is_empty_glossary_shell,
     is_ordered_subsequence,
     kana_fold,
+    layout_cleanliness,
+    layout_strictly_cleaner,
     norm_reading,
     norm_sentence_match,
     override_furigana_reading,
@@ -67,6 +72,7 @@ from .normalize import (
     sentence_layout_key,
     strip_furigana_annotation_space,
     strip_renderable,
+    strip_speaker_tags_from_key,
     trim_definition_line_breaks,
     word_key,
 )
@@ -88,7 +94,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 21
+PLAN_VERSION = 22
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -2563,6 +2569,226 @@ def _single_bold(
     return without[:start] + f"<b>{without[start:end]}</b>" + without[end:]
 
 
+def _slice_formatting_improves(
+    target: NoteRecord, donor: NoteRecord, repair_rules: tuple[str, ...]
+) -> bool:
+    """True when ``donor``'s matching slice is a strictly cleaner layout.
+
+    Shared by scope expansion and the planner so a selected cleaned card
+    pulls in only neighbours whose overlapping words would actually receive
+    a formatting port. Pure.
+    """
+    target_sentence = target.get("Sentence") or ""
+    donor_sentence = donor.get("Sentence") or ""
+    if not target_sentence.strip() or not donor_sentence.strip():
+        return False
+    if detect_inline_readings(target_sentence)[1] or detect_inline_readings(donor_sentence)[1]:
+        return False
+    target_key = strip_speaker_tags_from_key(norm_sentence_match(target_sentence))
+    donor_key = strip_speaker_tags_from_key(norm_sentence_match(donor_sentence))
+    if len(target_key) < MIN_FRAGMENT_CHARS or len(donor_key) <= len(target_key):
+        return False
+    if target_key not in donor_key:
+        return False
+    donor_slice = extract_formatted_slice(donor_sentence, target_sentence, repair_rules)
+    if donor_slice is None:
+        return False
+    return layout_strictly_cleaner(donor_slice, target_sentence, repair_rules)
+
+
+def _ruby_user_context_present(ruby: str, sentence: str) -> bool:
+    """True when a ruby carries user-authored context that must survive."""
+    base = furigana_base(ruby)
+    if not base.strip():
+        return False
+    ruby_speaker = contains_speaker_tag(base)
+    sent_speaker = contains_speaker_tag(sentence)
+    norm_sent = norm_sentence_match(sentence)
+    norm_base = norm_sentence_match(base)
+    if ruby_speaker and not sent_speaker:
+        return True
+    if len(norm_base) > len(norm_sent) and norm_sent in norm_base:
+        return True
+    return _has_inserted_user_context(norm_sent, norm_base)
+
+
+def _slice_formatting_writes_for(
+    target: NoteRecord,
+    parents_by_id: dict[int, NoteRecord],
+    cfg: dict,
+    *,
+    window_ms: int,
+    min_len: int,
+    repair_rules: tuple[str, ...],
+    cache: dict[int, str] | None,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None,
+    parent_index: SceneParentIndex | None,
+    preferred_source_ids: AbstractSet[int],
+    ruby_regeneration_available: bool,
+    slice_parent_index: SliceParentIndex | None = None,
+) -> tuple[list[PlannedWrite], str | None]:
+    """Port the overlapping words' clean layout from a longer scene neighbour.
+
+    A card that owns its own scene audio is never expanded onto a longer
+    block (QUALITY Q-D16), but when a longer neighbour holds the exact same
+    words for the card's span (after repair rules, once each, at a boundary)
+    in a strictly cleaner layout — fewer mid-clause breaks, fewer breaks,
+    fewer padding spaces (:func:`normalize.layout_cleanliness`) — the
+    overlap inherits that layout, with this card's own bold placed on its
+    tested word. The card's own audio, extra lines and other fields stay
+    untouched. Ruby context authored by the user blocks the port; a valid
+    ruby slice ships with the sentence, otherwise a stale-ruby guard applies.
+    Ambiguous disagreeing donors are reported, never guessed. Pure.
+    """
+    sentence = target.get("Sentence") or ""
+    if is_empty(sentence):
+        return [], None
+    own_audio = sound_files(target.get("Sentence Audio"))
+    if not own_audio or is_word_media(target.get("Sentence Audio")):
+        return [], None
+    if detect_inline_readings(sentence)[1]:
+        return [], None
+    current_ruby = target.get(FURIGANA_FIELD) or ""
+    if current_ruby.strip() and _ruby_user_context_present(current_ruby, sentence):
+        return [], None
+    if layout_cleanliness(sentence, repair_rules) == (0, 0, 0):
+        return [], None
+    matches = find_scene_parents(
+        target, parents_by_id, window_ms, min_len, cache, index=parent_index
+    )
+    donors_by_id: dict[int, NoteRecord] = {match.parent.note_id: match.parent for match in matches}
+    if slice_parent_index is not None:
+        for donor in slice_parent_index.find(
+            target, window_ms=window_ms, min_len=min_len, cache=cache
+        ):
+            donors_by_id.setdefault(donor.note_id, donor)
+    if not donors_by_id:
+        return [], None
+    ruby_rules = _ruby_repair_rules(repair_rules)
+    placeable = tuple(_placeable_bold_candidates(target))
+    groups: dict[tuple[str, str], list[tuple[NoteRecord, str]]] = {}
+    for donor in (donors_by_id[nid] for nid in sorted(donors_by_id)):
+        if donor.note_id == target.note_id or donor.notetype_id != target.notetype_id:
+            continue
+        donor_sentence = donor.get("Sentence") or ""
+        if not donor_sentence.strip():
+            continue
+        if detect_inline_readings(donor_sentence)[1]:
+            continue
+        donor_slice = extract_formatted_slice(donor_sentence, sentence, repair_rules)
+        if donor_slice is None:
+            continue
+        if not layout_strictly_cleaner(donor_slice, sentence, repair_rules):
+            continue
+        anchor = _existing_bold_anchor(target, donor_slice, morph_tokenizer)
+        if anchor:
+            new_sentence = _single_bold(donor_slice, anchor, (), morph_tokenizer)
+        else:
+            new_sentence = _single_bold(donor_slice, "", placeable, morph_tokenizer)
+        if strip_renderable(new_sentence) != strip_renderable(donor_slice):
+            continue
+        if not _sentence_has_tested_bold(new_sentence, placeable, target, morph_tokenizer):
+            continue
+        new_ruby = ""
+        donor_ruby = donor.get(FURIGANA_FIELD) or ""
+        if donor_ruby.strip():
+            target_key = norm_sentence_match(donor_slice)
+            ruby_slice = extract_formatted_ruby_slice(donor_ruby, target_key, ruby_rules)
+            if (
+                ruby_slice is not None
+                and furigana_base_matches(ruby_slice, new_sentence)
+                and furigana_format_matches(ruby_slice, new_sentence)
+            ):
+                new_ruby = ruby_slice
+        groups.setdefault((new_sentence, new_ruby), []).append((donor, donor_slice))
+    if not groups:
+        return [], None
+    preferred_groups = [
+        key
+        for key, members in groups.items()
+        if any(donor.note_id in preferred_source_ids for donor, _ in members)
+    ]
+    if len(preferred_groups) == 1:
+        chosen = preferred_groups[0]
+    elif len(preferred_groups) > 1:
+        return [], "scene slice layouts disagree — left alone"
+    elif len(groups) == 1:
+        chosen = next(iter(groups))
+    else:
+        corroborated = [key for key, members in groups.items() if len(members) >= 2]
+        if len(corroborated) != 1:
+            return [], "scene slice layouts disagree — left alone"
+        chosen = corroborated[0]
+    new_sentence, new_ruby = chosen
+    members = groups[chosen]
+    preferred_members = [item for item in members if item[0].note_id in preferred_source_ids]
+    candidate_members = preferred_members or members
+    donor, _donor_slice = min(
+        candidate_members,
+        key=lambda item: (abs(item[0].note_id - target.note_id), item[0].note_id),
+    )
+    gap_ms = abs(donor.note_id - target.note_id)
+    if new_sentence == sentence and (not new_ruby or new_ruby == current_ruby):
+        return [], None
+    context_badges = [
+        f"source-note:{donor.note_id}",
+        f"added-gap:{gap_ms / 3_600_000:.1f}h",
+    ]
+    badges = [
+        "ports-scene-formatting",
+        "slice-formatting-ported",
+        "fragment-kept-in-scene",
+        *context_badges,
+    ]
+    checked = True
+    if not new_ruby and current_ruby.strip():
+        if ruby_regeneration_available:
+            badges.append("ruby-will-be-regenerated")
+        else:
+            checked = False
+            badges.append("stale-fragment-furigana-risk")
+    group_id = f"scene-{target.note_id}-{donor.note_id}"
+    writes: list[PlannedWrite] = []
+    if new_sentence != sentence:
+        writes.append(
+            PlannedWrite(
+                note_id=target.note_id,
+                field="Sentence",
+                op=OP_EXPAND_SENTENCE,
+                old_value=sentence,
+                new_value=new_sentence,
+                source_note_id=donor.note_id,
+                default_checked=checked,
+                badges=tuple(badges),
+                window_ms=gap_ms,
+                group_id=group_id,
+            )
+        )
+    if new_ruby and new_ruby != current_ruby:
+        ruby_op = OP_FILL if is_empty(current_ruby) else OP_EXPAND_SENTENCE
+        ruby_badges = [
+            "ports-scene-formatting",
+            "slice-formatting-ported",
+            *(["scene-furigana"] if ruby_op == OP_FILL else []),
+            *context_badges,
+        ]
+        writes.append(
+            PlannedWrite(
+                note_id=target.note_id,
+                field=FURIGANA_FIELD,
+                op=ruby_op,
+                old_value=current_ruby,
+                new_value=new_ruby,
+                source_note_id=donor.note_id,
+                default_checked=checked,
+                badges=tuple(ruby_badges),
+                window_ms=gap_ms,
+                group_id=group_id,
+            )
+        )
+    return writes, None
+
+
 def _fragment_anchored_sentence(
     parent_sentence: str, candidate: NoteRecord, rules: tuple[str, ...] = ()
 ) -> str | None:
@@ -3485,6 +3711,12 @@ def expand_scope_with_neighbours(
     window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
     min_len = int(cfg.get("min_sentence_len", 6))
     optout = cfg.get("optout_tag", "no-autofill")
+    strip_inline_enabled = bool(cfg.get("batch_strip_inline_readings", True))
+    repair_rules = tuple(
+        rule
+        for rule in tuple(cfg.get("sentence_repair_rules", ()))
+        if rule in REPAIR_RULES and (strip_inline_enabled or rule != "strip-inline-readings")
+    )
 
     if sources is None:
         sorted_records = tuple(sorted(records, key=lambda r: r.note_id))
@@ -3554,11 +3786,22 @@ def expand_scope_with_neighbours(
             hi = bisect.bisect_right(candidate_ids, sid + window_ms)
             for r in candidate_records[lo:hi]:
                 r_audio = scene_audio_files(r)
-                if sel_audio & r_audio or (
+                if sel_audio & r_audio:
+                    consider(r)
+                    continue
+                r_key = strip_speaker_tags_from_key(line_key(r))
+                sel_stripped_key = strip_speaker_tags_from_key(sel_key)
+                if (
                     is_empty(r.get("Sentence Audio"))
-                    and len(sel_key) >= min_len
-                    and len(line_key(r)) >= MIN_FRAGMENT_CHARS
-                    and line_key(r) in sel_key
+                    and len(sel_stripped_key) >= min_len
+                    and len(r_key) >= MIN_FRAGMENT_CHARS
+                    and r_key in sel_stripped_key
+                ) or (
+                    r_audio
+                    and len(sel_stripped_key) >= min_len
+                    and MIN_FRAGMENT_CHARS <= len(r_key) < len(sel_stripped_key)
+                    and r_key in sel_stripped_key
+                    and _slice_formatting_improves(r, sel, repair_rules)
                 ):
                     consider(r)
         elif len(sel_key) >= MIN_FRAGMENT_CHARS:
@@ -4399,8 +4642,13 @@ def build_plan(
     scene_dimension = bool(cfg.get("batch_scene_propagation", True))
     scene_fill_fields = tuple(cfg.get("scene_fill_fields", DEFAULT_SCENE_FILL_FIELDS))
     scene_replace_fields = tuple(cfg.get("scene_replace_fields", DEFAULT_SCENE_REPLACE_FIELDS))
+    scene_never_copy = FIELD_NEVER_COPY | frozenset(cfg.get("never_copy_fields", ()))
+    scene_replace_sentence = (
+        "Sentence" in scene_replace_fields and "Sentence" not in scene_never_copy
+    )
 
     parent_index = None
+    slice_parent_index: SliceParentIndex | None = None
     if scene_dimension and parents_by_id:
         targets_with_gap = [
             t
@@ -4410,6 +4658,7 @@ def build_plan(
                 "Source" in scene_replace_fields
                 and (is_blob_source(t.get("Source")) or is_empty(t.get("Source")))
             )
+            or (scene_replace_sentence and bool((t.get("Sentence") or "").strip()))
         ]
         if targets_with_gap:
             sorted_pids = sorted(parents_by_id)
@@ -4421,10 +4670,18 @@ def build_plan(
             if progress is not None:
                 progress("Indexing scene parents", 0, 1)
             if len(candidate_pids) < len(parents_by_id):
-                candidate_parents = {pid: parents_by_id[pid] for pid in candidate_pids}
-                parent_index = SceneParentIndex.from_parents(candidate_parents, cache)
+                index_parents = {pid: parents_by_id[pid] for pid in candidate_pids}
             else:
-                parent_index = SceneParentIndex.from_parents(parents_by_id, cache)
+                index_parents = parents_by_id
+            parent_index = SceneParentIndex.from_parents(index_parents, cache)
+            has_slice_targets = scene_replace_sentence and any(
+                (t.get("Sentence") or "").strip()
+                and sound_files(t.get("Sentence Audio"))
+                and not is_word_media(t.get("Sentence Audio"))
+                for t in scope
+            )
+            if has_slice_targets:
+                slice_parent_index = SliceParentIndex.from_parents(index_parents, cache)
             if progress is not None:
                 progress("Indexing scene parents", 1, 1)
 
@@ -4529,6 +4786,31 @@ def build_plan(
                     scene_writes, reason = recovered, None
             if reason:
                 reasons[target.note_id] = reason
+        if (
+            scene_dimension
+            and scene_replace_sentence
+            and not any(w.field == "Sentence" and w.default_checked for w in scene_writes)
+            and not any(w.field == "Sentence" and w.default_checked for w in target_writes)
+        ):
+            slice_writes, slice_warning = _slice_formatting_writes_for(
+                target,
+                parents_by_id,
+                cfg,
+                window_ms=window_ms,
+                min_len=min_len,
+                repair_rules=repair_rules,
+                cache=cache,
+                morph_tokenizer=morph_tokenizer,
+                parent_index=parent_index,
+                preferred_source_ids=preferred_source_ids,
+                ruby_regeneration_available=furigana_tier and furigana_generator is not None,
+                slice_parent_index=slice_parent_index,
+            )
+            if slice_writes:
+                scene_writes.extend(slice_writes)
+            if slice_warning is not None:
+                expr = target.get("Expression") or "(sentence card)"
+                warnings.append(f"note {target.note_id} ({expr}): {slice_warning}")
         # Sentence Audio is fill-only (QUALITY Q-D1): a card that already has its
         # own audio is a scene unit and is never overwritten.
         for w in scene_writes:

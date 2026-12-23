@@ -98,6 +98,11 @@ _BADGE_EXPLANATIONS: dict[str, str] = {
     "expansion-guard": "This sentence change needs a check before applying",
     "fragment-kept-in-cloze": "The card's original text is still kept elsewhere on the card",
     "fragment-kept-in-scene": "The card's original text is contained in the completed sentence",
+    "ports-scene-formatting": "Line-break layout copied from a same-scene card",
+    "slice-formatting-ported": (
+        "Overlapping sentence layout copied from a longer same-scene card"
+        " (this card keeps its own audio)"
+    ),
     "fragment-not-recoverable": "Applying this would lose the card's current text",
     "cloze-anchor-not-unique": "The tested word appears more than once in the completed sentence",
     "paired-with-expansion": (

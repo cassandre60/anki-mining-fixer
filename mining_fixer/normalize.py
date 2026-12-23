@@ -51,6 +51,11 @@ __all__ = [
     "detect_inline_readings",
     "override_furigana_reading",
     "contains_speaker_tag",
+    "extract_formatted_slice",
+    "extract_formatted_ruby_slice",
+    "layout_cleanliness",
+    "layout_strictly_cleaner",
+    "strip_speaker_tags_from_key",
 ]
 
 
@@ -1223,3 +1228,372 @@ def override_furigana_reading(
     if not furigana_base_matches(result, cleaned_sentence):
         return None
     return result
+
+
+# --- scene slice formatting transfer ----------------------------------------
+#
+# A card mined from a shorter audio clip than its same-scene neighbour holds
+# the same words with raw subtitle line wrapping (`<br>` mid-clause and
+# full-width padding spaces). When the neighbour's Sentence was hand-edited
+# into clean paragraphs, the overlapping words can inherit that formatting
+# without touching the card's own audio, extra lines or tested word bold.
+
+_BOLD_ONLY_RE = re.compile(r"</?(?:b|strong)(?=[\s>/])[^>]*>", re.IGNORECASE)
+_LAYOUT_BREAK_RE = re.compile(
+    r"(?:[ \t]*\r?\n[ \t]*)?<br\s*/?>(?:[ \t]*\r?\n[ \t]*)?", re.IGNORECASE
+)
+_SENTENCE_END_CHARS = frozenset("。！？.!?…‥」』）)｡")
+_TRAILING_MARK_CHARS = frozenset("\u27a1\u21d2\u2192\u2026\uff5e~\ufe0f")
+_SLICE_BOUNDARY_CHARS = frozenset("。、！？!?「」『』（）()【】….,:;")
+_ENTITY_TOKEN_RE = re.compile(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);")
+_KEY_SPEAKER_TAG_RE = re.compile(r"\([^()\n]{1,16}\)")
+_LINE_BREAK_TOKEN_RE = re.compile(r"<br\s*/?>|\r\n|\r|\n", re.IGNORECASE)
+
+
+def strip_speaker_tags_from_key(text: str) -> str:
+    """Remove short parenthesised speaker/stage tags from a matching key.
+
+    ``（鬼）`` and ``（桃太郎）`` survive ``norm_sentence_match`` as
+    ``(鬼)`` / ``(桃太郎)``; stripping them lets a donor carrying inserted
+    speaker tags match a target that has only the spoken words. Pure.
+    """
+    return _KEY_SPEAKER_TAG_RE.sub("", text or "")
+
+
+_MARKUP_SKIP_RE = re.compile(
+    r"\[sound:[^\]]*\]|\[anki:[^\]]*\]|<img\b[^>]*>|<[^>]+>|"
+    r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);",
+    re.IGNORECASE,
+)
+_HALFWIDTH_KATAKANA = frozenset(
+    chr(code) for code in range(0xFF61, 0xFFA0) if code not in (0xFF9E, 0xFF9F)
+)
+_HALFWIDTH_MARKS = "\uff9e\uff9f"
+
+
+def _strip_bold_markup(text: str) -> str:
+    return _BOLD_ONLY_RE.sub("", text or "")
+
+
+def _visible_layout_line(line: str) -> str:
+    visible = _TAG_RE.sub("", line or "")
+    if "&" in visible:
+        visible = html.unescape(visible)
+    return _INVISIBLE_RE.sub("", visible)
+
+
+def layout_cleanliness(text: str, rules: Iterable[str] = ()) -> tuple[int, int, int]:
+    """Structural noise of a ``Sentence`` layout: smaller is cleaner.
+
+    Returns ``(mid_clause_breaks, breaks, padding_spaces)`` after stripping
+    bold markup (formatting only) and applying the configured repair rules so
+    subtitle noise is compared equally. A mid-clause break is a single line
+    break whose preceding visible text does not end a sentence; raw subtitle
+    dumps wrap mid-clause, while hand-cleaned cards keep breaks at sentence or
+    paragraph boundaries. Pure.
+    """
+    s = _strip_bold_markup(text)
+    if rules:
+        s, _applied = repair_sentence(s, tuple(rules))
+    normalized = _LAYOUT_BREAK_RE.sub("\n", s)
+    normalized = re.sub(r"\r\n|\r", "\n", normalized)
+    break_count = normalized.count("\n")
+    lines = normalized.split("\n")
+    mid_clause = 0
+    spaces = 0
+    for index, line in enumerate(lines):
+        visible = _visible_layout_line(line)
+        spaces += sum(1 for ch in visible if ch.isspace())
+        if index > 0 and visible.strip():
+            previous = _visible_layout_line(lines[index - 1]).rstrip()
+            if previous and previous[-1] not in _SENTENCE_END_CHARS:
+                mid_clause += 1
+    return (mid_clause, break_count, spaces)
+
+
+def layout_strictly_cleaner(donor: str, target: str, rules: Iterable[str] = ()) -> bool:
+    """True when ``donor``'s layout strictly dominates ``target``'s.
+
+    Partial order over :func:`layout_cleanliness`: every component must be no
+    worse and at least one strictly better. Strict dominance is acyclic, so a
+    ported card can never be ported back on a later pass (QUALITY Q-A2).
+    """
+    donor_metrics = layout_cleanliness(donor, rules)
+    target_metrics = layout_cleanliness(target, rules)
+    return all(d <= t for d, t in zip(donor_metrics, target_metrics, strict=False)) and any(
+        d < t for d, t in zip(donor_metrics, target_metrics, strict=False)
+    )
+
+
+def _text_clusters(text: str, start: int, end: int) -> list[tuple[str, int, int]]:
+    clusters: list[tuple[str, int, int]] = []
+    index = start
+    while index < end:
+        next_index = index + 1
+        if (
+            text[index] in _HALFWIDTH_KATAKANA
+            and next_index < end
+            and text[next_index] in _HALFWIDTH_MARKS
+        ):
+            next_index += 1
+        clusters.append((text[index:next_index], index, next_index))
+        index = next_index
+    return clusters
+
+
+def _raw_spans_for_sentence(text: str) -> list[tuple[str, int, int]]:
+    spans: list[tuple[str, int, int]] = []
+    position = 0
+    for match in _MARKUP_SKIP_RE.finditer(text):
+        if match.start() > position:
+            spans.extend(_text_clusters(text, position, match.start()))
+        token = match.group(0)
+        if token.startswith("&"):
+            decoded = html.unescape(token)
+            if decoded:
+                spans.append((decoded, match.start(), match.end()))
+        position = match.end()
+    if position < len(text):
+        spans.extend(_text_clusters(text, position, len(text)))
+    return spans
+
+
+def _raw_spans_for_ruby(text: str) -> list[tuple[str, int, int]] | None:
+    spans: list[tuple[str, int, int]] = []
+    index = 0
+    length = len(text)
+    while index < length:
+        char = text[index]
+        if char == "[":
+            close = text.find("]", index + 1)
+            if close < 0:
+                return None
+            if spans:
+                previous_char, previous_start, _previous_end = spans[-1]
+                spans[-1] = (previous_char, previous_start, close + 1)
+            index = close + 1
+        elif char == "<":
+            close = text.find(">", index + 1)
+            if close < 0:
+                return None
+            index = close + 1
+        elif char == "&":
+            match = _ENTITY_TOKEN_RE.match(text, index)
+            if match is None:
+                spans.append((char, index, index + 1))
+                index += 1
+            else:
+                spans.append((html.unescape(match.group(0)), index, match.end()))
+                index = match.end()
+        else:
+            next_index = index + 1
+            if (
+                char in _HALFWIDTH_KATAKANA
+                and next_index < length
+                and text[next_index] in _HALFWIDTH_MARKS
+            ):
+                next_index += 1
+            spans.append((text[index:next_index], index, next_index))
+            index = next_index
+    return spans
+
+
+def _normalized_entries(
+    spans: list[tuple[str, int, int]], source_text: str | None = None
+) -> list[tuple[str, int, int]] | None:
+    entries: list[tuple[str, int, int]] = []
+    for piece, start, end in spans:
+        normalized = unicodedata.normalize("NFKC", piece)
+        for char in normalized:
+            if _INVISIBLE_RE.fullmatch(char):
+                continue
+            char = char.translate(_PUNCT_TRANSLATION)
+            entries.append((char, start, end))
+    joined = "".join(char for char, _, _ in entries)
+    probe = _BRACKET_MASK_RE.sub("", joined)
+    if not _LATIN_RE.search(probe):
+        entries = [entry for entry in entries if not entry[0].isspace()]
+    else:
+        collapsed: list[tuple[str, int, int]] = []
+        index = 0
+        while index < len(entries):
+            char, start, end = entries[index]
+            if char.isspace():
+                run_end = index
+                while run_end < len(entries) and entries[run_end][0].isspace():
+                    run_end += 1
+                previous = collapsed[-1] if collapsed else None
+                following = entries[run_end] if run_end < len(entries) else None
+                if (
+                    previous is not None
+                    and following is not None
+                    and re.fullmatch(r"[A-Za-z0-9]", previous[0])
+                    and re.fullmatch(r"[A-Za-z0-9]", following[0])
+                ):
+                    collapsed.append((" ", start, end))
+                index = run_end
+            else:
+                collapsed.append(entries[index])
+                index += 1
+        entries = collapsed
+    while entries and (entries[-1][0] in _TRAILING_MARK_CHARS or entries[-1][0].isspace()):
+        entries.pop()
+    entries = [entry for entry in entries if entry[0] not in "<>"]
+    if source_text is not None and "".join(char for char, _, _ in entries) != norm_sentence_match(
+        source_text
+    ):
+        return None
+    return entries
+
+
+def _slice_span_for_key(
+    entries: list[tuple[str, int, int]], target_key: str
+) -> tuple[int, int] | None:
+    donor_key = "".join(char for char, _, _ in entries)
+    first = donor_key.find(target_key)
+    if first < 0 or donor_key.find(target_key, first + 1) >= 0:
+        return None
+    end = first + len(target_key)
+    start_ok = (
+        first == 0
+        or target_key[0] in _SLICE_BOUNDARY_CHARS
+        or donor_key[first - 1] in _SLICE_BOUNDARY_CHARS
+    )
+    end_ok = (
+        end == len(donor_key)
+        or target_key[-1] in _SLICE_BOUNDARY_CHARS
+        or donor_key[end] in _SLICE_BOUNDARY_CHARS
+    )
+    if not (start_ok and end_ok):
+        return None
+    return entries[first][1], entries[end - 1][2]
+
+
+def _line_start_offset(text: str, position: int) -> int:
+    start = 0
+    for match in _LINE_BREAK_TOKEN_RE.finditer(text):
+        if match.end() <= position:
+            start = match.end()
+        else:
+            break
+    return start
+
+
+def _line_end_offset(text: str, position: int) -> int:
+    for match in _LINE_BREAK_TOKEN_RE.finditer(text):
+        if match.start() >= position:
+            return match.start()
+    return len(text)
+
+
+def _slice_span_with_optional_speaker_tags(
+    source_text: str,
+    entries: list[tuple[str, int, int]],
+    target_key: str,
+) -> tuple[int, int] | None:
+    donor_key = "".join(char for char, _, _ in entries)
+    tag_mask = [False] * len(donor_key)
+    for match in _KEY_SPEAKER_TAG_RE.finditer(donor_key):
+        for index in range(match.start(), match.end()):
+            tag_mask[index] = True
+    keep_indices = [index for index in range(len(entries)) if not tag_mask[index]]
+    stripped = "".join(entries[index][0] for index in keep_indices)
+    first = stripped.find(target_key)
+    if first < 0 or stripped.find(target_key, first + 1) >= 0:
+        return None
+    end = first + len(target_key)
+    start_ok = (
+        first == 0
+        or target_key[0] in _SLICE_BOUNDARY_CHARS
+        or stripped[first - 1] in _SLICE_BOUNDARY_CHARS
+    )
+    end_ok = (
+        end == len(stripped)
+        or target_key[-1] in _SLICE_BOUNDARY_CHARS
+        or stripped[end] in _SLICE_BOUNDARY_CHARS
+    )
+    if not (start_ok and end_ok):
+        return None
+    first_entry = keep_indices[first]
+    last_entry = keep_indices[end - 1]
+    raw_start = _line_start_offset(source_text, entries[first_entry][1])
+    raw_end = _line_end_offset(source_text, entries[last_entry][2])
+    sliced = source_text[raw_start:raw_end]
+    slice_key = norm_sentence_match(sliced)
+    if _KEY_SPEAKER_TAG_RE.sub("", slice_key) != target_key:
+        return None
+    return raw_start, raw_end
+
+
+def extract_formatted_slice(
+    donor_sentence: str,
+    target_sentence: str,
+    rules: Iterable[str] = (),
+    *,
+    strict: bool = True,
+    min_chars: int = 3,
+) -> str | None:
+    """The raw layout slice of ``donor_sentence`` matching ``target_sentence``.
+
+    Both sides have bold markup stripped and the configured repair rules
+    applied, then the target's matching key is located once in the donor's
+    and the donor's raw characters for that span are returned (keeping
+    ``<br>`` breaks, paragraph breaks and spacing). ``strict`` requires the
+    donor to carry extra context outside the slice (a longer same-scene clip);
+    equal-text layout differences stay with the existing shared-audio rules.
+    Refuses ambiguity, missing boundaries and any slice whose matching key
+    differs from the target's. Pure.
+    """
+    donor_clean = _strip_bold_markup(donor_sentence)
+    target_clean = _strip_bold_markup(target_sentence)
+    if rules:
+        donor_clean, _applied = repair_sentence(donor_clean, tuple(rules))
+        target_clean, _applied = repair_sentence(target_clean, tuple(rules))
+    target_key = norm_sentence_match(target_clean)
+    donor_key = norm_sentence_match(donor_clean)
+    if not target_key or len(target_key) < min_chars:
+        return None
+    if strict and len(donor_key) <= len(target_key):
+        return None
+    entries = _normalized_entries(_raw_spans_for_sentence(donor_clean), donor_clean)
+    if entries is None:
+        return None
+    # Prefer the speaker-tag-inclusive line slice when it is exact; a plain
+    # contiguous hit is the fallback (interior spans inside a longer line).
+    span = _slice_span_with_optional_speaker_tags(donor_clean, entries, target_key)
+    if span is None:
+        span = _slice_span_for_key(entries, target_key)
+    if span is None:
+        return None
+    sliced = donor_clean[span[0] : span[1]]
+    slice_key = norm_sentence_match(sliced)
+    if slice_key != target_key and _KEY_SPEAKER_TAG_RE.sub("", slice_key) != target_key:
+        return None
+    return sliced
+
+
+def extract_formatted_ruby_slice(
+    donor_ruby: str,
+    target_key: str,
+    rules: Iterable[str] = (),
+) -> str | None:
+    """The raw ruby slice of ``donor_ruby`` whose base matches ``target_key``.
+
+    Ruby ``[reading]`` annotations are kept attached to their base character
+    and do not take part in matching. Callers verify the slice against the
+    final sentence with ``furigana_base_matches`` / ``furigana_format_matches``
+    before writing it. Pure.
+    """
+    cleaned = donor_ruby or ""
+    if rules:
+        cleaned, _applied = repair_sentence(cleaned, tuple(rules), for_ruby=True)
+    spans = _raw_spans_for_ruby(cleaned)
+    if spans is None:
+        return None
+    entries = _normalized_entries(spans)
+    if entries is None:
+        return None
+    span = _slice_span_for_key(entries, target_key)
+    if span is None:
+        return None
+    return cleaned[span[0] : span[1]]
