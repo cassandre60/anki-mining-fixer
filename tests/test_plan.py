@@ -7380,7 +7380,7 @@ def test_slice_formatting_expand_scope_rule_filter_and_boundaries(monkeypatch):
         ]
     )
     cfg_true.pop("batch_strip_inline_readings")
-    assert target.note_id in expand_scope_with_neighbours(
+    assert target.note_id in plan_module.expand_scope_with_neighbours(
         [target, donor], cfg_true, [donor.note_id]
     )
     assert captured[-1] == ("strip-arrows", "strip-inline-readings", "strip-nbsp")
@@ -7388,7 +7388,7 @@ def test_slice_formatting_expand_scope_rule_filter_and_boundaries(monkeypatch):
         sentence_repair_rules=["strip-inline-readings", "strip-arrows"],
         batch_strip_inline_readings=False,
     )
-    assert target.note_id in expand_scope_with_neighbours(
+    assert target.note_id in plan_module.expand_scope_with_neighbours(
         [target, donor], cfg_false, [donor.note_id]
     )
     assert captured[-1] == ("strip-arrows",)
@@ -7405,7 +7405,7 @@ def test_slice_formatting_expand_scope_rule_filter_and_boundaries(monkeypatch):
     exact_empty = with_audio(card(5001, "あいう", "x.mp3"), "")
     short_empty = with_audio(card(5002, "あい", "x.mp3"), "")
     other_empty = with_audio(card(5003, "かきく", "x.mp3"), "")
-    expanded = expand_scope_with_neighbours(
+    expanded = plan_module.expand_scope_with_neighbours(
         [selected, exact_empty, short_empty, other_empty], cfg, [selected.note_id]
     )
     assert expanded == [selected.note_id, exact_empty.note_id]
@@ -7413,14 +7413,14 @@ def test_slice_formatting_expand_scope_rule_filter_and_boundaries(monkeypatch):
     # Selected key too short for min_len rejects an otherwise-contained fragment.
     tiny_sel = card(5100, "あいうえ", "sel2.mp3")
     tiny_empty = with_audio(card(5101, "あいう", "x.mp3"), "")
-    assert expand_scope_with_neighbours([tiny_sel, tiny_empty], cfg, [tiny_sel.note_id]) == [
-        tiny_sel.note_id
-    ]
+    assert plan_module.expand_scope_with_neighbours(
+        [tiny_sel, tiny_empty], cfg, [tiny_sel.note_id]
+    ) == [tiny_sel.note_id]
 
     audio_exact = card(5201, "あいう", "other.mp3")
     audio_same_len = card(5202, "あいうえおか", "other2.mp3")
     audio_other = card(5203, "かきく", "other3.mp3")
-    expanded_audio = expand_scope_with_neighbours(
+    expanded_audio = plan_module.expand_scope_with_neighbours(
         [selected, audio_exact, audio_same_len, audio_other], cfg, [selected.note_id]
     )
     assert expanded_audio == [selected.note_id, audio_exact.note_id]
@@ -7432,9 +7432,9 @@ def test_slice_formatting_expand_scope_rule_filter_and_boundaries(monkeypatch):
         "_slice_formatting_improves",
         lambda target, donor, rules: target.note_id != refused.note_id,
     )
-    assert expand_scope_with_neighbours([selected, refused], cfg, [selected.note_id]) == [
-        selected.note_id
-    ]
+    assert plan_module.expand_scope_with_neighbours(
+        [selected, refused], cfg, [selected.note_id]
+    ) == [selected.note_id]
 
 
 def test_slice_formatting_build_plan_guards_and_indexing(monkeypatch):
@@ -7454,7 +7454,7 @@ def test_slice_formatting_build_plan_guards_and_indexing(monkeypatch):
         "_slice_formatting_writes_for",
         lambda *args, **kwargs: calls.append(kwargs) or ([], None),
     )
-    build_plan(
+    plan_module.build_plan(
         [target, donor],
         _slice_cfg(batch_scene_propagation=False),
         scope_note_ids=[target.note_id],
@@ -7465,14 +7465,14 @@ def test_slice_formatting_build_plan_guards_and_indexing(monkeypatch):
     # Sentence not replaceable: no slice helper call, and no slice indexing.
     calls.clear()
     indexing = []
-    original_from_parents = SceneParentIndex.from_parents
+    original_from_parents = plan_module.SceneParentIndex.from_parents
 
     def tracking_from_parents(parents_by_id, cache=None):
         indexing.append(len(parents_by_id))
         return original_from_parents(parents_by_id, cache)
 
-    monkeypatch.setattr(SceneParentIndex, "from_parents", tracking_from_parents)
-    build_plan(
+    monkeypatch.setattr(plan_module.SceneParentIndex, "from_parents", tracking_from_parents)
+    plan_module.build_plan(
         [target, donor],
         _slice_cfg(scene_replace_fields=["Source"]),
         scope_note_ids=[target.note_id],
@@ -7482,7 +7482,7 @@ def test_slice_formatting_build_plan_guards_and_indexing(monkeypatch):
     assert indexing == []
 
     # never_copy_fields carrying Sentence disables slice sentence replacement.
-    build_plan(
+    plan_module.build_plan(
         [target, donor],
         _slice_cfg(never_copy_fields=["Sentence"]),
         scope_note_ids=[target.note_id],
@@ -7499,7 +7499,7 @@ def test_slice_formatting_build_plan_guards_and_indexing(monkeypatch):
             "_slice_formatting_writes_for",
             lambda *args, **kwargs: ([], None),
         )
-        build_plan(
+        plan_module.build_plan(
             records,
             cfg,
             scope_note_ids=scope or [r.note_id for r in records],
@@ -7544,7 +7544,7 @@ def test_slice_formatting_build_plan_guards_and_indexing(monkeypatch):
     )
     monkeypatch.setattr(plan_module, "_scene_writes_for", lambda *a, **k: ([sentence_row], None))
     gap_target = replace(target, fields={**target.fields, "Picture": ""})
-    build_plan(
+    plan_module.build_plan(
         [gap_target, donor],
         _slice_cfg(),
         scope_note_ids=[gap_target.note_id],
@@ -7553,7 +7553,7 @@ def test_slice_formatting_build_plan_guards_and_indexing(monkeypatch):
     assert calls == []
     other_row = replace(sentence_row, field="Picture", op=OP_FILL, old_value="")
     monkeypatch.setattr(plan_module, "_scene_writes_for", lambda *a, **k: ([other_row], None))
-    build_plan(
+    plan_module.build_plan(
         [gap_target, donor],
         _slice_cfg(),
         scope_note_ids=[gap_target.note_id],
@@ -7563,7 +7563,7 @@ def test_slice_formatting_build_plan_guards_and_indexing(monkeypatch):
 
     # ruby_regeneration_available mirrors furigana_tier and generator presence.
     calls.clear()
-    build_plan(
+    plan_module.build_plan(
         [target, donor],
         _slice_cfg(batch_regenerate_furigana=False),
         scope_note_ids=[target.note_id],
@@ -7601,7 +7601,7 @@ def test_slice_formatting_build_plan_guards_and_indexing(monkeypatch):
         "b.mp3",
     )
     monkeypatch.setattr(plan_module, "_slice_formatting_writes_for", original_slice_writes)
-    plan = build_plan(
+    plan = plan_module.build_plan(
         [target2, donor_one, donor_two],
         _slice_cfg(batch_regenerate_furigana=False),
         scope_note_ids=[target2.note_id],
