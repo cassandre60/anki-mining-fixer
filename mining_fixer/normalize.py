@@ -1320,8 +1320,8 @@ def layout_strictly_cleaner(donor: str, target: str, rules: Iterable[str] = ()) 
     """
     donor_metrics = layout_cleanliness(donor, rules)
     target_metrics = layout_cleanliness(target, rules)
-    return all(d <= t for d, t in zip(donor_metrics, target_metrics, strict=False)) and any(
-        d < t for d, t in zip(donor_metrics, target_metrics, strict=False)
+    return all(donor_metrics[i] <= target_metrics[i] for i in range(3)) and any(
+        donor_metrics[i] < target_metrics[i] for i in range(3)
     )
 
 
@@ -1345,16 +1345,14 @@ def _raw_spans_for_sentence(text: str) -> list[tuple[str, int, int]]:
     spans: list[tuple[str, int, int]] = []
     position = 0
     for match in _MARKUP_SKIP_RE.finditer(text):
-        if match.start() > position:
-            spans.extend(_text_clusters(text, position, match.start()))
+        spans.extend(_text_clusters(text, position, match.start()))
         token = match.group(0)
         if token.startswith("&"):
             decoded = html.unescape(token)
             if decoded:
                 spans.append((decoded, match.start(), match.end()))
         position = match.end()
-    if position < len(text):
-        spans.extend(_text_clusters(text, position, len(text)))
+    spans.extend(_text_clusters(text, position, len(text)))
     return spans
 
 
@@ -1365,22 +1363,23 @@ def _raw_spans_for_ruby(text: str) -> list[tuple[str, int, int]] | None:
     while index < length:
         char = text[index]
         if char == "[":
-            close = text.find("]", index + 1)
-            if close < 0:
+            close = text.find("]", index)
+            if close == -1:
                 return None
             if spans:
                 previous_char, previous_start, _previous_end = spans[-1]
                 spans[-1] = (previous_char, previous_start, close + 1)
             index = close + 1
         elif char == "<":
-            close = text.find(">", index + 1)
-            if close < 0:
+            close = text.find(">", index)
+            if close == -1:
                 return None
             index = close + 1
         elif char == "&":
             match = _ENTITY_TOKEN_RE.match(text, index)
             if match is None:
                 spans.append((char, index, index + 1))
+                # A lone '&' is literal text, not an entity.
                 index += 1
             else:
                 spans.append((html.unescape(match.group(0)), index, match.end()))

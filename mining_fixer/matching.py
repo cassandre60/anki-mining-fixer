@@ -36,7 +36,6 @@ from .fieldconfig import (
 )
 from .normalize import (
     norm_sentence_match,
-    strip_speaker_tags_from_key,
     word_key,
 )
 
@@ -47,7 +46,6 @@ __all__ = [
     "NoteRecord",
     "SceneMatch",
     "SceneParentIndex",
-    "SliceParentIndex",
     "WordSource",
     "find_scene_parents",
     "is_word_media",
@@ -275,107 +273,6 @@ class SceneParentIndex:
                     fill_payload=(),
                 )
             )
-        return matches
-
-
-@dataclass
-class SliceParentIndex:
-    """Speaker-tag-agnostic timeline index for slice formatting donors.
-
-    Same shape as :class:`SceneParentIndex`, but parent and candidate keys
-    strip short speaker tags so a longer neighbour edited to carry
-    ``（鬼）`` / ``（桃太郎）`` still matches the card that has only the
-    spoken words. Used only by the slice-formatting path; scene completion
-    keeps its exact keys. Pure.
-    """
-
-    parent_ids: tuple[int, ...]
-    parents: tuple[NoteRecord, ...]
-    parent_norms: tuple[str, ...]
-    trigrams: dict[str, list[int]]
-
-    @classmethod
-    def from_parents(
-        cls,
-        parents_by_id: dict[int, NoteRecord],
-        cache: dict[int, str] | None = None,
-    ) -> SliceParentIndex:
-        ids = tuple(sorted(parents_by_id))
-        parents = tuple(parents_by_id[nid] for nid in ids)
-        norms: list[str] = []
-        trigrams: dict[str, list[int]] = {}
-        for idx, parent in enumerate(parents):
-            raw = cache.get(parent.note_id) if cache is not None else None
-            if raw is None:
-                raw = norm_sentence_match(parent.get("Sentence"))
-                if cache is not None:
-                    cache[parent.note_id] = raw
-            ptext = strip_speaker_tags_from_key(raw)
-            norms.append(ptext)
-            plen = len(ptext)
-            if plen >= MIN_FRAGMENT_CHARS:
-                seen_tris = {ptext[i : i + 3] for i in range(plen - 2)}
-                for tri in seen_tris:
-                    trigrams.setdefault(tri, []).append(idx)
-        return cls(
-            parent_ids=ids,
-            parents=parents,
-            parent_norms=tuple(norms),
-            trigrams=trigrams,
-        )
-
-    def find(
-        self,
-        candidate: NoteRecord,
-        window_ms: int = 3 * DAY_MS,
-        min_len: int = 6,
-        cache: dict[int, str] | None = None,
-    ) -> list[NoteRecord]:
-        raw = cache.get(candidate.note_id) if cache is not None else None
-        if raw is None:
-            raw = norm_sentence_match(candidate.get("Sentence"))
-            if cache is not None:
-                cache[candidate.note_id] = raw
-        ctext = strip_speaker_tags_from_key(raw)
-        clen = len(ctext)
-        if clen < MIN_FRAGMENT_CHARS or not self.parent_ids:
-            return []
-        lo = bisect.bisect_left(self.parent_ids, candidate.note_id - window_ms)
-        hi = bisect.bisect_right(self.parent_ids, candidate.note_id + window_ms)
-        if lo >= hi:
-            return []
-        tri_count = clen - 2
-        offsets: Sequence[int]
-        if tri_count <= 8:
-            offsets = range(tri_count)
-        else:
-            step = max(1, (tri_count - 1) // 7)
-            offsets = (*range(0, tri_count - 1, step)[:7], tri_count - 1)
-        best_postings: list[int] | None = None
-        for off in offsets:
-            postings = self.trigrams.get(ctext[off : off + 3])
-            if postings is None:
-                return []
-            if best_postings is None or len(postings) < len(best_postings):
-                best_postings = postings
-        assert best_postings is not None
-        indices: Sequence[int]
-        if len(best_postings) < (hi - lo):
-            p_lo = bisect.bisect_left(best_postings, lo)
-            p_hi = bisect.bisect_left(best_postings, hi)
-            indices = best_postings[p_lo:p_hi]
-        else:
-            indices = range(lo, hi)
-        matches: list[NoteRecord] = []
-        cand_id = candidate.note_id
-        for idx in indices:
-            parent = self.parents[idx]
-            if parent.note_id == cand_id:
-                continue
-            ptext = self.parent_norms[idx]
-            if len(ptext) < min_len or ctext not in ptext:
-                continue
-            matches.append(parent)
         return matches
 
 

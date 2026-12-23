@@ -36,7 +36,6 @@ from .matching import (
     NoteRecord,
     SceneMatch,
     SceneParentIndex,
-    SliceParentIndex,
     WordSource,
     best_word_source,
     find_scene_parents,
@@ -2701,7 +2700,7 @@ def _slice_formatting_writes_for(
     parent_index: SceneParentIndex | None,
     preferred_source_ids: AbstractSet[int],
     ruby_regeneration_available: bool,
-    slice_parent_index: SliceParentIndex | None = None,
+    slice_parent_index: SceneParentIndex | None = None,
 ) -> tuple[list[PlannedWrite], str | None]:
     """Port the overlapping words' clean layout from a longer scene neighbour.
 
@@ -2734,10 +2733,19 @@ def _slice_formatting_writes_for(
     )
     donors_by_id: dict[int, NoteRecord] = {match.parent.note_id: match.parent for match in matches}
     if slice_parent_index is not None:
-        for donor in slice_parent_index.find(
-            target, window_ms=window_ms, min_len=min_len, cache=cache
+        projected_target = replace(
+            target,
+            fields={
+                **target.fields,
+                "Sentence": strip_speaker_tags_from_key(norm_sentence_match(sentence)),
+            },
+        )
+        for match in slice_parent_index.find(
+            projected_target, window_ms=window_ms, min_len=min_len, cache=None
         ):
-            donors_by_id.setdefault(donor.note_id, donor)
+            donor = parents_by_id.get(match.parent.note_id)
+            if donor is not None:
+                donors_by_id.setdefault(donor.note_id, donor)
     if not donors_by_id:
         return [], None
     ruby_rules = _ruby_repair_rules(repair_rules)
@@ -4768,7 +4776,7 @@ def build_plan(
     )
 
     parent_index = None
-    slice_parent_index: SliceParentIndex | None = None
+    slice_parent_index: SceneParentIndex | None = None
     if scene_dimension and parents_by_id:
         targets_with_gap = [
             t
@@ -4801,7 +4809,19 @@ def build_plan(
                 for t in scope
             )
             if has_slice_targets:
-                slice_parent_index = SliceParentIndex.from_parents(index_parents, cache)
+                projected_parents = {
+                    nid: replace(
+                        parent,
+                        fields={
+                            **parent.fields,
+                            "Sentence": strip_speaker_tags_from_key(
+                                norm_sentence_match(parent.get("Sentence"))
+                            ),
+                        },
+                    )
+                    for nid, parent in index_parents.items()
+                }
+                slice_parent_index = SceneParentIndex.from_parents(projected_parents, None)
             if progress is not None:
                 progress("Indexing scene parents", 1, 1)
 

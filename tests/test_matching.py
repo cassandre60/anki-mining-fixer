@@ -11,7 +11,6 @@ from mining_fixer.matching import (
     NoteRecord,
     SceneMatch,
     SceneParentIndex,
-    SliceParentIndex,
     _boundary_ok,
     _fillable_and_payload,
     best_word_source,
@@ -472,62 +471,3 @@ def test_singleton_kanji_guard_handles_none_singletons_kana_and_other_kanji_grou
     other_kanji = rec(6, {**BASE, "Expression": "着ける", "reading": "つける"})
     other_kanji2 = rec(7, {**BASE, "Expression": "着ける", "reading": "つける"})
     assert singleton_kanji_guard(tail, word_groups([tail, other_kanji, other_kanji2])) is False
-
-
-def test_slice_parent_index_finds_speaker_tag_donor_within_window():
-    donor = rec(
-        1_000_000,
-        {
-            **BASE,
-            "Sentence": "（鬼）あいうえおかきくけこ<br>（桃太郎）さしすせそたちつてと",
-        },
-    )
-    candidate = rec(
-        1_000_050,
-        {
-            **BASE,
-            "Sentence": "あいうえおかきくけこ<br>さしすせそたちつてと",
-        },
-    )
-    far = rec(
-        1_000_000 + 40 * DAY_MS,
-        {
-            **BASE,
-            "Sentence": "（鬼）あいうえおかきくけこ<br>（桃太郎）さしすせそたちつてと",
-        },
-    )
-    cache: dict[int, str] = {}
-    index = SliceParentIndex.from_parents(
-        {donor.note_id: donor, far.note_id: far, candidate.note_id: candidate}, cache
-    )
-    found = index.find(candidate, window_ms=DAY_MS, min_len=6, cache=cache)
-    assert [r.note_id for r in found] == [donor.note_id]
-    # A record never matches itself; the other speaker-agnostic sibling is found.
-    assert [r.note_id for r in index.find(donor, window_ms=DAY_MS, min_len=6, cache=cache)] == [
-        candidate.note_id
-    ]
-    short = rec(1_000_060, {**BASE, "Sentence": "あい"})
-    assert index.find(short, window_ms=DAY_MS, min_len=6, cache=cache) == []
-    empty = SliceParentIndex.from_parents({})
-    assert empty.find(candidate, window_ms=DAY_MS, min_len=6, cache=cache) == []
-    # Trigram-free miss (characters absent from the index) is quiet.
-    missing = rec(1_000_070, {**BASE, "Sentence": "全く存在しない文章です"})
-    assert index.find(missing, window_ms=DAY_MS, min_len=6, cache=cache) == []
-
-
-def test_slice_parent_index_handles_long_sentences_and_min_length():
-    long_text = "あ" * 80 + "い" * 20
-    donor = rec(2_000_000, {**BASE, "Sentence": f"（鬼）{long_text}ううううう"})
-    candidate = rec(2_000_050, {**BASE, "Sentence": long_text})
-    index = SliceParentIndex.from_parents({donor.note_id: donor})
-    found = index.find(candidate, window_ms=DAY_MS, min_len=6)
-    assert [r.note_id for r in found] == [donor.note_id]
-    # A parent whose stripped key is shorter than min_len is skipped.
-    short_parent = rec(2_000_100, {**BASE, "Sentence": "あいうえお"})
-    short_index = SliceParentIndex.from_parents({short_parent.note_id: short_parent})
-    assert (
-        short_index.find(
-            rec(2_000_110, {**BASE, "Sentence": "あいうえお"}), window_ms=DAY_MS, min_len=10
-        )
-        == []
-    )
