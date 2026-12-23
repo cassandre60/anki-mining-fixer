@@ -82,5 +82,54 @@
     "original": "True",
     "replacement": "False",
     "reason": "candidates and norm_values are parallel lists of equal length; the strict argument cannot change behavior"
+  },
+  {
+    "file": "mining_fixer/plan.py",
+    "line": 2726,
+    "original": "and",
+    "replacement": "or",
+    "reason": "shape 4 admits a layout match only when every strictly newer sibling shares one layout, so widening layout_differs-or-selected can only add parents from that same group or parents in a group that already wins without a shape 4 match; identical writes"
+  },
+  {
+    "file": "mining_fixer/plan.py",
+    "line": 2727,
+    "original": "and",
+    "replacement": "or",
+    "reason": "in every build_plan-reachable state the candidate is either selected (in preferred and not a neighbour) or an added neighbour (in neither), so the two membership conjuncts have the same truth value; the neither-selected-nor-neighbour state disables shape 3/4 match creation upstream"
+  },
+  {
+    "file": "mining_fixer/plan.py",
+    "line": 2728,
+    "original": "and",
+    "replacement": "or",
+    "reason": "a mod-0 selected candidate never acquires a shape 4 match (creation requires mod > 0) and a neighbour candidate is already excluded by the preferred conjunct; identical receiving set"
+  },
+  {
+    "file": "mining_fixer/plan.py",
+    "line": 2728,
+    "original": ">",
+    "replacement": ">=",
+    "reason": "mod >= 0 admits only mod-0 candidates, which never carry a shape 4 layout match (see the and/or entry on this line); identical receiving set"
+  },
+  {
+    "file": "mining_fixer/plan.py",
+    "line": 2729,
+    "original": "and",
+    "replacement": "or",
+    "reason": "by operator precedence the mutant admits any ranked parent edited after the candidate; such a parent either shares the unique newer layout (same group) or its differing layout already suppressed the shape 4 match upstream, leaving its group to win or lose exactly as before"
+  },
+  {
+    "file": "mining_fixer/plan.py",
+    "line": 2729,
+    "original": ">",
+    "replacement": ">=",
+    "reason": "a receiving parent with mod equal to the candidate's is never created upstream (shape 4 requires strictly newer), and shape 3 parents of neighbour candidates are already excluded by the preferred conjunct"
+  },
+  {
+    "file": "mining_fixer/plan.py",
+    "line": 2773,
+    "original": ">",
+    "replacement": ">=",
+    "reason": "with a single agreement group the write is never divergent (divergence also requires len(groups) > 1) and the corroborated badge likewise requires more than one group; setting corroborated earlier changes nothing observable"
   }
 ]

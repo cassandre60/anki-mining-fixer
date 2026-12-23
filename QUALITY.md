@@ -449,7 +449,13 @@ first, with the reason.
   (`normalize.sentence_layout_key`), the explicitly selected source ports its
   layout onto its added `scene-neighbour`s (`ports-scene-formatting`),
   guarded by `NoteRecord.mod` so an older unedited card never overwrites a
-  more recently edited sibling. Paired `Sentence (furigana)` must match both
+  more recently edited sibling. The selected card itself also receives that
+  layout from a same-audio sibling edited *strictly after* it, when every
+  newer sibling agrees on one layout (owner report 2026-12-23, cards
+  1741289345884 -> 1741289433540: applying to the broken card inherited
+  nothing, because the port only flowed selected -> neighbour); newer
+  siblings disagreeing on layout refuse the port, and an equal or older
+  `mod` never receives. Paired `Sentence (furigana)` must match both
   base text and line-break layout (`furigana_format_matches`) before being
   copied, else it is regenerated in the same pass.
   **Slice formatting porting (owner reports 2026-12-21 / 2026-12-23, cards
@@ -479,6 +485,14 @@ first, with the reason.
   a no-op (Q-A2).
   Verified by `test_expansion_inherits_hand_corrected_sentence_when_cloze_body_empty`,
   `test_selected_card_ports_formatting_and_speakers_to_same_audio_neighbours`,
+  `test_selected_card_receives_formatting_from_newer_same_audio_sibling`,
+  `test_both_selected_cards_port_formatting_from_the_newer_one`,
+  `test_selected_card_receiving_is_refused_when_newer_siblings_disagree`,
+  `test_selected_card_receiving_requires_a_strictly_newer_source`,
+  `test_receiving_source_beats_older_layout_majority_carrying_a_payload`,
+  `test_receiving_picks_the_newest_of_two_newer_siblings_sharing_a_layout`,
+  `test_receiving_from_a_far_sibling_is_trusted_as_exact_text`,
+  `test_shared_audio_receiving_requires_a_selected_candidate_with_known_mod`,
   `test_slice_formatting_ports_cleaner_layout_and_speakers_without_overwriting_audio`,
   `test_slice_formatting_uses_matching_donor_ruby_without_a_generator`,
   `test_slice_formatting_guards_stale_ruby_without_an_engine`,
