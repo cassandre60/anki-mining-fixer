@@ -643,7 +643,6 @@ def test_detect_preview_flags_slice_candidate_in_batch_window(controller):
         "note_type_name": "Mining",
         "fix_neighbours": False,
         "window_days": 3,
-        "batch_scene_propagation": True,
         "scene_replace_fields": ["Source", "Sentence"],
         "scene_fill_fields": ["Sentence Audio", "Picture", "Sentence (furigana)"],
         "word_fill_fields": [],
@@ -656,3 +655,50 @@ def test_detect_preview_flags_slice_candidate_in_batch_window(controller):
     assert preview.report.cards_with_issues == 1
     assert preview.neighbours == ()
     assert set(preview.records_by_id) == {t}
+
+
+def test_detect_preview_defaults_to_fixing_neighbours(controller):
+    ci = controller
+    t = 1_700_000_000_000
+    audio = "[sound:scene.mp3]"
+    selected = _row(
+        t,
+        {
+            "Expression": "折り入って",
+            "Sentence": "彼は<b>折り入って</b>頼んだ。",
+            "Sentence Audio": audio,
+        },
+    )
+    neighbour = _row(
+        t + 86_000,
+        {
+            "Expression": "後程",
+            "Sentence": "彼は折り入って頼んだ。<b>後程</b>連絡する。",
+            "Sentence Audio": audio,
+        },
+    )
+    col = _ScopedCollection([selected, neighbour])
+    cfg = {
+        "deck_name": "Deck",
+        "note_type_name": "Mining",
+        "batch_scene_propagation": False,
+        "window_days": 3,
+    }
+    preview = ci.detect_preview(col, cfg, [t])
+    assert preview.error is None
+    assert preview.neighbours == (t + 86_000,)
+
+
+def test_detect_preview_empty_selection_skips_bounded_window(controller):
+    ci = controller
+    col = _ScopedCollection([_row(1, {"Expression": "走る"})])
+    cfg = {
+        "deck_name": "Deck",
+        "note_type_name": "Mining",
+        "fix_neighbours": True,
+        "window_days": 3,
+    }
+    preview = ci.detect_preview(col, cfg, [])
+    assert preview.error is None
+    assert preview.report is not None and preview.report.total == 0
+    assert preview.neighbours == ()

@@ -877,3 +877,12 @@ def test_detection_summary_names_slice_layout_candidate():
     assert "with detected issues: 1" in text
     assert "cleaner layout in a longer scene card" in text
     assert "does not compare cards except" in text
+
+
+def test_detection_lines_mixed_slice_layout_uses_generic_detected_wording():
+    report = _detection_report({1: ("bold", "slice-layout")}, cards_with_issues=1)
+    lines = detection_lines_with_notes(report, {1: note(1)})
+    assert lines[0][1].startswith("診察 — detected: ")
+    assert "bold missing or wrong" in lines[0][1]
+    assert "cleaner layout in a longer scene card" in lines[0][1]
+    assert "own fields" not in lines[0][1]

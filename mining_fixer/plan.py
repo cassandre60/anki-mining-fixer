@@ -4274,7 +4274,9 @@ def _slice_layout_detected(
     )
     for match in index.find(projected_target, window_ms=window_ms, min_len=min_len):
         donor = donors_by_id.get(match.parent.note_id)
-        if donor is None or donor.note_id == record.note_id:
+        if donor is None:
+            continue
+        if donor.note_id == record.note_id:
             continue
         if donor.notetype_id != record.notetype_id:
             continue

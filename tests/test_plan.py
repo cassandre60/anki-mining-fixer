@@ -7705,3 +7705,59 @@ def test_slice_layout_detection_flags_cleaner_donor_in_bounded_context():
     locked_report = detect_issues([locked], cfg, context_records=[locked, donor])
     assert locked_report.opted_out == 1
     assert locked.note_id not in locked_report.flags_by_note
+
+
+def test_slice_layout_detection_guards_empty_inline_and_clean_layouts():
+    from dataclasses import replace
+
+    from mining_fixer.plan import detect_issues
+
+    cfg = {key: value for key, value in _slice_cfg().items() if key != "batch_scene_propagation"}
+    donor = _slice_donor()
+    target = _slice_target()
+    assert (
+        "slice-layout"
+        in detect_issues([target], cfg, context_records=[target, donor]).flags_by_note[
+            target.note_id
+        ]
+    )
+
+    empty_target = replace(target, fields={**target.fields, "Sentence": ""})
+    assert "slice-layout" not in detect_issues(
+        [empty_target], cfg, context_records=[empty_target, donor]
+    ).flags_by_note.get(target.note_id, ())
+
+    inline_target = _slice_card(
+        7000,
+        "本町",
+        "ほんちゅう",
+        "本町[ほんちゅう]",
+        "前　本町(ほんちゅう)　通り",
+        "",
+        "inline.mp3",
+    )
+    clean_donor = _slice_card(
+        7001,
+        "前",
+        "まえ",
+        "前[まえ]",
+        "前本町通り！後",
+        "",
+        "clean.mp3",
+    )
+    assert "slice-layout" not in detect_issues(
+        [inline_target], cfg, context_records=[inline_target, clean_donor]
+    ).flags_by_note.get(inline_target.note_id, ())
+
+    clean_target = _slice_card(
+        7100,
+        "本町",
+        "ほんちゅう",
+        "本町[ほんちゅう]",
+        "前本町通り。",
+        "",
+        "clean-target.mp3",
+    )
+    assert "slice-layout" not in detect_issues(
+        [clean_target], cfg, context_records=[clean_target, clean_donor]
+    ).flags_by_note.get(clean_target.note_id, ())
