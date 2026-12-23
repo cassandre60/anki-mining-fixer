@@ -537,14 +537,22 @@ def detection_title(report: DetectionReport, *, fix_neighbours: bool = True) -> 
         noun = "card" if report.cards_with_issues == 1 else "cards"
         return f"{report.cards_with_issues} {noun} with detected issues"
     if report.any_flagged:
+        # Detection checks each card's own fields only (Q-C13), so "no
+        # detected fixes" would overclaim: the flagged fields may be
+        # fixable from a sibling/source at Fix time.
         noun = "card" if report.any_flagged == 1 else "cards"
-        base = f"No detected fixes — {report.any_flagged} {noun} needs a sibling"
+        verb = "needs" if report.any_flagged == 1 else "need"
+        base = f"No own-field issues detected — {report.any_flagged} {noun} {verb} a sibling"
         if fix_neighbours:
             return f"{base}; Fix also checks same-line neighbours"
         return base
+    # Detection covers the selected cards' own fields only (Q-C13): a clean
+    # card can still receive a same-line layout port or fragment completion
+    # when Fix runs the full scene plan. Never claim "no issues" unscoped.
+    base = "No issues detected in the selected cards' own fields"
     if fix_neighbours:
-        return "No issues detected on selected cards — Fix also completes same-line neighbours"
-    return "No issues detected on selected cards"
+        return f"{base} — Fix also checks same-line neighbours and scene matches"
+    return f"{base} — Fix runs the full scene plan"
 
 
 def detection_list_heading(report: DetectionReport) -> str:
@@ -579,7 +587,7 @@ def detection_lines_with_notes(
         word = record.get("Expression") if record is not None else ""
         labels = " · ".join(DETECTION_LABELS.get(flag, flag) for flag in flags)
         prefix = word if word else f"note {note_id}"
-        entries.append((note_id, f"{prefix} — detected: {labels}"))
+        entries.append((note_id, f"{prefix} — detected in own fields: {labels}"))
     if len(report.flags_by_note) > limit:
         remaining = len(report.flags_by_note) - limit
         entries.append((None, f"… and {remaining} more note(s) — the report has the full list"))
@@ -603,28 +611,32 @@ def render_detection_summary(
     lines.append(f"- selected: {meta.get('scope', report.total)} note(s)")
     breakdown = detection_breakdown(report)
     lines.append(
-        f"- with detected issues: {report.cards_with_issues} note(s)"
+        f"- with issues detected in own fields: {report.cards_with_issues} note(s)"
         + (f" — {breakdown}" if breakdown else "")
     )
     informational = detection_breakdown(report, INFORMATIONAL_CATEGORIES)
     if informational:
         lines.append(
-            f"- also detected (fixable only if a sibling/source carries the value): {informational}"
+            "- also detected in own fields (fixable only if a sibling/source"
+            f" carries the value): {informational}"
         )
     clean = report.total - report.any_flagged - report.opted_out
     if clean:
-        lines.append(f"- no detected issues: {clean} note(s)")
+        lines.append(f"- nothing detected in own fields: {clean} note(s)")
     if report.opted_out:
         lines.append(f"- opted out (never touched): {report.opted_out} note(s)")
     lines.append("")
     lines.append(
-        "Detection only: pressing Fix runs the full plan (scene matching, word"
-        " fills, reading engine) and its report gives the exact outcome per"
-        " card. Some detected issues turn out unfixable then — no scene"
-        " parent, disagreeing sources — and are reported there."
+        "Detection covers each selected card's own fields only; it does not"
+        " compare cards. Pressing Fix runs the full plan (scene matching,"
+        " same-audio siblings, word fills, reading engine) and its report"
+        " gives the exact outcome per card. A card clean here can therefore"
+        " still change at Fix time (for example formatting ported from a"
+        " same-line sibling), and a detected issue can turn out unfixable"
+        " then — no scene parent, disagreeing sources."
     )
     lines.append("")
-    lines.append("## Cards with detected issues")
+    lines.append("## Cards with issues detected in own fields")
     lines.append("")
     if not report.flags_by_note:
         lines.append("Nothing.")

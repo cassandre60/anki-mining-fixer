@@ -934,7 +934,14 @@ first, with the reason.
   > 0`, `cards_with_issues == 0`), the headline and list heading label them as
   gaps needing a sibling rather than saying "No issues detected" over a
   non-empty list (`report.detection_title`, `report.detection_list_heading`,
-  owner report 2026-12-17, 殺気 screenshot). A blank plain `Definition` whose
+  owner report 2026-12-17, 殺気 screenshot). Every clean/informational
+  claim is scoped to the selected cards' **own fields**: the dialog title
+  and detection report say full cross-card scene checks run at Fix, so a
+  clean selection can still change at Fix time — layout ported from a
+  same-line sibling, for example (owner report 2026-12-23, cards
+  1741289345884 -> 1741289433540) — and a detected own-field issue can
+  still turn out unfixable at Fix (no scene parent, disagreeing sources).
+  A blank plain `Definition` whose
   `Extended definition` carries a gloss is not flagged at all: the
   template defaults the primary definition to `Extended definition`
   when plain is empty, so the card displays its gloss either way
@@ -948,7 +955,9 @@ first, with the reason.
   actionable headline is 89%/92% on older/recent samples vs the
   solver's whole-deck pass-1 preview at 83% (fixpoint-final touches
   more, e.g. shell-clear-then-trim cascades — detection counts
-  conditions, ≈ fixpoint-final writes, not pass-1 rows).
+  conditions, ≈ fixpoint-final writes, not pass-1 rows). Verified by
+  `test_detection_wording_scopes_claims_to_own_fields` and
+  `test_detection_report_states_own_fields_scope_and_fix_time_checks`.
 
 ## Apply behaviour
 

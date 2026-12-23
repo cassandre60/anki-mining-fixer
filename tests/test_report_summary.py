@@ -35,6 +35,7 @@ from mining_fixer.report import (
     plain_problem,
     print_problems,
     render_batch_summary,
+    render_detection_summary,
     safety_label,
 )
 
@@ -841,3 +842,26 @@ def test_detection_title_and_heading_for_actionable_and_clean_reports():
     assert clean_title.startswith("No issues detected")
     assert "neighbour" in clean_title
     assert "neighbour" not in detection_title(clean, fix_neighbours=False)
+
+
+def test_detection_wording_scopes_claims_to_own_fields():
+    # Owner report 2026-12-23: a clean own-fields detection still said
+    # "No issues detected" before Fix discovered a same-line layout port.
+    # Claims must be scoped to what detection actually checked.
+    clean = _detection_report({}, cards_with_issues=0)
+    title = detection_title(clean)
+    assert "own fields" in title
+    assert "scene" in title
+    info = _detection_report({1: ("empty-word-field",)}, cards_with_issues=0)
+    info_title = detection_title(info)
+    assert "own-field" in info_title
+    assert "needs a sibling" in info_title
+
+
+def test_detection_report_states_own_fields_scope_and_fix_time_checks():
+    report = _detection_report({}, cards_with_issues=0)
+    text = render_detection_summary(report, {}, {"scope": 1})
+    assert "own fields only" in text
+    assert "does not" in text and "compare cards" in text
+    assert "Fix" in text and "full plan" in text
+    assert "nothing detected in own fields" in text
