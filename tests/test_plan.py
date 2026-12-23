@@ -601,6 +601,12 @@ def test_both_selected_cards_port_formatting_from_the_newer_one():
 def test_selected_card_receiving_is_refused_when_newer_siblings_disagree():
     other = _port_rec(1741289500000, "キリコ", _PORT_C.replace("キリコ", "<b>キリコ</b>"), 2500)
     _source, target, records = _layout_scene(extra_newer=other)
+    # Candidate is the earliest-created card of the scene: its own layout is
+    # the anchor, so it never receives in reverse from disagreeing newer
+    # siblings (QUALITY Q-D16).
+    candidate = rec(1741289300000, dict(target.fields), tags=target.tags, mod=target.mod)
+    records = [candidate if r.note_id == target.note_id else r for r in records]
+    target = candidate
     expanded = expand_scope_with_neighbours(records, CFG, [target.note_id])
     neighbours = [nid for nid in expanded if nid != target.note_id]
     plan = build_plan(records, CFG, scope_note_ids=expanded, neighbour_note_ids=neighbours)
@@ -703,6 +709,42 @@ def test_receiving_port_is_stable_across_fixpoint_passes():
     assert not [w for w in again.writes if w.note_id == target.note_id and w.field == "Sentence"]
 
 
+def test_earliest_created_sibling_anchors_layout_against_an_outlier():
+    # Owner report 2026-12-23, fifth act (live scene after undo): the scene
+    # has a third, outlier layout on a sibling (無しで's 4-line dump) besides
+    # the earliest-created reference's 6-line layout and the target's 7-line
+    # layout. The unique-other guard refused the port because two layouts
+    # differed from the candidate, so the card reported nothing to fix. The
+    # earliest-created card is the scene reference and its layout must anchor
+    # regardless of outlier siblings.
+    outlier = _port_rec(1741289378475, "なしで", _PORT_C.replace("なしで", "<b>なしで</b>"), 1000)
+    source, target, records = _layout_scene(source_mod=500, extra_newer=outlier)
+    expanded = expand_scope_with_neighbours(records, CFG, [target.note_id])
+    neighbours = [nid for nid in expanded if nid != target.note_id]
+    plan = build_plan(records, CFG, scope_note_ids=expanded, neighbour_note_ids=neighbours)
+    sent = [w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"]
+    assert len(sent) == 1
+    assert sent[0].default_checked
+    assert sent[0].source_note_id == source.note_id
+    assert "ports-scene-formatting" in sent[0].badges
+    assert "ナビゲートなしで試験会場へ<br>" in sent[0].new_value
+
+
+def test_earliest_created_card_never_receives_layout_in_reverse():
+    # The first-mined card of the scene is the reference itself: even when a
+    # majority of later siblings share another layout, it is never rewritten.
+    source = _port_rec(1741289345000, "至難", _PORT_A.replace("至難", "<b>至難</b>"), 5000)
+    target = _port_rec(
+        1741289433540, "たどり着く", _PORT_B.replace("たどり着く", "<b>たどり着く</b>"), 1000
+    )
+    sib1 = _port_rec(1741289400000, "仕事", _PORT_B.replace("仕事", "<b>仕事</b>"), 1000)
+    sib2 = _port_rec(1741289450000, "案内", _PORT_B.replace("案内", "<b>案内</b>"), 1000)
+    plan = build_plan(
+        [source, target, sib1, sib2], CFG, scope_note_ids=[source.note_id], neighbour_note_ids=()
+    )
+    assert not [w for w in plan.writes if w.note_id == source.note_id and w.field == "Sentence"]
+
+
 def test_neighbour_layout_port_from_older_source_ships_unchecked():
     # _scene_writes_for owns the mod demotion: a layout match from an older
     # preferred parent onto a neighbour candidate (shape 3) stays unchecked
@@ -763,6 +805,12 @@ def test_equal_mod_receiving_stays_divergent_against_a_payload_majority():
 def test_selected_card_receiving_refuses_two_older_layouts():
     other = _port_rec(1741289500000, "キリコ", _PORT_C.replace("キリコ", "<b>キリコ</b>"), 400)
     _source, target, records = _layout_scene(source_mod=500, extra_newer=other)
+    # Candidate is the earliest-created card of the scene: its own layout is
+    # the anchor, so it never receives in reverse from older competing layouts
+    # (QUALITY Q-D16).
+    candidate = rec(1741289300000, dict(target.fields), tags=target.tags, mod=target.mod)
+    records = [candidate if r.note_id == target.note_id else r for r in records]
+    target = candidate
     expanded = expand_scope_with_neighbours(records, CFG, [target.note_id])
     neighbours = [nid for nid in expanded if nid != target.note_id]
     plan = build_plan(records, CFG, scope_note_ids=expanded, neighbour_note_ids=neighbours)

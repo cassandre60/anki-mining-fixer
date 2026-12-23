@@ -88,7 +88,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 25
+PLAN_VERSION = 26
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -274,18 +274,20 @@ def _shared_audio_matches(
     4. The same layout difference received by a selected card from a
        same-audio sibling (owner report 2026-12-23, cards 1741289345884 ->
        1741289433540): applying to the broken card itself must inherit the
-       hand-corrected layout. Checked when every strictly newer sibling
-       agrees on one layout; when no sibling is newer, the unique other
-       layout is still offered (checked when its group is trusted, badged
-       by the ``mod`` guard in ``_scene_writes_for``; an apply that bumped
-       the broken card's ``mod`` past the reference's must not make the
-       port vanish entirely) — but only when the
-       candidate's own layout is shared with another sibling: a
-       unique-layout candidate is presumably the reference itself and never
-       receives in reverse. The demoted tier anchors at the
-       earliest-created sibling's layout so fixpoint passes cannot
-       oscillate. Disagreeing layouts at the applicable tier are
-       ambiguity, never a guess (QUALITY Q-C1).
+       hand-corrected layout. The earliest-created sibling of the scene is
+       its layout anchor (the first card mined from a scene holds its full
+       formatting; note ids never change, so fixpoint passes cannot
+       oscillate and outlier siblings cannot outvote the reference). A
+       checked tier first: when every strictly newer sibling agrees on one
+       layout different from the candidate's, that layout is offered
+       (badged by the ``mod`` guard in ``_scene_writes_for`` when the
+       candidate was edited after it). Otherwise the anchor layout is
+       offered when it differs from the candidate's; a candidate that is
+       itself the earliest-created card never receives in reverse. The
+       anchor's port ships checked when its group is trusted and badged
+       ``neighbour-modified-more-recently`` when the anchor is older
+       (unchecked-row invisibility and the mod guard are why earlier
+       attempts said "nothing to fix").
     """
     own_audio = sound_files(candidate.get("Sentence Audio"))
     if not own_audio:
@@ -370,24 +372,15 @@ def _shared_audio_matches(
                         newer,
                         key=lambda item: (-item[0].mod, item[1], item[0].note_id),
                     )
-        elif any(layout == c_layout for _parent, _gap, layout in sibling_layouts):
-            # Demoted tier only for a candidate whose layout is shared with
-            # another sibling (the stale majority layout). A candidate with a
-            # unique layout is presumably the hand-corrected reference itself
-            # and never receives in reverse (owner report 2026-12-23).
-            # Anchored at the earliest-created sibling: the first card mined
-            # from a scene holds its layout, and note ids never change, so
-            # the anchor cannot flip between fixpoint passes — an unanchored
-            # unique-other rule ported the target in pass 1 and pulled it
-            # back in pass 2 (owner report 2026-12-23, fourth act).
-            other_layouts = {
-                layout for _parent, _gap, layout in sibling_layouts if layout != c_layout
-            }
-            if len(other_layouts) == 1:
-                (only_other,) = other_layouts
-                earliest = min(sibling_layouts, key=lambda item: item[0].note_id)
-                if earliest[2] == only_other:
-                    chosen = earliest
+        if chosen is None:
+            # Anchor at the earliest-created sibling (first card mined from
+            # the scene) unless the candidate is itself that card: a
+            # hand-edited reference is never overwritten in reverse, and the
+            # anchor is stable across fixpoint passes. Outlier layouts on
+            # later siblings (an inconsistent dump) cannot block it.
+            earliest = min(sibling_layouts, key=lambda item: item[0].note_id)
+            if earliest[0].note_id < candidate.note_id and earliest[2] != c_layout:
+                chosen = earliest
         if chosen is not None:
             parent, gap_ms, _layout = chosen
             matches.append(
