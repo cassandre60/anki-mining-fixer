@@ -617,14 +617,37 @@ def test_selected_card_receiving_requires_a_strictly_newer_source():
     assert sent[0].source_note_id == source.note_id
 
 
-def test_selected_card_receiving_from_an_older_sibling_ships_checked():
+def test_selected_card_receiving_from_an_older_sibling_ships_unchecked():
     # Owner report 2026-12-23, second act: today's applies bumped the broken
     # card's mod past the reference's, so the strict-newer tier refused and
-    # the reviewer said "nothing to fix"; the demoted-unchecked tier then
-    # stayed invisible there too (batch/reviewer drop unchecked rows). The
-    # candidate is the card the user pointed at, so its receiving port ships
-    # checked (badged) when the source group is trusted — every surface
-    # still previews the exact old -> new before writing.
+    # the reviewer said "nothing to fix". The unique other layout is offered
+    # (badged) instead of erased; with a competing payload group it diverges
+    # unchecked. The trusted sole-group case ships checked instead — see
+    # test_selected_card_receiving_from_an_older_sibling_ships_checked.
+    older_other = _port_rec(1741289360000, "仕事", _PORT_A.replace("仕事", "<b>仕事</b>"), 400)
+    source, target, records = _layout_scene(source_mod=500, extra_newer=older_other)
+    for record in records:
+        if record.note_id in (1741289400000, 1741289450000):
+            record.fields["Translation"] = "訳文テキスト"
+    expanded = expand_scope_with_neighbours(records, CFG, [target.note_id])
+    neighbours = [nid for nid in expanded if nid != target.note_id]
+    plan = build_plan(records, CFG, scope_note_ids=expanded, neighbour_note_ids=neighbours)
+    sent = [w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"]
+    assert len(sent) == 1
+    assert not sent[0].default_checked
+    assert sent[0].source_note_id == source.note_id
+    assert "ports-scene-formatting" in sent[0].badges
+    assert "neighbour-modified-more-recently" in sent[0].badges
+    ruby = [w for w in plan.writes if w.note_id == target.note_id and w.field == FURIGANA_FIELD]
+    assert len(ruby) == 1
+    assert not ruby[0].default_checked
+
+
+def test_selected_card_receiving_from_an_older_sibling_ships_checked():
+    # Third act of the same report: unchecked rows are invisible to the
+    # reviewer/batch paths. The candidate is the card the user pointed at,
+    # so a trusted receiving group ships checked (badged) instead — every
+    # surface still previews the exact old -> new before writing.
     older_other = _port_rec(1741289360000, "仕事", _PORT_A.replace("仕事", "<b>仕事</b>"), 400)
     source, target, records = _layout_scene(source_mod=500, extra_newer=older_other)
     expanded = expand_scope_with_neighbours(records, CFG, [target.note_id])
