@@ -502,6 +502,7 @@ DETECTION_LABELS = {
     "bold": "bold missing or wrong",
     "sentence-noise": "sentence cleanup needed",
     "inline-reading": "inline readings",
+    "slice-layout": "cleaner layout in a longer scene card",
     "ruby-mismatch": "furigana mismatch",
     "expression-mismatch": "expression spelling",
     "definition-shell": "empty definition shells",
@@ -587,7 +588,17 @@ def detection_lines_with_notes(
         word = record.get("Expression") if record is not None else ""
         labels = " · ".join(DETECTION_LABELS.get(flag, flag) for flag in flags)
         prefix = word if word else f"note {note_id}"
-        entries.append((note_id, f"{prefix} — detected in own fields: {labels}"))
+        if flags == ("slice-layout",):
+            entries.append(
+                (
+                    note_id,
+                    f"{prefix} — detected in scene: {DETECTION_LABELS['slice-layout']}",
+                )
+            )
+        elif "slice-layout" in flags:
+            entries.append((note_id, f"{prefix} — detected: {labels}"))
+        else:
+            entries.append((note_id, f"{prefix} — detected in own fields: {labels}"))
     if len(report.flags_by_note) > limit:
         remaining = len(report.flags_by_note) - limit
         entries.append((None, f"… and {remaining} more note(s) — the report has the full list"))
@@ -611,7 +622,7 @@ def render_detection_summary(
     lines.append(f"- selected: {meta.get('scope', report.total)} note(s)")
     breakdown = detection_breakdown(report)
     lines.append(
-        f"- with issues detected in own fields: {report.cards_with_issues} note(s)"
+        f"- with detected issues: {report.cards_with_issues} note(s)"
         + (f" — {breakdown}" if breakdown else "")
     )
     informational = detection_breakdown(report, INFORMATIONAL_CATEGORIES)
@@ -627,8 +638,10 @@ def render_detection_summary(
         lines.append(f"- opted out (never touched): {report.opted_out} note(s)")
     lines.append("")
     lines.append(
-        "Detection covers each selected card's own fields only; it does not"
-        " compare cards. Pressing Fix runs the full plan (scene matching,"
+        "Detection covers each selected card's own fields only for own-field"
+        " issues; it does not compare cards except for the bounded"
+        " slice-layout check (a cleaner layout available in a longer"
+        " same-scene card). Pressing Fix runs the full plan (scene matching,"
         " same-audio siblings, word fills, reading engine) and its report"
         " gives the exact outcome per card. A card clean here can therefore"
         " still change at Fix time (for example formatting ported from a"
@@ -636,7 +649,7 @@ def render_detection_summary(
         " then — no scene parent, disagreeing sources."
     )
     lines.append("")
-    lines.append("## Cards with issues detected in own fields")
+    lines.append("## Cards with detected issues")
     lines.append("")
     if not report.flags_by_note:
         lines.append("Nothing.")

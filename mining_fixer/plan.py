@@ -4050,7 +4050,8 @@ def scope_from_selection(
 # The batch dialog previews by *detecting* issues on each selected card's
 # own fields, not by solving them: solving (scene matching, word winners,
 # engine calls) runs only after the user agrees to Fix (owner decision
-# 2026-12-14; QUALITY Q-C13). Detection flags are split: ACTIONABLE
+# 2026-12-14; QUALITY Q-C13). The bounded preview adds one cross-card
+# candidate — ``slice-layout`` — from pure record logic only. Detection flags are split: ACTIONABLE
 # categories are conditions the solver acts on from the card's own fields
 # alone (modulo finding a source, which the deck almost always has), and
 # they alone drive the headline count and the Fix button. INFORMATIONAL
@@ -4078,6 +4079,7 @@ DETECTION_CATEGORIES: tuple[str, ...] = (
     "bold",
     "sentence-noise",
     "inline-reading",
+    "slice-layout",
     "ruby-mismatch",
     "expression-mismatch",
     "definition-shell",
@@ -4092,6 +4094,7 @@ ACTIONABLE_CATEGORIES: tuple[str, ...] = (
     "bold",
     "sentence-noise",
     "inline-reading",
+    "slice-layout",
     "ruby-mismatch",
     "expression-mismatch",
     "definition-shell",
@@ -4233,18 +4236,71 @@ def _expression_mismatch_detected(record: NoteRecord, *, paren_rules: tuple[str,
     return bool(expr_kanji) and base_kanji == expr_kanji  # inflection normalization
 
 
+def _slice_layout_detected(
+    record: NoteRecord,
+    donors_by_id: dict[int, NoteRecord],
+    index: SceneParentIndex,
+    *,
+    window_ms: int,
+    min_len: int,
+    repair_rules: tuple[str, ...],
+) -> bool:
+    """True when a bounded donor's matching slice is strictly cleaner.
+
+    The preview half of ``_slice_formatting_writes_for``: the same pure
+    guards reachable without engines (own scene audio, no inline readings,
+    no user ruby context, a non-clean layout), then the projected index and
+    ``_slice_formatting_improves``. Bold placement, donor agreement, and
+    ruby availability are still decided by the full plan at Fix time.
+    """
+    sentence = record.get("Sentence") or ""
+    if is_empty(sentence):
+        return False
+    if not sound_files(record.get("Sentence Audio")) or is_word_media(record.get("Sentence Audio")):
+        return False
+    if detect_inline_readings(sentence)[1]:
+        return False
+    ruby = record.get(FURIGANA_FIELD) or ""
+    if ruby.strip() and _ruby_user_context_present(ruby, sentence):
+        return False
+    if layout_cleanliness(sentence, repair_rules) == (0, 0, 0):
+        return False
+    projected_target = replace(
+        record,
+        fields={
+            **record.fields,
+            "Sentence": strip_speaker_tags_from_key(norm_sentence_match(sentence)),
+        },
+    )
+    for match in index.find(projected_target, window_ms=window_ms, min_len=min_len):
+        donor = donors_by_id.get(match.parent.note_id)
+        if donor is None:
+            continue
+        if donor.note_id == record.note_id:
+            continue
+        if donor.notetype_id != record.notetype_id:
+            continue
+        if _slice_formatting_improves(record, donor, repair_rules):
+            return True
+    return False
+
+
 def detect_issues(
     records: Sequence[NoteRecord],
     cfg: dict,
     *,
+    context_records: Sequence[NoteRecord] | None = None,
     progress: Callable[[str, int, int], None] | None = None,
 ) -> DetectionReport:
     """Flag every self-evident issue on each record's own fields.
 
-    Pure and engine-free: no scene matching, no word winners, no
-    furigana/morphology calls — the expensive solving runs only at apply
-    time. See the section comment above for the superset contract.
-    Opted-out notes are counted separately and never flagged.
+    With ``context_records`` (the batch preview's bounded window), also flag
+    ``slice-layout`` when a longer same-scene neighbour's slice is strictly
+    cleaner under the Q-D16 guards reachable without engines. Pure and
+    engine-free: no word winners, no furigana/morphology calls — the
+    expensive solving runs only at apply time. See the section comment above
+    for the superset contract. Opted-out notes are counted separately and
+    never flagged.
     """
     optout = cfg.get("optout_tag", "no-autofill")
     # Translation is excluded: most of the deck legitimately has none and
@@ -4262,6 +4318,38 @@ def detect_issues(
     )
     noise_rules = tuple(rule for rule in known_rules if rule != "strip-inline-readings")
     ruby_rules = _ruby_repair_rules(noise_rules)
+
+    slice_index: SceneParentIndex | None = None
+    slice_donors: dict[int, NoteRecord] = {}
+    slice_window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
+    slice_min_len = int(cfg.get("min_sentence_len", 6))
+    replace_fields = tuple(cfg.get("scene_replace_fields", DEFAULT_SCENE_REPLACE_FIELDS))
+    never_copy = FIELD_NEVER_COPY | frozenset(cfg.get("never_copy_fields", ()))
+    slice_enabled = (
+        bool(cfg.get("batch_scene_propagation", True))
+        and "Sentence" in replace_fields
+        and "Sentence" not in never_copy
+    )
+    if context_records and slice_enabled:
+        projected: dict[int, NoteRecord] = {}
+        for donor in context_records:
+            donor_sentence = donor.get("Sentence") or ""
+            if not donor_sentence.strip():
+                continue
+            if not sound_files(donor.get("Sentence Audio")):
+                continue
+            if is_word_media(donor.get("Sentence Audio")) or is_word_media(donor.get("Picture")):
+                continue
+            slice_donors[donor.note_id] = donor
+            projected[donor.note_id] = replace(
+                donor,
+                fields={
+                    **donor.fields,
+                    "Sentence": strip_speaker_tags_from_key(norm_sentence_match(donor_sentence)),
+                },
+            )
+        if projected:
+            slice_index = SceneParentIndex.from_parents(projected, None)
 
     flags_by_note: dict[int, tuple[str, ...]] = {}
     opted_out = 0
@@ -4334,6 +4422,15 @@ def detect_issues(
         extended = record.get("Extended definition") or ""
         if is_empty(definition) and (is_empty(extended) or is_empty_glossary_shell(extended)):
             found.add("blank-definition")
+        if slice_index is not None and _slice_layout_detected(
+            record,
+            slice_donors,
+            slice_index,
+            window_ms=slice_window_ms,
+            min_len=slice_min_len,
+            repair_rules=noise_rules,
+        ):
+            found.add("slice-layout")
         if found:
             flags_by_note[record.note_id] = tuple(c for c in DETECTION_CATEGORIES if c in found)
     category_counts = {

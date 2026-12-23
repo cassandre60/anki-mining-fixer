@@ -36,12 +36,20 @@ MODULE_TESTS = {
     "mining_fixer/replan.py": ["tests/test_replan.py"],
     "mining_fixer/reviewer_status.py": ["tests/test_reviewer_status.py"],
     "mining_fixer/settings_model.py": ["tests/test_settings_model.py"],
+    "mining_fixer/collection_io.py": [
+        "tests/test_background_plan.py",
+        "tests/test_apply_fixpoint.py",
+    ],
+    "mining_fixer/batch_dialog.py": ["tests/test_addon_load.py"],
+    "mining_fixer/preview_dialog.py": ["tests/test_addon_load.py"],
+    "mining_fixer/settings_dialog.py": ["tests/test_settings_model.py"],
+    "mining_fixer/__init__.py": ["tests/test_addon_load.py"],
 }
 
 
 FOCUS_EXPRESSIONS = {
     "mining_fixer/normalize.py": "slice_formatting or extract_formatted or layout_cleanliness",
-    "mining_fixer/plan.py": "slice_formatting or selecting_cleaner",
+    "mining_fixer/plan.py": "slice_formatting or selecting_cleaner or slice_layout",
     "mining_fixer/report.py": "",
 }
 

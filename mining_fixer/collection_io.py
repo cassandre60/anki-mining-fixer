@@ -824,12 +824,14 @@ def detect_preview(
     scope_note_ids,
     progress: Callable[[str, int, int], None] | None = None,
 ) -> DetectionPreview:
-    """Detect issues on the selected notes only (batch dialog preview).
+    """Detect issues on the selected notes (batch dialog preview).
 
     Reads exactly the selected records (chunked by id) and runs the pure,
-    engine-free :func:`plan.detect_issues` over them — no deck index, no
-    scene matching, no solving (QUALITY Q-C13). Selected notes of another
-    note type are counted as excluded; ids that no longer exist as missing.
+    engine-free :func:`plan.detect_issues` over them; the bounded window
+    around the selection supplies context for the slice-layout candidate
+    and the same-line neighbour list only — no solving, no engines
+    (QUALITY Q-C13). Selected notes of another note type are counted as
+    excluded; ids that no longer exist as missing.
     """
     note_type_name = str(cfg.get("note_type_name") or "")
     note_type_id = col.models.id_for_name(note_type_name)
@@ -853,15 +855,18 @@ def detect_preview(
         scope_label += f" · {excluded} selected note(s) use a different note type"
     if missing:
         scope_label += f" · {missing} selected note(s) no longer exist"
-    report = detect_issues(targets, cfg, progress=progress)
     neighbours: tuple[int, ...] = ()
     neighbour_records_by_id: dict[int, NoteRecord] = {}
+    context_records: list[NoteRecord] = list(targets)
     deck_name = str(cfg.get("deck_name") or "")
-    if targets and deck_name and bool(cfg.get("fix_neighbours", True)):
-        # Name the same-line neighbours solving will plan for, from the
-        # bounded window around the selection (the reviewer's shape).
-        # This is scope expansion only — pure record logic, no scene
-        # matching, no engines — so detection stays engine-free (Q-C13).
+    needs_context = bool(cfg.get("fix_neighbours", True)) or bool(
+        cfg.get("batch_scene_propagation", True)
+    )
+    if targets and deck_name and needs_context:
+        # Load the bounded window around the selection (the reviewer's
+        # shape) once, for both the same-line neighbour list and the
+        # slice-layout candidate check: pure record logic, no engines, so
+        # detection stays engine-free (Q-C13, T73).
         window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
         margin = REVIEWER_WINDOW_FACTOR * window_ms
         target_ids = [t.note_id for t in targets]
@@ -874,15 +879,18 @@ def detect_preview(
             # A selected note outside the configured deck is planned by
             # solving from its own record; include it here too.
             expand_records.extend(t for t in targets if t.note_id not in present)
-            expanded = expand_scope_with_neighbours(
-                expand_records, cfg, target_ids, progress=progress
-            )
-            selected_ids = set(target_ids)
-            neighbours = tuple(nid for nid in expanded if nid not in selected_ids)
-            expand_by_id = {r.note_id: r for r in expand_records}
-            neighbour_records_by_id = {
-                nid: expand_by_id[nid] for nid in neighbours if nid in expand_by_id
-            }
+            context_records = expand_records
+            if bool(cfg.get("fix_neighbours", True)):
+                expanded = expand_scope_with_neighbours(
+                    expand_records, cfg, target_ids, progress=progress
+                )
+                selected_ids = set(target_ids)
+                neighbours = tuple(nid for nid in expanded if nid not in selected_ids)
+                expand_by_id = {r.note_id: r for r in expand_records}
+                neighbour_records_by_id = {
+                    nid: expand_by_id[nid] for nid in neighbours if nid in expand_by_id
+                }
+    report = detect_issues(targets, cfg, context_records=context_records, progress=progress)
     return DetectionPreview(
         report=report,
         records_by_id=by_id,

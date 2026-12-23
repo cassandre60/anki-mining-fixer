@@ -911,12 +911,25 @@ first, with the reason.
   card whose own fields show a condition the solver can write.
   Cross-card-only conditions (a fragment under borrowed audio, tag-only
   unions) are discovered at solve time; detection never gates the solve
-  scope — Fix always plans the whole selection. The preview does name
-  the same-line neighbour cards solving will plan for, computed at
-  preview time by the same scope expansion over the bounded window
-  around the selection (pure record logic, no solving): pressing Fix
-  must never be blind to which other cards it may write (owner report
-  2026-12-15, cards 1743779085442/1743779171814). Opted-out notes are
+  scope — Fix always plans the whole selection. The one preview exception
+  is the batch window's bounded slice-layout candidate: with context
+  records from the same bounded window used for neighbour naming, a
+  selected card is flagged `slice-layout` when a longer same-scene
+  neighbour's matching slice is strictly cleaner
+  (`normalize.extract_formatted_slice` / `layout_cleanliness`) under the
+  Q-D16 guards that need no engine (scene propagation and `Sentence`
+  replacement enabled, the card's own non-word scene audio, no inline
+  readings, no user-authored ruby context, a non-clean layout, and an
+  audio-bearing donor inside the window). It is pure record logic and a
+  superset — divergence, bold anchoring, and ruby availability still
+  decide at Fix — so the window can name the work before the user agrees
+  (owner report 2026-12-23, card 1742216763802 said "no issues detected"
+  while that candidate was already in the bounded window). The preview
+  also names the same-line neighbour cards solving will plan for,
+  computed at preview time by the same scope expansion over the bounded
+  window around the selection (pure record logic, no solving): pressing
+  Fix must never be blind to which other cards it may write (owner
+  report 2026-12-15, cards 1743779085442/1743779171814). Opted-out notes are
   counted, never flagged. Measured: whole-deck detection is a ~1s pure
   pass at 17.7k synthetic cards (vs ~8s engine-free full plan, ~20s on
   the author's deck with engines), plus the selected-records read.

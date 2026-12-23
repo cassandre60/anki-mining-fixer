@@ -7638,3 +7638,126 @@ def test_slice_formatting_build_plan_guards_and_indexing(monkeypatch):
         media_exists=lambda _name: True,
     )
     assert any("(二)" in warning for warning in plan.warnings)
+
+
+def test_slice_layout_detection_flags_cleaner_donor_in_bounded_context():
+    from mining_fixer.plan import detect_issues
+
+    target = _slice_target()
+    donor = _slice_donor()
+    cfg = _slice_cfg()
+
+    own_only = detect_issues([target], cfg)
+    assert "slice-layout" not in own_only.flags_by_note.get(target.note_id, ())
+    with_context = detect_issues([target], cfg, context_records=[target, donor])
+    assert with_context.flags_by_note[target.note_id] == ("slice-layout",)
+    assert with_context.category_counts["slice-layout"] == 1
+    assert with_context.cards_with_issues == 1
+    assert with_context.any_flagged == 1
+
+    dirty_donor = _slice_donor(
+        sentence=_SLICE_TARGET_SENTENCE.replace("<b>人びと</b>", "人びと").replace(
+            "くるしめる", "<b>くるしめる</b>"
+        ),
+        ruby=_SLICE_TARGET_RUBY,
+    )
+    assert "slice-layout" not in detect_issues(
+        [target], cfg, context_records=[target, dirty_donor]
+    ).flags_by_note.get(target.note_id, ())
+    assert detect_issues([target], cfg, context_records=[target, donor]).flags_by_note[
+        target.note_id
+    ] == ("slice-layout",)
+    assert "slice-layout" not in detect_issues(
+        [target], {**cfg, "batch_scene_propagation": False}, context_records=[target, donor]
+    ).flags_by_note.get(target.note_id, ())
+    assert "slice-layout" not in detect_issues(
+        [target], {**cfg, "scene_replace_fields": ["Source"]}, context_records=[target, donor]
+    ).flags_by_note.get(target.note_id, ())
+    assert "slice-layout" not in detect_issues(
+        [target], {**cfg, "never_copy_fields": ["Sentence"]}, context_records=[target, donor]
+    ).flags_by_note.get(target.note_id, ())
+
+    from dataclasses import replace
+
+    word_media_target = replace(
+        target, fields={**target.fields, "Sentence Audio": "[sound:yomitan_audio.mp3]"}
+    )
+    assert "slice-layout" not in detect_issues(
+        [word_media_target], cfg, context_records=[word_media_target, donor]
+    ).flags_by_note.get(target.note_id, ())
+    word_media_donor = replace(
+        donor, fields={**donor.fields, "Sentence Audio": "[sound:yomitan_audio.mp3]"}
+    )
+    assert "slice-layout" not in detect_issues(
+        [target], cfg, context_records=[target, word_media_donor]
+    ).flags_by_note.get(target.note_id, ())
+    context_ruby = "（ 桃太郎[ももたろう]）" + target.get(FURIGANA_FIELD)
+    ruby_context_target = replace(target, fields={**target.fields, FURIGANA_FIELD: context_ruby})
+    assert "slice-layout" not in detect_issues(
+        [ruby_context_target], cfg, context_records=[ruby_context_target, donor]
+    ).flags_by_note.get(target.note_id, ())
+    locked = rec(
+        target.note_id,
+        dict(target.fields),
+        tags=("no-autofill",),
+        mod=target.mod,
+    )
+    locked_report = detect_issues([locked], cfg, context_records=[locked, donor])
+    assert locked_report.opted_out == 1
+    assert locked.note_id not in locked_report.flags_by_note
+
+
+def test_slice_layout_detection_guards_empty_inline_and_clean_layouts():
+    from dataclasses import replace
+
+    from mining_fixer.plan import detect_issues
+
+    cfg = {key: value for key, value in _slice_cfg().items() if key != "batch_scene_propagation"}
+    donor = _slice_donor()
+    target = _slice_target()
+    assert (
+        "slice-layout"
+        in detect_issues([target], cfg, context_records=[target, donor]).flags_by_note[
+            target.note_id
+        ]
+    )
+
+    empty_target = replace(target, fields={**target.fields, "Sentence": ""})
+    assert "slice-layout" not in detect_issues(
+        [empty_target], cfg, context_records=[empty_target, donor]
+    ).flags_by_note.get(target.note_id, ())
+
+    inline_target = _slice_card(
+        7000,
+        "本町",
+        "ほんちゅう",
+        "本町[ほんちゅう]",
+        "前　本町(ほんちゅう)　通り",
+        "",
+        "inline.mp3",
+    )
+    clean_donor = _slice_card(
+        7001,
+        "前",
+        "まえ",
+        "前[まえ]",
+        "前本町通り！後",
+        "",
+        "clean.mp3",
+    )
+    assert "slice-layout" not in detect_issues(
+        [inline_target], cfg, context_records=[inline_target, clean_donor]
+    ).flags_by_note.get(inline_target.note_id, ())
+
+    clean_target = _slice_card(
+        7100,
+        "本町",
+        "ほんちゅう",
+        "本町[ほんちゅう]",
+        "前本町通り。",
+        "",
+        "clean-target.mp3",
+    )
+    assert "slice-layout" not in detect_issues(
+        [clean_target], cfg, context_records=[clean_target, clean_donor]
+    ).flags_by_note.get(clean_target.note_id, ())
