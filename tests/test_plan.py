@@ -55,6 +55,7 @@ from mining_fixer.plan import (
     _placeable_bold_candidates,
     _retarget_bold,
     _ruby_repair_write,
+    _scene_writes_for,
     _shared_audio_matches,
     _single_bold,
     build_plan,
@@ -662,6 +663,37 @@ def test_selected_card_receiving_from_an_older_sibling_ships_checked():
     ruby = [w for w in plan.writes if w.note_id == target.note_id and w.field == FURIGANA_FIELD]
     assert len(ruby) == 1
     assert ruby[0].default_checked
+
+
+def test_neighbour_layout_port_from_older_source_ships_unchecked():
+    # _scene_writes_for owns the mod demotion: a layout match from an older
+    # preferred parent onto a neighbour candidate (shape 3) stays unchecked
+    # there, unlike a receiving port for the selected card itself.
+    parent = _port_rec(1741289345000, "至難", _PORT_A.replace("至難", "<b>至難</b>"), 500)
+    candidate = _port_rec(
+        1741289433540, "たどり着く", _PORT_B.replace("たどり着く", "<b>たどり着く</b>"), 1000
+    )
+    match = SceneMatch(
+        parent=parent,
+        tier_gap_ms=88540,
+        exact_equal=True,
+        boundary_ok=True,
+        fillable=0,
+        fill_payload=(),
+        layout_differs=True,
+    )
+    writes, reason = _scene_writes_for(
+        candidate,
+        [match],
+        CFG,
+        preferred_source_ids=frozenset({parent.note_id}),
+        neighbour_set=frozenset({candidate.note_id}),
+    )
+    assert reason is None
+    sent = [w for w in writes if w.field == "Sentence"]
+    assert len(sent) == 1
+    assert not sent[0].default_checked
+    assert "neighbour-modified-more-recently" in sent[0].badges
 
 
 def test_receiving_is_a_no_op_when_newer_sibling_shares_the_candidate_layout():
