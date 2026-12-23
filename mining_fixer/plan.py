@@ -88,7 +88,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 21
+PLAN_VERSION = 22
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -271,6 +271,13 @@ def _shared_audio_matches(
     3. Identical normalized text with differing line breaks/layout when a
        selected source card is being ported to an added ``scene-neighbour``
        (e.g. 泳ぐ -> 疲れる).
+    4. The same layout difference received by a selected card from a newer
+       same-audio sibling (owner report 2026-12-23, cards 1741289345884 ->
+       1741289433540): applying to the broken card itself must inherit the
+       hand-corrected layout. Only when every strictly newer sibling agrees
+       on one layout — disagreeing newer siblings are ambiguity, never a
+       guess (QUALITY Q-C1), and an older sibling never overwrites a card
+       edited after it (the ``mod`` guard of shape 3, mirrored).
     """
     own_audio = sound_files(candidate.get("Sentence Audio"))
     if not own_audio:
@@ -281,6 +288,15 @@ def _shared_audio_matches(
     c_layout: str | None = None
     seen: set[int] = set()
     matches: list[SceneMatch] = []
+    # Shape 4 collection: (parent, gap_ms, layout) for same-text siblings
+    # edited strictly after the candidate. Resolved after the loop, once it
+    # is known whether those newer siblings agree on a single layout.
+    newer_siblings: list[tuple[NoteRecord, int, str]] = []
+    receiving = (
+        candidate.note_id in preferred_source_ids
+        and candidate.note_id not in neighbour_set
+        and candidate.mod > 0
+    )
     for filename in own_audio:
         for parent in audio_parents.get(filename, ()):
             if parent.note_id == candidate.note_id or parent.note_id in seen:
@@ -309,11 +325,15 @@ def _shared_audio_matches(
                 parent.note_id in preferred_source_ids
                 and candidate.note_id in neighbour_set
                 and not (parent.mod > 0 and candidate.mod > 0 and parent.mod < candidate.mod)
-            ):
+            ) or (receiving and parent.mod > candidate.mod):
                 if c_layout is None:
                     c_layout = _effective_layout_key(candidate, repair_rules, layout_cache)
                 p_layout = _effective_layout_key(parent, repair_rules, layout_cache)
-                if c_layout != p_layout:
+                if receiving:
+                    # Shape 4 never appends directly: the post-loop resolution
+                    # requires every newer sibling to agree on one layout.
+                    newer_siblings.append((parent, gap_ms, p_layout))
+                elif c_layout != p_layout:
                     matches.append(
                         SceneMatch(
                             parent=parent,
@@ -325,6 +345,28 @@ def _shared_audio_matches(
                             layout_differs=True,
                         )
                     )
+    if newer_siblings:
+        layouts = {layout for _parent, _gap, layout in newer_siblings}
+        if len(layouts) == 1:
+            if c_layout is None:
+                c_layout = _effective_layout_key(candidate, repair_rules, layout_cache)
+            (only_layout,) = layouts
+            if only_layout != c_layout:
+                parent, gap_ms, _layout = min(
+                    newer_siblings,
+                    key=lambda item: (-item[0].mod, item[1], item[0].note_id),
+                )
+                matches.append(
+                    SceneMatch(
+                        parent=parent,
+                        tier_gap_ms=gap_ms,
+                        exact_equal=True,
+                        boundary_ok=True,
+                        fillable=0,
+                        fill_payload=(),
+                        layout_differs=True,
+                    )
+                )
     return matches
 
 
@@ -2671,15 +2713,29 @@ def _scene_writes_for(
             _effective_layout_key(m.parent, repair_rules, lcache) if sentence_will_change else ""
         )
         groups.setdefault((m.fill_payload, layout_sig), []).append(m)
+    # Shape 4 (receiving): a selected candidate inheriting layout from a
+    # strictly newer same-audio sibling (owner report 2026-12-23). That
+    # sibling's group wins over an older layout majority, exactly as an
+    # explicitly selected source does for its neighbours.
+    layout_receiving_sources = frozenset(
+        m.parent.note_id
+        for m in ranked
+        if m.layout_differs
+        and candidate.note_id in preferred_source_ids
+        and candidate.note_id not in neighbour_set
+        and candidate.mod > 0
+        and m.parent.mod > candidate.mod
+    )
+    boost_source_ids = preferred_source_ids | layout_receiving_sources
     # Preferred selected source wins; otherwise largest agreement group, then rank.
-    best_payload, best_members = _best_agreement_group(ranked, groups, preferred_source_ids)
+    best_payload, best_members = _best_agreement_group(ranked, groups, boost_source_ids)
     # Keep fill_payload as the pure tuple of fillable fields (strip layout_sig).
     fill_payload = best_payload[0]
-    if preferred_source_ids:
-        preferred = [m for m in best_members if m.parent.note_id in preferred_source_ids]
+    if boost_source_ids:
+        preferred = [m for m in best_members if m.parent.note_id in boost_source_ids]
         if preferred:
             best_members = preferred + [
-                m for m in best_members if m.parent.note_id not in preferred_source_ids
+                m for m in best_members if m.parent.note_id not in boost_source_ids
             ]
     parent = best_members[0].parent
     agree = len(best_members)
@@ -2709,6 +2765,22 @@ def _scene_writes_for(
             for m in members
         )
     ):
+        corroborated = True
+    if (
+        not corroborated
+        and len(groups) > 1
+        and parent.note_id in layout_receiving_sources
+        and not any(
+            m.parent.note_id in layout_receiving_sources
+            for payload_key, members in groups.items()
+            if payload_key != best_payload
+            for m in members
+        )
+    ):
+        # The receiving source's layout is the unique layout among siblings
+        # edited after this card (enforced in _shared_audio_matches); older
+        # siblings disagreeing with it are the stale layouts being replaced,
+        # not a divergent scene.
         corroborated = True
     if not corroborated and len(groups) > 1:
         # Same scene, different clip: the author's 自閉症 card has parents
@@ -4370,9 +4442,13 @@ def build_plan(
     word_duplicate_set = (
         frozenset(word_duplicate_note_ids) if word_duplicate_note_ids else frozenset()
     )
+    # Selected (non-neighbour) scope members are the explicit layout sources
+    # for added neighbours (shape 3) and the receiving candidates of shape 4.
+    # Both roles need the set even when no neighbours were added (e.g. the
+    # reference and the broken card selected together).
     preferred_source_ids = (
         frozenset(r.note_id for r in scope if r.note_id not in neighbour_set)
-        if scope_note_ids is not None and neighbour_set
+        if scope_note_ids is not None
         else frozenset()
     )
     key_cache: dict[int, str] = {}

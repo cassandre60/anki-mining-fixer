@@ -449,11 +449,21 @@ first, with the reason.
   (`normalize.sentence_layout_key`), the explicitly selected source ports its
   layout onto its added `scene-neighbour`s (`ports-scene-formatting`),
   guarded by `NoteRecord.mod` so an older unedited card never overwrites a
-  more recently edited sibling. Paired `Sentence (furigana)` must match both
+  more recently edited sibling. The selected card itself also receives that
+  layout from a same-audio sibling edited *strictly after* it, when every
+  newer sibling agrees on one layout (owner report 2026-12-23, cards
+  1741289345884 -> 1741289433540: applying to the broken card inherited
+  nothing, because the port only flowed selected -> neighbour); newer
+  siblings disagreeing on layout refuse the port, and an equal or older
+  `mod` never receives. Paired `Sentence (furigana)` must match both
   base text and line-break layout (`furigana_format_matches`) before being
   copied, else it is regenerated in the same pass.
-  Verified by `test_expansion_inherits_hand_corrected_sentence_when_cloze_body_empty`
-  and `test_selected_card_ports_formatting_and_speakers_to_same_audio_neighbours`.
+  Verified by `test_expansion_inherits_hand_corrected_sentence_when_cloze_body_empty`,
+  `test_selected_card_ports_formatting_and_speakers_to_same_audio_neighbours`,
+  `test_selected_card_receives_formatting_from_newer_same_audio_sibling`,
+  `test_both_selected_cards_port_formatting_from_the_newer_one`,
+  `test_selected_card_receiving_is_refused_when_newer_siblings_disagree` and
+  `test_selected_card_receiving_requires_a_strictly_newer_source`.
   The morphological anchor's reading clause mirrors `_is_morph_match` (token
   reading equals the card's reading **and** a kanji is shared with the
   `Expression` — never reading-only): an alternate spelling whose lemma is
