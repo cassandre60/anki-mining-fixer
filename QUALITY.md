@@ -450,12 +450,20 @@ first, with the reason.
   layout onto its added `scene-neighbour`s (`ports-scene-formatting`),
   guarded by `NoteRecord.mod` so an older unedited card never overwrites a
   more recently edited sibling. The selected card itself also receives that
-  layout from a same-audio sibling edited *strictly after* it, when every
-  newer sibling agrees on one layout (owner report 2026-12-23, cards
+  layout from a same-audio sibling (owner report 2026-12-23, cards
   1741289345884 -> 1741289433540: applying to the broken card inherited
-  nothing, because the port only flowed selected -> neighbour); newer
-  siblings disagreeing on layout refuse the port, and an equal or older
-  `mod` never receives. Paired `Sentence (furigana)` must match both
+  nothing, because the port only flowed selected -> neighbour). Checked
+  when every sibling edited *strictly after* it agrees on one layout.
+  When no sibling is newer — including when an apply that wrote other
+  fields bumped the broken card's `mod` past its reference's, the second
+  act of the same report, where the strict-newer tier alone again said
+  "nothing to fix" — the unique other layout is offered demoted
+  (unchecked, `neighbour-modified-more-recently`) instead of erased, but
+  only when the candidate's own layout is shared with another sibling: a
+  unique-layout candidate is presumably the reference itself and never
+  receives in reverse. Disagreeing layouts at the applicable tier refuse
+  the port, and an equal-`mod` source stays divergent against a competing
+  payload group. Paired `Sentence (furigana)` must match both
   base text and line-break layout (`furigana_format_matches`) before being
   copied, else it is regenerated in the same pass.
   **Slice formatting porting (owner reports 2026-12-21 / 2026-12-23, cards
@@ -493,6 +501,10 @@ first, with the reason.
   `test_receiving_picks_the_newest_of_two_newer_siblings_sharing_a_layout`,
   `test_receiving_from_a_far_sibling_is_trusted_as_exact_text`,
   `test_shared_audio_receiving_requires_a_selected_candidate_with_known_mod`,
+  `test_selected_card_receiving_from_an_older_sibling_ships_unchecked`,
+  `test_selected_card_receiving_refuses_two_older_layouts`,
+  `test_receiving_is_a_no_op_when_newer_sibling_shares_the_candidate_layout`,
+  `test_equal_mod_receiving_stays_divergent_against_a_payload_majority`,
   `test_slice_formatting_ports_cleaner_layout_and_speakers_without_overwriting_audio`,
   `test_slice_formatting_uses_matching_donor_ruby_without_a_generator`,
   `test_slice_formatting_guards_stale_ruby_without_an_engine`,

@@ -94,7 +94,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 23
+PLAN_VERSION = 24
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -277,13 +277,19 @@ def _shared_audio_matches(
     3. Identical normalized text with differing line breaks/layout when a
        selected source card is being ported to an added ``scene-neighbour``
        (e.g. 泳ぐ -> 疲れる).
-    4. The same layout difference received by a selected card from a newer
+    4. The same layout difference received by a selected card from a
        same-audio sibling (owner report 2026-12-23, cards 1741289345884 ->
        1741289433540): applying to the broken card itself must inherit the
-       hand-corrected layout. Only when every strictly newer sibling agrees
-       on one layout — disagreeing newer siblings are ambiguity, never a
-       guess (QUALITY Q-C1), and an older sibling never overwrites a card
-       edited after it (the ``mod`` guard of shape 3, mirrored).
+       hand-corrected layout. Checked when every strictly newer sibling
+       agrees on one layout; when no sibling is newer, the unique other
+       layout is still offered — demoted unchecked by the ``mod`` guard in
+       ``_scene_writes_for`` when its card was edited before the candidate
+       (an apply that bumped the broken card's ``mod`` past the reference's
+       must not make the port vanish entirely) — but only when the
+       candidate's own layout is shared with another sibling: a
+       unique-layout candidate is presumably the reference itself and never
+       receives in reverse. Disagreeing layouts at the applicable tier are
+       ambiguity, never a guess (QUALITY Q-C1).
     """
     own_audio = sound_files(candidate.get("Sentence Audio"))
     if not own_audio:
@@ -294,10 +300,11 @@ def _shared_audio_matches(
     c_layout: str | None = None
     seen: set[int] = set()
     matches: list[SceneMatch] = []
-    # Shape 4 collection: (parent, gap_ms, layout) for same-text siblings
-    # edited strictly after the candidate. Resolved after the loop, once it
-    # is known whether those newer siblings agree on a single layout.
-    newer_siblings: list[tuple[NoteRecord, int, str]] = []
+    # Shape 4 collection: (parent, gap_ms, layout) for every same-text
+    # sibling. Resolved after the loop into the checked tier (strictly newer
+    # siblings agreeing on one layout) or the demoted tier (no newer sibling
+    # and exactly one other layout among all siblings).
+    sibling_layouts: list[tuple[NoteRecord, int, str]] = []
     receiving = (
         candidate.note_id in preferred_source_ids
         and candidate.note_id not in neighbour_set
@@ -335,14 +342,14 @@ def _shared_audio_matches(
                 parent.note_id in preferred_source_ids
                 and candidate.note_id in neighbour_set
                 and not (parent.mod > 0 and candidate.mod > 0 and parent.mod < candidate.mod)
-            ) or (receiving and parent.mod > candidate.mod):
+            ) or receiving:
                 if c_layout is None:
                     c_layout = _effective_layout_key(candidate, repair_rules, layout_cache)
                 p_layout = _effective_layout_key(parent, repair_rules, layout_cache)
                 if receiving:
                     # Shape 4 never appends directly: the post-loop resolution
-                    # requires every newer sibling to agree on one layout.
-                    newer_siblings.append((parent, gap_ms, p_layout))
+                    # tiers by sibling layout agreement and recency.
+                    sibling_layouts.append((parent, gap_ms, p_layout))
                 elif c_layout != p_layout:
                     matches.append(
                         SceneMatch(
@@ -355,26 +362,45 @@ def _shared_audio_matches(
                             layout_differs=True,
                         )
                     )
-    if newer_siblings:
-        layouts = {layout for _parent, _gap, layout in newer_siblings}
-        if len(layouts) == 1:
-            (only_layout,) = layouts
-            if only_layout != c_layout:
-                parent, gap_ms, _layout = min(
-                    newer_siblings,
+    if sibling_layouts:
+        newer = [item for item in sibling_layouts if item[0].mod > candidate.mod]
+        chosen: tuple[NoteRecord, int, str] | None = None
+        if newer:
+            layouts = {layout for _parent, _gap, layout in newer}
+            if len(layouts) == 1:
+                (only_layout,) = layouts
+                if only_layout != c_layout:
+                    chosen = min(
+                        newer,
+                        key=lambda item: (-item[0].mod, item[1], item[0].note_id),
+                    )
+        elif any(layout == c_layout for _parent, _gap, layout in sibling_layouts):
+            # Demoted tier only for a candidate whose layout is shared with
+            # another sibling (the stale majority layout). A candidate with a
+            # unique layout is presumably the hand-corrected reference itself
+            # and never receives in reverse (owner report 2026-12-23).
+            other_layouts = {
+                layout for _parent, _gap, layout in sibling_layouts if layout != c_layout
+            }
+            if len(other_layouts) == 1:
+                (only_other,) = other_layouts
+                chosen = min(
+                    (item for item in sibling_layouts if item[2] == only_other),
                     key=lambda item: (-item[0].mod, item[1], item[0].note_id),
                 )
-                matches.append(
-                    SceneMatch(
-                        parent=parent,
-                        tier_gap_ms=gap_ms,
-                        exact_equal=True,
-                        boundary_ok=True,
-                        fillable=0,
-                        fill_payload=(),
-                        layout_differs=True,
-                    )
+        if chosen is not None:
+            parent, gap_ms, _layout = chosen
+            matches.append(
+                SceneMatch(
+                    parent=parent,
+                    tier_gap_ms=gap_ms,
+                    exact_equal=True,
+                    boundary_ok=True,
+                    fillable=0,
+                    fill_payload=(),
+                    layout_differs=True,
                 )
+            )
     return matches
 
 
@@ -2942,9 +2968,11 @@ def _scene_writes_for(
         )
         groups.setdefault((m.fill_payload, layout_sig), []).append(m)
     # Shape 4 (receiving): a selected candidate inheriting layout from a
-    # strictly newer same-audio sibling (owner report 2026-12-23). That
-    # sibling's group wins over an older layout majority, exactly as an
-    # explicitly selected source does for its neighbours.
+    # same-audio sibling (owner report 2026-12-23). That sibling's group wins
+    # over an older layout majority, exactly as an explicitly selected source
+    # does for its neighbours. The demoted tier (parent edited before the
+    # candidate) boosts the group choice the same way; only the checked tier
+    # corroborates below.
     layout_receiving_sources = frozenset(
         m.parent.note_id
         for m in ranked
@@ -2952,7 +2980,6 @@ def _scene_writes_for(
         and candidate.note_id in preferred_source_ids
         and candidate.note_id not in neighbour_set
         and candidate.mod > 0
-        and m.parent.mod > candidate.mod
     )
     boost_source_ids = preferred_source_ids | layout_receiving_sources
     # Preferred selected source wins; otherwise largest agreement group, then rank.
@@ -2998,6 +3025,7 @@ def _scene_writes_for(
         not corroborated
         and len(groups) > 1
         and parent.note_id in layout_receiving_sources
+        and parent.mod > candidate.mod
         and not any(
             m.parent.note_id in layout_receiving_sources
             for payload_key, members in groups.items()

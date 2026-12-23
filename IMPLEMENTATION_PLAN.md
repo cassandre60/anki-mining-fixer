@@ -1032,7 +1032,7 @@ below, never as silent scope creep inside a coding session.
 
 - **T72 — Slice formatting porting across overlapping scene clips (owner
   report 2026-12-21 / 2026-12-23, cards 1742216763802 / 1742216792268;
-  `PLAN_VERSION` 22→23).** A card mined from a shorter `Sentence Audio` clip
+  `PLAN_VERSION` 23→24).** A card mined from a shorter `Sentence Audio` clip
   keeps its own audio (Q-D16 forbids expanding it onto a longer block), so a
   longer neighbour cleaned by hand (merged lines, no padding spaces, speaker
   tags added) never reached it. `normalize.extract_formatted_slice` now
