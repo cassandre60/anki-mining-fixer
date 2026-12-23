@@ -607,8 +607,69 @@ def test_selected_card_receiving_is_refused_when_newer_siblings_disagree():
 
 
 def test_selected_card_receiving_requires_a_strictly_newer_source():
-    _source, target, records = _layout_scene(source_mod=1000)
+    # Equal mod carries no hand-edit signal either way: the unique other
+    # layout is offered checked, exactly as an equal-mod shape-3 port is.
+    source, target, records = _layout_scene(source_mod=1000)
     plan = build_plan(records, CFG, scope_note_ids=[target.note_id], neighbour_note_ids=())
+    sent = [w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"]
+    assert len(sent) == 1
+    assert sent[0].default_checked
+    assert sent[0].source_note_id == source.note_id
+
+
+def test_selected_card_receiving_from_an_older_sibling_ships_unchecked():
+    # Owner report 2026-12-23, second act: today's applies bumped the broken
+    # card's mod past the reference's, so the strict-newer tier refused and
+    # the reviewer said "nothing to fix". The unique other layout is now
+    # offered demoted (unchecked, badged) instead of erased.
+    older_other = _port_rec(1741289360000, "仕事", _PORT_A.replace("仕事", "<b>仕事</b>"), 400)
+    source, target, records = _layout_scene(source_mod=500, extra_newer=older_other)
+    expanded = expand_scope_with_neighbours(records, CFG, [target.note_id])
+    neighbours = [nid for nid in expanded if nid != target.note_id]
+    plan = build_plan(records, CFG, scope_note_ids=expanded, neighbour_note_ids=neighbours)
+    sent = [w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"]
+    assert len(sent) == 1
+    assert not sent[0].default_checked
+    assert sent[0].source_note_id == source.note_id
+    assert "ports-scene-formatting" in sent[0].badges
+    assert "neighbour-modified-more-recently" in sent[0].badges
+    ruby = [w for w in plan.writes if w.note_id == target.note_id and w.field == FURIGANA_FIELD]
+    assert len(ruby) == 1
+    assert not ruby[0].default_checked
+
+
+def test_receiving_is_a_no_op_when_newer_sibling_shares_the_candidate_layout():
+    source = _port_rec(1741289345000, "至難", _PORT_B.replace("至難", "<b>至難</b>"), 3000)
+    target = _port_rec(
+        1741289433540, "たどり着く", _PORT_B.replace("たどり着く", "<b>たどり着く</b>"), 1000
+    )
+    plan = build_plan([source, target], CFG, scope_note_ids=[target.note_id])
+    assert not [w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"]
+
+
+def test_equal_mod_receiving_stays_divergent_against_a_payload_majority():
+    # Equal mod is not newer: corroboration must not fire, so a competing
+    # payload-bearing layout group keeps the port unchecked and divergent.
+    source, target, records = _layout_scene(source_mod=1000)
+    for record in records:
+        if record.note_id in (1741289400000, 1741289450000):
+            record.fields["Translation"] = "訳文テキスト"
+    expanded = expand_scope_with_neighbours(records, CFG, [target.note_id])
+    neighbours = [nid for nid in expanded if nid != target.note_id]
+    plan = build_plan(records, CFG, scope_note_ids=expanded, neighbour_note_ids=neighbours)
+    sent = [w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"]
+    assert len(sent) == 1
+    assert sent[0].source_note_id == source.note_id
+    assert not sent[0].default_checked
+    assert "divergent-parents" in sent[0].badges
+
+
+def test_selected_card_receiving_refuses_two_older_layouts():
+    other = _port_rec(1741289500000, "キリコ", _PORT_C.replace("キリコ", "<b>キリコ</b>"), 400)
+    _source, target, records = _layout_scene(source_mod=500, extra_newer=other)
+    expanded = expand_scope_with_neighbours(records, CFG, [target.note_id])
+    neighbours = [nid for nid in expanded if nid != target.note_id]
+    plan = build_plan(records, CFG, scope_note_ids=expanded, neighbour_note_ids=neighbours)
     assert not [w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"]
 
 
