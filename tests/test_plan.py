@@ -55,6 +55,7 @@ from mining_fixer.plan import (
     _placeable_bold_candidates,
     _retarget_bold,
     _ruby_repair_write,
+    _shared_audio_matches,
     _single_bold,
     build_plan,
     expand_scope_with_definition_duplicates,
@@ -609,6 +610,88 @@ def test_selected_card_receiving_requires_a_strictly_newer_source():
     _source, target, records = _layout_scene(source_mod=1000)
     plan = build_plan(records, CFG, scope_note_ids=[target.note_id], neighbour_note_ids=())
     assert not [w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"]
+
+
+def test_receiving_source_beats_older_layout_majority_carrying_a_payload():
+    # The two layout-B siblings carry a Translation the target lacks, so they
+    # outrank the receiving source on agreement size alone. The receiving
+    # source (unique newest layout) must still win the group and corroborate.
+    source, target, records = _layout_scene()
+    for record in records:
+        if record.note_id in (1741289400000, 1741289450000):
+            record.fields["Translation"] = "訳文テキスト"
+    expanded = expand_scope_with_neighbours(records, CFG, [target.note_id])
+    neighbours = [nid for nid in expanded if nid != target.note_id]
+    plan = build_plan(records, CFG, scope_note_ids=expanded, neighbour_note_ids=neighbours)
+    sent = [w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"]
+    assert len(sent) == 1
+    assert sent[0].default_checked
+    assert sent[0].source_note_id == source.note_id
+    assert "ports-scene-formatting" in sent[0].badges
+
+
+def test_receiving_picks_the_newest_of_two_newer_siblings_sharing_a_layout():
+    newest = _port_rec(1741289345000, "至難", _PORT_A.replace("至難", "<b>至難</b>"), 3000)
+    older = _port_rec(1741289360000, "仕事", _PORT_A.replace("仕事", "<b>仕事</b>"), 2500)
+    target = _port_rec(
+        1741289433540, "たどり着く", _PORT_B.replace("たどり着く", "<b>たどり着く</b>"), 1000
+    )
+    records = [newest, older, target]
+    expanded = expand_scope_with_neighbours(records, CFG, [target.note_id])
+    neighbours = [nid for nid in expanded if nid != target.note_id]
+    plan = build_plan(records, CFG, scope_note_ids=expanded, neighbour_note_ids=neighbours)
+    sent = [w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"]
+    assert len(sent) == 1
+    assert sent[0].source_note_id == newest.note_id
+
+
+def test_receiving_from_a_far_sibling_is_trusted_as_exact_text():
+    source = _port_rec(
+        1741289433540 - 172_800_000, "至難", _PORT_A.replace("至難", "<b>至難</b>"), 3000
+    )
+    target = _port_rec(
+        1741289433540, "たどり着く", _PORT_B.replace("たどり着く", "<b>たどり着く</b>"), 1000
+    )
+    records = [source, target]
+    expanded = expand_scope_with_neighbours(records, CFG, [target.note_id])
+    neighbours = [nid for nid in expanded if nid != target.note_id]
+    plan = build_plan(records, CFG, scope_note_ids=expanded, neighbour_note_ids=neighbours)
+    sent = [w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"]
+    assert len(sent) == 1
+    assert sent[0].default_checked
+    assert "far-from-source" not in sent[0].badges
+    assert "interior-span" not in sent[0].badges
+
+
+def test_shared_audio_receiving_requires_a_selected_candidate_with_known_mod():
+    sibling = _port_rec(1741289345000, "至難", _PORT_A.replace("至難", "<b>至難</b>"), 3000)
+    parents = {"scene_2m31s.mp3": [sibling]}
+
+    def layout_matches(candidate, preferred, neighbours):
+        matches = _shared_audio_matches(
+            candidate,
+            parents,
+            window_ms=259_200_000,
+            min_len=6,
+            repair_rules=(),
+            strip_inline_enabled=False,
+            preferred_source_ids=preferred,
+            neighbour_set=neighbours,
+            key_cache={},
+            layout_cache={},
+        )
+        return [m for m in matches if m.layout_differs]
+
+    candidate = _port_rec(
+        1741289433540, "たどり着く", _PORT_B.replace("たどり着く", "<b>たどり着く</b>"), 1000
+    )
+    # Neither selected nor an added neighbour: no receiving direction exists.
+    assert not layout_matches(candidate, frozenset(), frozenset())
+    # Selected, but its mod is unknown (0): newer cannot be established.
+    cand_unknown_mod = _port_rec(
+        1741289433540, "たどり着く", _PORT_B.replace("たどり着く", "<b>たどり着く</b>"), 0
+    )
+    assert not layout_matches(cand_unknown_mod, frozenset({cand_unknown_mod.note_id}), frozenset())
 
 
 def test_mixed_form_candidates_cover_trailing_kana_spelling():

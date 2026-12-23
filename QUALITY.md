@@ -462,8 +462,12 @@ first, with the reason.
   `test_selected_card_ports_formatting_and_speakers_to_same_audio_neighbours`,
   `test_selected_card_receives_formatting_from_newer_same_audio_sibling`,
   `test_both_selected_cards_port_formatting_from_the_newer_one`,
-  `test_selected_card_receiving_is_refused_when_newer_siblings_disagree` and
-  `test_selected_card_receiving_requires_a_strictly_newer_source`.
+  `test_selected_card_receiving_is_refused_when_newer_siblings_disagree`,
+  `test_selected_card_receiving_requires_a_strictly_newer_source`,
+  `test_receiving_source_beats_older_layout_majority_carrying_a_payload`,
+  `test_receiving_picks_the_newest_of_two_newer_siblings_sharing_a_layout`,
+  `test_receiving_from_a_far_sibling_is_trusted_as_exact_text` and
+  `test_shared_audio_receiving_requires_a_selected_candidate_with_known_mod`.
   The morphological anchor's reading clause mirrors `_is_morph_match` (token
   reading equals the card's reading **and** a kanji is shared with the
   `Expression` — never reading-only): an alternate spelling whose lemma is

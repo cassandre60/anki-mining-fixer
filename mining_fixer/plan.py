@@ -297,6 +297,10 @@ def _shared_audio_matches(
         and candidate.note_id not in neighbour_set
         and candidate.mod > 0
     )
+    if receiving:
+        # The post-loop resolution compares against the candidate layout;
+        # computing it here keeps that branch free of a sentinel check.
+        c_layout = _effective_layout_key(candidate, repair_rules, layout_cache)
     for filename in own_audio:
         for parent in audio_parents.get(filename, ()):
             if parent.note_id == candidate.note_id or parent.note_id in seen:
@@ -348,8 +352,6 @@ def _shared_audio_matches(
     if newer_siblings:
         layouts = {layout for _parent, _gap, layout in newer_siblings}
         if len(layouts) == 1:
-            if c_layout is None:
-                c_layout = _effective_layout_key(candidate, repair_rules, layout_cache)
             (only_layout,) = layouts
             if only_layout != c_layout:
                 parent, gap_ms, _layout = min(
