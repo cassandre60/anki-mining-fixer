@@ -337,13 +337,15 @@ class BatchDialog(QDialog):
         parts = [preview.scope_label] if preview.scope_label else []
         breakdown = detection_breakdown(report)
         if breakdown:
-            parts.append(f"detected: {breakdown}")
+            parts.append(f"detected in own fields: {breakdown}")
         informational = detection_breakdown(report, INFORMATIONAL_CATEGORIES)
         if informational:
-            parts.append(f"also detected (needs a sibling): {informational}")
+            parts.append(
+                f"also detected in own fields (fixable only with a sibling): {informational}"
+            )
         clean = report.total - report.any_flagged - report.opted_out
         if clean:
-            parts.append(f"{clean} with no detected issues")
+            parts.append(f"{clean} with no issues in their own fields")
         if report.opted_out:
             parts.append(f"{report.opted_out} opted out")
         neighbours = tuple(getattr(preview, "neighbours", ()) or ())
