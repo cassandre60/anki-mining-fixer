@@ -1142,8 +1142,8 @@ def test_layout_cleanliness_partial_order_dominates_without_cycles():
     assert layout_cleanliness("文<b>です</b><br>次") == layout_cleanliness("文です<br>次")
     # HTML entities in the visible line decode before space counting.
     assert layout_cleanliness("A&nbsp;B<br>い") == (1, 1, 1)
-    # Half-width katakana + voiced mark cluster maps to one folded character.
-    assert extract_formatted_slice("ｶﾞ<br>あ", "ガ") == "ｶﾞ"
+    # Half-width katakana + voiced mark clusters map to folded characters.
+    assert extract_formatted_slice("ｶﾞｷﾞｸﾞ！<br>あいう", "ガギグ") == "ｶﾞｷﾞｸﾞ"
 
 
 def test_extract_formatted_ruby_slice_keeps_annotations_and_rejects_bad_shape():
@@ -1165,9 +1165,9 @@ def test_extract_formatted_ruby_slice_keeps_annotations_and_rejects_bad_shape():
     assert extract_formatted_ruby_slice("（ 鬼[おに）あいう", target_key) is None
     assert extract_formatted_ruby_slice(donor_ruby, "存在しない文章") is None
     # A slice ending on an annotated character keeps its closing bracket.
-    assert extract_formatted_ruby_slice("漢字[かんじ]<br>あいう", "漢字") == "漢字[かんじ]"
+    assert extract_formatted_ruby_slice("漢字[かんじ]！<br>あいう", "漢字") == "漢字[かんじ]"
     # Ruby entities decode for matching while the raw slice stays verbatim.
-    assert extract_formatted_ruby_slice("A&amp;B[あ]<br>x", "A&B") == "A&amp;B[あ]"
+    assert extract_formatted_ruby_slice("A&amp;B[あ]！<br>x", "A&B") == "A&amp;B[あ]"
     assert extract_formatted_ruby_slice("&", "&") == "&"
     assert extract_formatted_ruby_slice("<b>あ[あ]</b>", "あ") == "あ[あ]"
     assert extract_formatted_ruby_slice("漢字[かんじ", "漢字") is None
