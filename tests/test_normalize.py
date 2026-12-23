@@ -1147,6 +1147,7 @@ def test_layout_cleanliness_partial_order_dominates_without_cycles():
     from mining_fixer.normalize import _text_clusters
 
     assert _text_clusters("あﾞ", 0, 2) == [("あ", 0, 1), ("ﾞ", 1, 2)]
+    assert _text_clusters("ｶ", 0, 1) == [("ｶ", 0, 1)]
 
 
 def test_extract_formatted_ruby_slice_keeps_annotations_and_rejects_bad_shape():

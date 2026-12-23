@@ -1364,18 +1364,22 @@ def _raw_spans_for_ruby(text: str) -> list[tuple[str, int, int]] | None:
     while index < length:
         char = text[index]
         if char == "[":
-            close = text.find("]", index)
-            if close == -1:
+            try:
+                close = text.index("]", index)
+            except ValueError:
                 return None
             if spans:
                 previous_char, previous_start, _previous_end = spans[-1]
                 spans[-1] = (previous_char, previous_start, close + 1)
-            index = close + 1
+            index = close
+            index += 1
         elif char == "<":
-            close = text.find(">", index)
-            if close == -1:
+            try:
+                close = text.index(">", index)
+            except ValueError:
                 return None
-            index = close + 1
+            index = close
+            index += 1
         elif char == "&":
             match = _ENTITY_TOKEN_RE.match(text, index)
             if match is None:
