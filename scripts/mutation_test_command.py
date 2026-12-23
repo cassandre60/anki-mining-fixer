@@ -39,6 +39,13 @@ MODULE_TESTS = {
 }
 
 
+FOCUS_EXPRESSIONS = {
+    "mining_fixer/normalize.py": "slice_formatting or extract_formatted or layout_cleanliness",
+    "mining_fixer/plan.py": "slice_formatting or selecting_cleaner",
+    "mining_fixer/report.py": "",
+}
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print("usage: mutation_test_command.py <base-ref>", file=sys.stderr)
@@ -63,6 +70,24 @@ def main(argv: list[str]) -> int:
     if not tests:
         print("python -m pytest -q -x")
         return 0
+    if changed and all(path in FOCUS_EXPRESSIONS for path in changed):
+        terms: set[str] = set()
+        for path in changed:
+            terms.update(
+                term.strip() for term in FOCUS_EXPRESSIONS[path].split(" or ") if term.strip()
+            )
+        if terms:
+            # Fast focused subset for the slice-formatting modules; the full
+            # suite still runs in the Test suite step above.
+            ordered = ["tests/test_normalize.py", "tests/test_plan.py"]
+            print(
+                "python -m pytest -q -x "
+                + " ".join(ordered)
+                + ' -k "'
+                + " or ".join(sorted(terms))
+                + '"'
+            )
+            return 0
     # test_addon_load.py purges and re-imports the add-on package; existing
     # test_plan ordering relies on it running first.
     ordered = ["tests/test_addon_load.py", *sorted(tests - {"tests/test_addon_load.py"})]

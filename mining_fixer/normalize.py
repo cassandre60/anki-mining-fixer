@@ -1329,7 +1329,8 @@ def _text_clusters(text: str, start: int, end: int) -> list[tuple[str, int, int]
     clusters: list[tuple[str, int, int]] = []
     index = start
     while index < end:
-        next_index = index + 1
+        next_index = index
+        next_index += 1
         if (
             text[index] in _HALFWIDTH_KATAKANA
             and next_index < end
@@ -1385,7 +1386,8 @@ def _raw_spans_for_ruby(text: str) -> list[tuple[str, int, int]] | None:
                 spans.append((html.unescape(match.group(0)), index, match.end()))
                 index = match.end()
         else:
-            next_index = index + 1
+            next_index = index
+            next_index += 1
             if (
                 char in _HALFWIDTH_KATAKANA
                 and next_index < length

@@ -1144,6 +1144,9 @@ def test_layout_cleanliness_partial_order_dominates_without_cycles():
     assert layout_cleanliness("A&nbsp;B<br>い") == (1, 1, 1)
     # Half-width katakana + voiced mark clusters map to folded characters.
     assert extract_formatted_slice("ｶﾞｷﾞｸﾞ！<br>あいう", "ガギグ") == "ｶﾞｷﾞｸﾞ"
+    from mining_fixer.normalize import _text_clusters
+
+    assert _text_clusters("あﾞ", 0, 2) == [("あ", 0, 1), ("ﾞ", 1, 2)]
 
 
 def test_extract_formatted_ruby_slice_keeps_annotations_and_rejects_bad_shape():
