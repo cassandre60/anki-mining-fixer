@@ -55,6 +55,7 @@ from mining_fixer.plan import (
     _placeable_bold_candidates,
     _retarget_bold,
     _ruby_repair_write,
+    _scene_writes_for,
     _shared_audio_matches,
     _single_bold,
     build_plan,
@@ -620,10 +621,15 @@ def test_selected_card_receiving_requires_a_strictly_newer_source():
 def test_selected_card_receiving_from_an_older_sibling_ships_unchecked():
     # Owner report 2026-12-23, second act: today's applies bumped the broken
     # card's mod past the reference's, so the strict-newer tier refused and
-    # the reviewer said "nothing to fix". The unique other layout is now
-    # offered demoted (unchecked, badged) instead of erased.
+    # the reviewer said "nothing to fix". The unique other layout is offered
+    # (badged) instead of erased; with a competing payload group it diverges
+    # unchecked. The trusted sole-group case ships checked instead — see
+    # test_selected_card_receiving_from_an_older_sibling_ships_checked.
     older_other = _port_rec(1741289360000, "仕事", _PORT_A.replace("仕事", "<b>仕事</b>"), 400)
     source, target, records = _layout_scene(source_mod=500, extra_newer=older_other)
+    for record in records:
+        if record.note_id in (1741289400000, 1741289450000):
+            record.fields["Translation"] = "訳文テキスト"
     expanded = expand_scope_with_neighbours(records, CFG, [target.note_id])
     neighbours = [nid for nid in expanded if nid != target.note_id]
     plan = build_plan(records, CFG, scope_note_ids=expanded, neighbour_note_ids=neighbours)
@@ -636,6 +642,96 @@ def test_selected_card_receiving_from_an_older_sibling_ships_unchecked():
     ruby = [w for w in plan.writes if w.note_id == target.note_id and w.field == FURIGANA_FIELD]
     assert len(ruby) == 1
     assert not ruby[0].default_checked
+
+
+def test_selected_card_receiving_from_an_older_sibling_ships_checked():
+    # Third act of the same report: unchecked rows are invisible to the
+    # reviewer/batch paths. The candidate is the card the user pointed at,
+    # so a trusted receiving group ships checked (badged) instead — every
+    # surface still previews the exact old -> new before writing.
+    older_other = _port_rec(1741289360000, "仕事", _PORT_A.replace("仕事", "<b>仕事</b>"), 400)
+    source, target, records = _layout_scene(source_mod=500, extra_newer=older_other)
+    expanded = expand_scope_with_neighbours(records, CFG, [target.note_id])
+    neighbours = [nid for nid in expanded if nid != target.note_id]
+    plan = build_plan(records, CFG, scope_note_ids=expanded, neighbour_note_ids=neighbours)
+    sent = [w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"]
+    assert len(sent) == 1
+    assert sent[0].default_checked
+    assert sent[0].source_note_id == source.note_id
+    assert "ports-scene-formatting" in sent[0].badges
+    assert "neighbour-modified-more-recently" in sent[0].badges
+    ruby = [w for w in plan.writes if w.note_id == target.note_id and w.field == FURIGANA_FIELD]
+    assert len(ruby) == 1
+    assert ruby[0].default_checked
+
+
+def test_receiving_port_is_stable_across_fixpoint_passes():
+    # Owner report 2026-12-23, fourth act (run log 13:51): pass 1 ported the
+    # target to the reference layout, then the fixpoint's second pass —
+    # every card preferred — pulled it back to the majority layout, so the
+    # apply oscillated and landed nowhere. The demoted tier must anchor at
+    # the earliest-created sibling's layout, which no pass can flip.
+    older_other = _port_rec(1741289360000, "仕事", _PORT_A.replace("仕事", "<b>仕事</b>"), 400)
+    # Source mod sits between target (1000) and the pass-1 bump: pass 1 takes
+    # the checked tier for the target and leaves the source itself untouched
+    # (its reverse port is filtered upstream), exactly as in the live run.
+    source, target, records = _layout_scene(source_mod=1500, extra_newer=older_other)
+    expanded = expand_scope_with_neighbours(records, CFG, [target.note_id])
+    neighbours = [nid for nid in expanded if nid != target.note_id]
+    plan = build_plan(records, CFG, scope_note_ids=expanded, neighbour_note_ids=neighbours)
+    applied = []
+    for record in records:
+        fields = dict(record.fields)
+        touched = False
+        for write in plan.writes:
+            if write.note_id == record.note_id and write.default_checked and write.field in fields:
+                fields[write.field] = write.new_value
+                touched = True
+        applied.append(
+            rec(record.note_id, fields, tags=record.tags, mod=9000 if touched else record.mod)
+        )
+    target_after = next(r for r in applied if r.note_id == target.note_id)
+    assert "なしで試験会場へ<br>" in target_after.get("Sentence")
+
+    # Second pass (the fixpoint replan: fixed scope, no neighbours) must not
+    # revert the target, and a fresh apply on the settled state writes none.
+    pass2 = build_plan(applied, CFG, scope_note_ids=expanded, neighbour_note_ids=())
+    assert not [w for w in pass2.writes if w.note_id == target.note_id and w.field == "Sentence"]
+    expanded2 = expand_scope_with_neighbours(applied, CFG, [target.note_id])
+    neighbours2 = [nid for nid in expanded2 if nid != target.note_id]
+    again = build_plan(applied, CFG, scope_note_ids=expanded2, neighbour_note_ids=neighbours2)
+    assert not [w for w in again.writes if w.note_id == target.note_id and w.field == "Sentence"]
+
+
+def test_neighbour_layout_port_from_older_source_ships_unchecked():
+    # _scene_writes_for owns the mod demotion: a layout match from an older
+    # preferred parent onto a neighbour candidate (shape 3) stays unchecked
+    # there, unlike a receiving port for the selected card itself.
+    parent = _port_rec(1741289345000, "至難", _PORT_A.replace("至難", "<b>至難</b>"), 500)
+    candidate = _port_rec(
+        1741289433540, "たどり着く", _PORT_B.replace("たどり着く", "<b>たどり着く</b>"), 1000
+    )
+    match = SceneMatch(
+        parent=parent,
+        tier_gap_ms=88540,
+        exact_equal=True,
+        boundary_ok=True,
+        fillable=0,
+        fill_payload=(),
+        layout_differs=True,
+    )
+    writes, reason = _scene_writes_for(
+        candidate,
+        [match],
+        CFG,
+        preferred_source_ids=frozenset({parent.note_id}),
+        neighbour_set=frozenset({candidate.note_id}),
+    )
+    assert reason is None
+    sent = [w for w in writes if w.field == "Sentence"]
+    assert len(sent) == 1
+    assert not sent[0].default_checked
+    assert "neighbour-modified-more-recently" in sent[0].badges
 
 
 def test_receiving_is_a_no_op_when_newer_sibling_shares_the_candidate_layout():
