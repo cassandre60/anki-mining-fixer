@@ -88,7 +88,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 23
+PLAN_VERSION = 24
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -276,10 +276,10 @@ def _shared_audio_matches(
        1741289433540): applying to the broken card itself must inherit the
        hand-corrected layout. Checked when every strictly newer sibling
        agrees on one layout; when no sibling is newer, the unique other
-       layout is still offered — demoted unchecked by the ``mod`` guard in
-       ``_scene_writes_for`` when its card was edited before the candidate
-       (an apply that bumped the broken card's ``mod`` past the reference's
-       must not make the port vanish entirely) — but only when the
+       layout is still offered (checked when its group is trusted, badged
+       by the ``mod`` guard in ``_scene_writes_for``; an apply that bumped
+       the broken card's ``mod`` past the reference's must not make the
+       port vanish entirely) — but only when the
        candidate's own layout is shared with another sibling: a
        unique-layout candidate is presumably the reference itself and never
        receives in reverse. Disagreeing layouts at the applicable tier are
@@ -2997,8 +2997,16 @@ def _scene_writes_for(
             if layout_differs:
                 badges.append("ports-scene-formatting")
                 if parent.mod > 0 and candidate.mod > 0 and parent.mod < candidate.mod:
-                    checked = False
                     badges.append("neighbour-modified-more-recently")
+                    # A receiving (shape 4) port ships checked despite the
+                    # older source when its group is trusted: the candidate
+                    # is the card the user pointed at, and every surface
+                    # previews the exact write before applying (owner report
+                    # 2026-12-23, third act — unchecked rows are invisible to
+                    # the reviewer/batch paths and read as "nothing to fix").
+                    # Neighbour ports (shape 3) keep the demotion.
+                    if parent.note_id not in layout_receiving_sources:
+                        checked = False
             if unique_anchor:
                 child_body = anchor
                 new_sentence, bold_badge = _retarget_bold(

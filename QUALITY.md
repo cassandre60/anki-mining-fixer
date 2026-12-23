@@ -457,13 +457,19 @@ first, with the reason.
   When no sibling is newer — including when an apply that wrote other
   fields bumped the broken card's `mod` past its reference's, the second
   act of the same report, where the strict-newer tier alone again said
-  "nothing to fix" — the unique other layout is offered demoted
-  (unchecked, `neighbour-modified-more-recently`) instead of erased, but
-  only when the candidate's own layout is shared with another sibling: a
-  unique-layout candidate is presumably the reference itself and never
-  receives in reverse. Disagreeing layouts at the applicable tier refuse
-  the port, and an equal-`mod` source stays divergent against a competing
-  payload group. Paired `Sentence (furigana)` must match both
+  "nothing to fix" — the unique other layout is offered instead of
+  erased, but only when the candidate's own layout is shared with
+  another sibling: a unique-layout candidate is presumably the reference
+  itself and never receives in reverse. The receiving port ships
+  **checked** (badged `neighbour-modified-more-recently`) when its source
+  group is trusted — the candidate is the card the user pointed at and
+  every surface previews the exact write before applying; unchecked it
+  was invisible to the reviewer/batch paths and read as "nothing to
+  fix" (third act of the same report). A competing group still diverges
+  unchecked, and neighbour ports keep the `mod` demotion. Disagreeing
+  layouts at the applicable tier refuse the port, and an equal-`mod`
+  source stays divergent against a competing payload group. Paired
+  `Sentence (furigana)` must match both
   base text and line-break layout (`furigana_format_matches`) before being
   copied, else it is regenerated in the same pass.
   Verified by `test_expansion_inherits_hand_corrected_sentence_when_cloze_body_empty`,
@@ -476,7 +482,7 @@ first, with the reason.
   `test_receiving_picks_the_newest_of_two_newer_siblings_sharing_a_layout`,
   `test_receiving_from_a_far_sibling_is_trusted_as_exact_text`,
   `test_shared_audio_receiving_requires_a_selected_candidate_with_known_mod`,
-  `test_selected_card_receiving_from_an_older_sibling_ships_unchecked`,
+  `test_selected_card_receiving_from_an_older_sibling_ships_checked`,
   `test_selected_card_receiving_refuses_two_older_layouts`,
   `test_receiving_is_a_no_op_when_newer_sibling_shares_the_candidate_layout` and
   `test_equal_mod_receiving_stays_divergent_against_a_payload_majority`.
