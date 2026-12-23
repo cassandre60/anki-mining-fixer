@@ -131,5 +131,12 @@
     "original": ">",
     "replacement": ">=",
     "reason": "with a single agreement group the write is never divergent (divergence also requires len(groups) > 1) and the corroborated badge likewise requires more than one group; setting corroborated earlier changes nothing observable"
+  },
+  {
+    "file": "mining_fixer/plan.py",
+    "line": 382,
+    "original": "<",
+    "replacement": "<=",
+    "reason": "sibling_layouts excludes the candidate itself, so a sibling note_id never equals candidate.note_id; <= is identical to <"
   }
 ]

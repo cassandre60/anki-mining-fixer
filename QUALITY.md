@@ -452,28 +452,26 @@ first, with the reason.
   more recently edited sibling. The selected card itself also receives that
   layout from a same-audio sibling (owner report 2026-12-23, cards
   1741289345884 -> 1741289433540: applying to the broken card inherited
-  nothing, because the port only flowed selected -> neighbour). Checked
-  when every sibling edited *strictly after* it agrees on one layout.
-  When no sibling is newer — including when an apply that wrote other
-  fields bumped the broken card's `mod` past its reference's, the second
-  act of the same report, where the strict-newer tier alone again said
-  "nothing to fix" — the unique other layout is offered instead of
-  erased, but only when the candidate's own layout is shared with
-  another sibling: a unique-layout candidate is presumably the reference
-  itself and never receives in reverse. The receiving port ships
-  **checked** (badged `neighbour-modified-more-recently`) when its source
-  group is trusted — the candidate is the card the user pointed at and
-  every surface previews the exact write before applying; unchecked it
-  was invisible to the reviewer/batch paths and read as "nothing to
-  fix" (third act of the same report). A competing group still diverges
-  unchecked, and neighbour ports keep the `mod` demotion. The demoted
-  tier anchors at the earliest-created sibling's layout (the first card
-  mined from a scene): note ids never change, so fixpoint passes cannot
-  oscillate — an unanchored unique-other rule ported the card in pass 1
-  and pulled it back in pass 2, landing nowhere (fourth act of the same
-  report, run log 2026-12-23 13:51). Disagreeing layouts at the
-  applicable tier refuse the port, and an equal-`mod` source stays
-  divergent against a competing payload group. Paired
+  nothing, because the port only flowed selected -> neighbour). The
+  earliest-created sibling of the scene (the first card mined from it) is
+  its layout anchor: note ids never change, so fixpoint passes cannot
+  oscillate, and outlier layouts on later siblings (an inconsistent dump)
+  cannot outvote the reference (owner report 2026-12-23, fifth act: a
+  third outlier layout on 無しで made the unique-other guard refuse the
+  port and the card again reported "nothing to fix"). Checked tier first:
+  when every sibling edited *strictly after* the candidate agrees on one
+  layout different from its own, that layout is offered; disambiguating
+  newer edits are never ignored. Otherwise the anchor layout is offered
+  when it differs from the candidate's; a candidate that is itself the
+  earliest-created card never receives in reverse. The receiving port
+  ships **checked** (badged `neighbour-modified-more-recently` when the
+  anchor is older) when its source group is trusted — the candidate is
+  the card the user pointed at and every surface previews the exact write
+  before applying; unchecked it was invisible to the reviewer/batch paths
+  and read as "nothing to fix" (third act). A competing payload group
+  still diverges unchecked, and neighbour ports keep the `mod` demotion.
+  An equal-`mod` source stays divergent against a competing payload
+  group. Paired
   `Sentence (furigana)` must match both
   base text and line-break layout (`furigana_format_matches`) before being
   copied, else it is regenerated in the same pass.
@@ -498,8 +496,9 @@ first, with the reason.
   sentence write ships unchecked (`stale-fragment-furigana-risk`). Disagreeing
   cleaner donors are reported (`scene slice layouts disagree — left alone`),
   never guessed; an explicitly selected source wins. Scope expansion adds
-  shorter-audio neighbours whose overlap would be ported (`SliceParentIndex`
-  matches speaker-tag-agnostically), so one Apply from the cleaned card fixes
+  shorter-audio neighbours whose overlap would be ported (a speaker-tag-
+  agnostic projected `SceneParentIndex` matches them), so one Apply from the
+  cleaned card fixes
   them too; cleanliness dominance is strict and acyclic, so a second Apply is
   a no-op (Q-A2).
   Verified by `test_expansion_inherits_hand_corrected_sentence_when_cloze_body_empty`,
@@ -526,8 +525,9 @@ first, with the reason.
   `test_slice_formatting_places_bold_when_target_has_none`,
   `test_selecting_cleaner_donor_expands_scope_to_shorter_audio_neighbours`,
   `test_extract_formatted_slice_*`, `test_layout_cleanliness_*`,
-  `test_extract_formatted_ruby_slice_*`, and
-  `test_slice_parent_index_*`.
+  `test_extract_formatted_ruby_slice_*`,
+  `test_earliest_created_sibling_anchors_layout_against_an_outlier` and
+  `test_earliest_created_card_never_receives_layout_in_reverse`.
   The morphological anchor's reading clause mirrors `_is_morph_match` (token
   reading equals the card's reading **and** a kanji is shared with the
   `Expression` — never reading-only): an alternate spelling whose lemma is

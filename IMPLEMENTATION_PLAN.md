@@ -1032,7 +1032,7 @@ below, never as silent scope creep inside a coding session.
 
 - **T72 — Slice formatting porting across overlapping scene clips (owner
   report 2026-12-21 / 2026-12-23, cards 1742216763802 / 1742216792268;
-  `PLAN_VERSION` 25→26).** A card mined from a shorter `Sentence Audio` clip
+  `PLAN_VERSION` 26→27).** A card mined from a shorter `Sentence Audio` clip
   keeps its own audio (Q-D16 forbids expanding it onto a longer block), so a
   longer neighbour cleaned by hand (merged lines, no padding spaces, speaker
   tags added) never reached it. `normalize.extract_formatted_slice` now
@@ -1046,7 +1046,7 @@ below, never as silent scope creep inside a coding session.
   its audio/picture/source, copies a matching donor ruby slice or lets the
   ruby tier regenerate (`ruby-will-be-regenerated`) / guards stale ruby; user
   ruby context blocks it; disagreeing donors are reported, never guessed.
-  `matching.SliceParentIndex` (speaker-tag-agnostic) finds the donor even
+  A speaker-tag-agnostic projected `SceneParentIndex` finds the donor even
   after speaker tags were added, and `expand_scope_with_neighbours` adds
   shorter-audio neighbours whose overlap would be ported, so one Apply from
   the cleaned card fixes them too. QUALITY Q-D16 and TEST_STRATEGY amended;
