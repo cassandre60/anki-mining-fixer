@@ -2787,7 +2787,7 @@ def _slice_formatting_writes_for(
     ]
     if len(preferred_groups) == 1:
         chosen = preferred_groups[0]
-    elif len(preferred_groups) > 1:
+    elif preferred_groups:
         return [], "scene slice layouts disagree — left alone"
     elif len(groups) == 1:
         chosen = next(iter(groups))
@@ -2805,8 +2805,6 @@ def _slice_formatting_writes_for(
         key=lambda item: (abs(item[0].note_id - target.note_id), item[0].note_id),
     )
     gap_ms = abs(donor.note_id - target.note_id)
-    if new_sentence == sentence and (not new_ruby or new_ruby == current_ruby):
-        return [], None
     context_badges = [
         f"source-note:{donor.note_id}",
         f"added-gap:{gap_ms / 3_600_000:.1f}h",

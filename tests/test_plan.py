@@ -7181,3 +7181,430 @@ def test_selecting_cleaner_donor_expands_scope_to_shorter_audio_neighbours():
         morph_tokenizer=lambda _text: [],
     )
     assert not again.writes
+
+
+def test_slice_formatting_helper_guards_and_private_writes():
+    from dataclasses import replace
+
+    from mining_fixer.plan import (
+        _ruby_user_context_present,
+        _slice_formatting_improves,
+        _slice_formatting_writes_for,
+    )
+
+    rules = tuple(_SLICE_RULES)
+    target = _slice_target()
+    donor = _slice_donor(ruby=_SLICE_DONOR_RUBY_MATCHING)
+
+    # _slice_formatting_improves branches.
+    assert _slice_formatting_improves(target, donor, rules)
+    assert not _slice_formatting_improves(rec(1, {"Sentence": ""}), donor, rules)
+    assert not _slice_formatting_improves(target, rec(2, {"Sentence": ""}), rules)
+    inline_target = rec(3, {"Sentence": "本町(ほんちゅう)通り"})
+    assert not _slice_formatting_improves(inline_target, donor, rules)
+    inline_donor = rec(4, {"Sentence": "前 本町(ほんちゅう)通り 後"})
+    assert not _slice_formatting_improves(target, inline_donor, rules)
+    assert not _slice_formatting_improves(rec(5, {"Sentence": "あい"}), donor, rules)
+    assert not _slice_formatting_improves(
+        rec(6, {"Sentence": _SLICE_TARGET_SENTENCE}),
+        rec(7, {"Sentence": _SLICE_TARGET_SENTENCE}),
+        rules,
+    )
+    assert not _slice_formatting_improves(
+        target, rec(8, {"Sentence": "まったく別の長い文章です"}), rules
+    )
+    dirty_donor = _slice_donor(
+        sentence=_SLICE_TARGET_SENTENCE.replace("<b>人びと</b>", "人びと").replace(
+            "くるしめる", "<b>くるしめる</b>"
+        ),
+        ruby=_SLICE_TARGET_RUBY,
+    )
+    assert not _slice_formatting_improves(target, dirty_donor, rules)
+
+    # _ruby_user_context_present branches.
+    assert not _ruby_user_context_present("", "文")
+    assert not _ruby_user_context_present("あいう", "あいう")
+    assert not _ruby_user_context_present("（鬼）あいう", "（鬼）あいう")
+    assert _ruby_user_context_present("（鬼）あいう", "あいう")
+    assert _ruby_user_context_present("！あいう", "あいう")
+
+    from mining_fixer.normalize import norm_sentence_match, strip_speaker_tags_from_key
+
+    def run(
+        card,
+        donors,
+        *,
+        preferred=frozenset(),
+        ruby_available=False,
+    ):
+        projected = {
+            d.note_id: replace(
+                d,
+                fields={
+                    **d.fields,
+                    "Sentence": strip_speaker_tags_from_key(norm_sentence_match(d.get("Sentence"))),
+                },
+            )
+            for d in donors
+            if d.notetype_id == card.notetype_id
+        }
+        kwargs = {
+            "window_ms": 3 * 86_400_000,
+            "min_len": 6,
+            "repair_rules": rules,
+            "cache": {},
+            "morph_tokenizer": None,
+            "parent_index": None,
+            "preferred_source_ids": preferred,
+            "ruby_regeneration_available": ruby_available,
+            "slice_parent_index": SceneParentIndex.from_parents(projected, None),
+        }
+        return _slice_formatting_writes_for(
+            card, {d.note_id: d for d in donors}, _slice_cfg(), **kwargs
+        )
+
+    # Early guards.
+    assert run(rec(10, {"Sentence": ""}), [donor]) == ([], None)
+    no_audio = replace(target, fields={**target.fields, "Sentence Audio": ""})
+    assert run(no_audio, [donor]) == ([], None)
+    word_media = replace(
+        target, fields={**target.fields, "Sentence Audio": "[sound:yomitan_audio.mp3]"}
+    )
+    assert run(word_media, [donor]) == ([], None)
+    inline_card = replace(target, fields={**target.fields, "Sentence": "本町(ほんちゅう)通り"})
+    assert run(inline_card, [donor]) == ([], None)
+    context_ruby = "（ 桃太郎[ももたろう]）" + target.get(FURIGANA_FIELD)
+    context_card = replace(target, fields={**target.fields, FURIGANA_FIELD: context_ruby})
+    assert run(context_card, [donor]) == ([], None)
+
+    # Wrong-note-type donor is skipped.
+    wrong_type = replace(donor, notetype_id=2)
+    assert run(target, [wrong_type]) == ([], None)
+
+    # Stale ruby (donor ruby layout differs from the new sentence): unchecked
+    # without an engine, ruby-will-be-regenerated with one.
+    bad_ruby = _SLICE_DONOR_RUBY_MATCHING.replace("ど、どうか", "ど、<br>どうか", 1)
+    bad_ruby_donor = _slice_donor(ruby=bad_ruby)
+    writes, warning = run(target, [bad_ruby_donor])
+    assert warning is None
+    assert len(writes) == 1
+    assert writes[0].field == "Sentence"
+    assert not writes[0].default_checked
+    assert "stale-fragment-furigana-risk" in writes[0].badges
+    assert not any(w.field == FURIGANA_FIELD for w in writes)
+    writes_regen, _ = run(target, [bad_ruby_donor], ruby_available=True)
+    assert writes_regen[0].default_checked
+    assert "ruby-will-be-regenerated" in writes_regen[0].badges
+
+    # Matching donor ruby slice + tags/id badges on the real-shaped pair.
+    writes_real, _ = run(target, [donor])
+    sentence_real = writes_real[0]
+    assert sentence_real.default_checked
+    assert sentence_real.group_id == f"scene-{target.note_id}-{donor.note_id}"
+    assert "added-gap:0.0h" in sentence_real.badges
+    assert sentence_real.source_note_id == donor.note_id
+
+    # Group agreement and donor selection.
+    target2 = _slice_card(
+        1000,
+        "二",
+        "に",
+        "二[に]",
+        "一。　<br><b>二</b>。　<br>三。　<br>四。",
+        "",
+        "t.mp3",
+    )
+    donor_a = _slice_card(
+        1100,
+        "一",
+        "いち",
+        "一[いち]",
+        "（鬼）一。<br>二。三。四。<br>五。",
+        "",
+        "a.mp3",
+    )
+    donor_a2 = replace(donor_a, note_id=1200)
+    donor_b = _slice_card(
+        1300,
+        "三",
+        "さん",
+        "三[さん]",
+        "（桃太郎）一。二。<br>三。四。<br>六。",
+        "",
+        "b.mp3",
+    )
+    # Two agreeing donors corroborate one layout against a single divergent one.
+    chosen, _ = run(target2, [donor_a, donor_a2, donor_b])
+    assert chosen
+    assert chosen[0].source_note_id in (donor_a.note_id, donor_a2.note_id)
+    assert "（鬼）" in chosen[0].new_value
+    # Preferred source wins inside the agreeing group.
+    preferred, _ = run(target2, [donor_a, donor_a2], preferred=frozenset({donor_a2.note_id}))
+    assert preferred[0].source_note_id == donor_a2.note_id
+    # Closer donor (by absolute note-id gap) wins when both are before target.
+    early_a = replace(donor_a, note_id=100)
+    early_b = replace(donor_a, note_id=200)
+    closest, _ = run(target2, [early_a, early_b])
+    assert closest[0].source_note_id == 200
+    # Two preferred groups disagreeing stay blocked.
+    divergent, warning = run(
+        target2,
+        [donor_a, donor_a2, donor_b],
+        preferred=frozenset({donor_a.note_id, donor_b.note_id}),
+    )
+    assert divergent == []
+    assert warning == "scene slice layouts disagree — left alone"
+
+
+def test_slice_formatting_expand_scope_rule_filter_and_boundaries(monkeypatch):
+    from dataclasses import replace
+
+    from mining_fixer import plan as plan_module
+
+    captured = []
+
+    def fake_true(target, donor, rules):
+        captured.append(rules)
+        return True
+
+    monkeypatch.setattr(plan_module, "_slice_formatting_improves", fake_true)
+
+    donor = _slice_donor()
+    target = _slice_target()
+    cfg_true = _slice_cfg(
+        sentence_repair_rules=[
+            "strip-arrows",
+            "strip-inline-readings",
+            "unknown-rule",
+            "strip-nbsp",
+        ]
+    )
+    cfg_true.pop("batch_strip_inline_readings")
+    assert target.note_id in expand_scope_with_neighbours(
+        [target, donor], cfg_true, [donor.note_id]
+    )
+    assert captured[-1] == ("strip-arrows", "strip-inline-readings", "strip-nbsp")
+    cfg_false = _slice_cfg(
+        sentence_repair_rules=["strip-inline-readings", "strip-arrows"],
+        batch_strip_inline_readings=False,
+    )
+    assert target.note_id in expand_scope_with_neighbours(
+        [target, donor], cfg_false, [donor.note_id]
+    )
+    assert captured[-1] == ("strip-arrows",)
+
+    # Boundary cases for the empty-audio and differing-audio candidate branches.
+    def card(nid, sentence, audio):
+        return _slice_card(nid, "語", "ご", "語[ご]", sentence, "", audio)
+
+    def with_audio(record, value):
+        return replace(record, fields={**record.fields, "Sentence Audio": value})
+
+    selected = card(5000, "あいうえおか", "sel.mp3")
+    cfg = _slice_cfg(min_sentence_len=6)
+    exact_empty = with_audio(card(5001, "あいう", "x.mp3"), "")
+    short_empty = with_audio(card(5002, "あい", "x.mp3"), "")
+    other_empty = with_audio(card(5003, "かきく", "x.mp3"), "")
+    expanded = expand_scope_with_neighbours(
+        [selected, exact_empty, short_empty, other_empty], cfg, [selected.note_id]
+    )
+    assert expanded == [selected.note_id, exact_empty.note_id]
+
+    # Selected key too short for min_len rejects an otherwise-contained fragment.
+    tiny_sel = card(5100, "あいうえ", "sel2.mp3")
+    tiny_empty = with_audio(card(5101, "あいう", "x.mp3"), "")
+    assert expand_scope_with_neighbours([tiny_sel, tiny_empty], cfg, [tiny_sel.note_id]) == [
+        tiny_sel.note_id
+    ]
+
+    audio_exact = card(5201, "あいう", "other.mp3")
+    audio_same_len = card(5202, "あいうえおか", "other2.mp3")
+    audio_other = card(5203, "かきく", "other3.mp3")
+    expanded_audio = expand_scope_with_neighbours(
+        [selected, audio_exact, audio_same_len, audio_other], cfg, [selected.note_id]
+    )
+    assert expanded_audio == [selected.note_id, audio_exact.note_id]
+
+    # A candidate rejected by the layout-improvement check stays out.
+    refused = card(5204, "あいう", "other4.mp3")
+    monkeypatch.setattr(
+        plan_module,
+        "_slice_formatting_improves",
+        lambda target, donor, rules: target.note_id != refused.note_id,
+    )
+    assert expand_scope_with_neighbours([selected, refused], cfg, [selected.note_id]) == [
+        selected.note_id
+    ]
+
+
+def test_slice_formatting_build_plan_guards_and_indexing(monkeypatch):
+    from dataclasses import replace
+
+    from mining_fixer import plan as plan_module
+    from mining_fixer.plan import OP_EXPAND_SENTENCE, PlannedWrite
+
+    original_slice_writes = plan_module._slice_formatting_writes_for
+    donor = _slice_donor(ruby=_SLICE_DONOR_RUBY_MATCHING)
+    target = _slice_target()
+
+    # Scene propagation off: no slice helper call.
+    calls = []
+    monkeypatch.setattr(
+        plan_module,
+        "_slice_formatting_writes_for",
+        lambda *args, **kwargs: calls.append(kwargs) or ([], None),
+    )
+    build_plan(
+        [target, donor],
+        _slice_cfg(batch_scene_propagation=False),
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+    )
+    assert calls == []
+
+    # Sentence not replaceable: no slice helper call, and no slice indexing.
+    calls.clear()
+    indexing = []
+    original_from_parents = SceneParentIndex.from_parents
+
+    def tracking_from_parents(parents_by_id, cache=None):
+        indexing.append(len(parents_by_id))
+        return original_from_parents(parents_by_id, cache)
+
+    monkeypatch.setattr(SceneParentIndex, "from_parents", tracking_from_parents)
+    build_plan(
+        [target, donor],
+        _slice_cfg(scene_replace_fields=["Source"]),
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+    )
+    assert calls == []
+    assert indexing == []
+
+    # never_copy_fields carrying Sentence disables slice sentence replacement.
+    build_plan(
+        [target, donor],
+        _slice_cfg(never_copy_fields=["Sentence"]),
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+    )
+    assert calls == []
+
+    # Another gap lets the index build; has_slice_targets must still be true
+    # only for a replaceable non-empty scene-audio sentence.
+    def index_count(records, cfg, scope=None):
+        indexing.clear()
+        monkeypatch.setattr(
+            plan_module,
+            "_slice_formatting_writes_for",
+            lambda *args, **kwargs: ([], None),
+        )
+        build_plan(
+            records,
+            cfg,
+            scope_note_ids=scope or [r.note_id for r in records],
+            media_exists=lambda _name: True,
+        )
+        return len(indexing)
+
+    base_gap_card = _slice_card(6000, "語", "ご", "語[ご]", "別の文です。", "", "")
+    gap_card = replace(base_gap_card, fields={**base_gap_card.fields, "Picture": ""})
+    assert index_count([target, gap_card], _slice_cfg()) == 2
+    assert index_count([target, gap_card], _slice_cfg(scene_replace_fields=["Source"])) == 1
+    assert index_count([gap_card, donor], _slice_cfg(), [gap_card.note_id]) == 1
+    empty_sentence_gap = replace(
+        gap_card, fields={**gap_card.fields, "Sentence": "", "Sentence Audio": "[sound:a.mp3]"}
+    )
+    assert index_count([empty_sentence_gap, donor], _slice_cfg(), [gap_card.note_id]) == 1
+    no_audio_gap = replace(
+        gap_card, fields={**gap_card.fields, "Sentence Audio": "", "Picture": ""}
+    )
+    assert index_count([no_audio_gap, donor], _slice_cfg(), [gap_card.note_id]) == 1
+    word_audio_gap = replace(
+        gap_card,
+        fields={**gap_card.fields, "Sentence Audio": "[sound:yomitan_audio.mp3]"},
+    )
+    assert index_count([word_audio_gap, donor], _slice_cfg(), [gap_card.note_id]) == 1
+
+    # Existing checked Sentence write blocks the helper; a lone other-field
+    # checked write does not.
+    calls.clear()
+    monkeypatch.setattr(
+        plan_module,
+        "_slice_formatting_writes_for",
+        lambda *args, **kwargs: calls.append(kwargs) or ([], None),
+    )
+    sentence_row = PlannedWrite(
+        note_id=target.note_id,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=target.get("Sentence"),
+        new_value="（鬼）ど、どうか・・・\u3000いのちだけは、おたすけください!!",
+        default_checked=True,
+    )
+    monkeypatch.setattr(plan_module, "_scene_writes_for", lambda *a, **k: ([sentence_row], None))
+    gap_target = replace(target, fields={**target.fields, "Picture": ""})
+    build_plan(
+        [gap_target, donor],
+        _slice_cfg(),
+        scope_note_ids=[gap_target.note_id],
+        media_exists=lambda _name: True,
+    )
+    assert calls == []
+    other_row = replace(sentence_row, field="Picture", op=OP_FILL, old_value="")
+    monkeypatch.setattr(plan_module, "_scene_writes_for", lambda *a, **k: ([other_row], None))
+    build_plan(
+        [gap_target, donor],
+        _slice_cfg(),
+        scope_note_ids=[gap_target.note_id],
+        media_exists=lambda _name: True,
+    )
+    assert len(calls) == 1
+
+    # ruby_regeneration_available mirrors furigana_tier and generator presence.
+    calls.clear()
+    build_plan(
+        [target, donor],
+        _slice_cfg(batch_regenerate_furigana=False),
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        furigana_generator=_slice_engine,
+    )
+    assert calls and calls[0]["ruby_regeneration_available"] is False
+
+    # Divergent slice donors report the card label (empty Expression fallback).
+    target2 = _slice_card(
+        1000,
+        "二",
+        "に",
+        "二[に]",
+        "一。　<br><b>二</b>。　<br>三。　<br>四。",
+        "",
+        "t.mp3",
+    )
+    donor_one = _slice_card(
+        1100,
+        "一",
+        "いち",
+        "一[いち]",
+        "（鬼）一。<br>二。三。四。<br>五。",
+        "",
+        "a.mp3",
+    )
+    donor_two = _slice_card(
+        1200,
+        "三",
+        "さん",
+        "三[さん]",
+        "（桃太郎）一。二。<br>三。四。<br>六。",
+        "",
+        "b.mp3",
+    )
+    monkeypatch.setattr(plan_module, "_slice_formatting_writes_for", original_slice_writes)
+    plan = build_plan(
+        [target2, donor_one, donor_two],
+        _slice_cfg(batch_regenerate_furigana=False),
+        scope_note_ids=[target2.note_id],
+        media_exists=lambda _name: True,
+    )
+    assert any("(二)" in warning for warning in plan.warnings)

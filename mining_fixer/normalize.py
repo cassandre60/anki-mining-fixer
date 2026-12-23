@@ -1441,7 +1441,7 @@ def _normalized_entries(
                 collapsed.append(entries[index])
                 index += 1
         entries = collapsed
-    while entries and (entries[-1][0] in _TRAILING_MARK_CHARS or entries[-1][0].isspace()):
+    while entries and entries[-1][0] in _TRAILING_MARK_CHARS:
         entries.pop()
     entries = [entry for entry in entries if entry[0] not in "<>"]
     if source_text is not None and "".join(char for char, _, _ in entries) != norm_sentence_match(
@@ -1455,9 +1455,9 @@ def _slice_span_for_key(
     entries: list[tuple[str, int, int]], target_key: str
 ) -> tuple[int, int] | None:
     donor_key = "".join(char for char, _, _ in entries)
-    first = donor_key.find(target_key)
-    if first < 0 or donor_key.find(target_key, first + 1) >= 0:
+    if donor_key.count(target_key) != 1:
         return None
+    first = donor_key.find(target_key)
     end = first + len(target_key)
     start_ok = (
         first == 0
@@ -1503,22 +1503,10 @@ def _slice_span_with_optional_speaker_tags(
             tag_mask[index] = True
     keep_indices = [index for index in range(len(entries)) if not tag_mask[index]]
     stripped = "".join(entries[index][0] for index in keep_indices)
+    if stripped.count(target_key) != 1:
+        return None
     first = stripped.find(target_key)
-    if first < 0 or stripped.find(target_key, first + 1) >= 0:
-        return None
     end = first + len(target_key)
-    start_ok = (
-        first == 0
-        or target_key[0] in _SLICE_BOUNDARY_CHARS
-        or stripped[first - 1] in _SLICE_BOUNDARY_CHARS
-    )
-    end_ok = (
-        end == len(stripped)
-        or target_key[-1] in _SLICE_BOUNDARY_CHARS
-        or stripped[end] in _SLICE_BOUNDARY_CHARS
-    )
-    if not (start_ok and end_ok):
-        return None
     first_entry = keep_indices[first]
     last_entry = keep_indices[end - 1]
     raw_start = _line_start_offset(source_text, entries[first_entry][1])
@@ -1556,7 +1544,7 @@ def extract_formatted_slice(
         target_clean, _applied = repair_sentence(target_clean, tuple(rules))
     target_key = norm_sentence_match(target_clean)
     donor_key = norm_sentence_match(donor_clean)
-    if not target_key or len(target_key) < min_chars:
+    if len(target_key) < max(min_chars, 1):
         return None
     if strict and len(donor_key) <= len(target_key):
         return None

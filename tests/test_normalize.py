@@ -1176,3 +1176,105 @@ def test_extract_formatted_ruby_slice_keeps_annotations_and_rejects_bad_shape():
     assert extract_formatted_ruby_slice("<b>あ[あ]</b>", "あ") == "あ[あ]"
     assert extract_formatted_ruby_slice("漢字[かんじ", "漢字") is None
     assert extract_formatted_ruby_slice("<あ", "あ") is None
+
+
+def test_slice_formatting_normalize_edge_branches():
+    from mining_fixer.normalize import (
+        _line_end_offset,
+        _line_start_offset,
+        _normalized_entries,
+        _raw_spans_for_ruby,
+        _raw_spans_for_sentence,
+        _slice_span_for_key,
+        _slice_span_with_optional_speaker_tags,
+    )
+
+    # Half-width cluster scans in ruby and sentence spans.
+    assert _raw_spans_for_ruby("ｶﾞ") == [("ｶﾞ", 0, 2)]
+    assert _raw_spans_for_ruby("あﾞ") == [("あ", 0, 1), ("ﾞ", 1, 2)]
+    assert _raw_spans_for_ruby("ｶ") == [("ｶ", 0, 1)]
+    assert _raw_spans_for_sentence("&amp;") == [("&", 0, 5)]
+    assert _raw_spans_for_sentence("A<br>B") == [("A", 0, 1), ("B", 5, 6)]
+
+    def keys(text: str) -> str:
+        entries = _normalized_entries(_raw_spans_for_sentence(text))
+        assert entries is not None
+        return "".join(char for char, _, _ in entries)
+
+    # Latin whitespace collapse keeps only a single space between alnum runs.
+    assert keys("A B") == "A B"
+    assert keys(" A") == "A"
+    assert keys("A ") == "A"
+    assert keys("A ,B") == "A,B"
+    assert keys(", B") == ",B"
+    assert keys("A !") == "A!"
+    # Trailing continuation marks are dropped; invisible chars vanish; punct folds.
+    assert keys("A➡") == "A"
+    assert keys("A\u200b。") == "A."
+    assert _normalized_entries(_raw_spans_for_sentence("A"), "B") is None
+
+    whole = _normalized_entries(_raw_spans_for_sentence("あいう"))
+    assert whole is not None
+    assert _slice_span_for_key(whole, "あいう") == (0, 3)
+    assert _slice_span_for_key(whole, "あい") is None
+    assert _slice_span_for_key(whole, "いう") is None
+    leading = _normalized_entries(_raw_spans_for_sentence("前。あいう"))
+    assert leading is not None
+    assert _slice_span_for_key(leading, ".あいう") == (1, 5)
+    previous_boundary = _normalized_entries(_raw_spans_for_sentence("。あいう"))
+    assert previous_boundary is not None
+    assert _slice_span_for_key(previous_boundary, "あいう") == (1, 4)
+    trailing = _normalized_entries(_raw_spans_for_sentence("あいう！か"))
+    assert trailing is not None
+    assert _slice_span_for_key(trailing, "あいう!") == (0, 4)
+    assert _slice_span_for_key(trailing, "あいう") == (0, 3)
+    mid = _normalized_entries(_raw_spans_for_sentence("あ。いう！か"))
+    assert mid is not None
+    assert _slice_span_for_key(mid, "いう!") == (2, 5)
+    # Exactly one boundary must pass, not either-or.
+    assert (
+        _slice_span_for_key(
+            _normalized_entries(_raw_spans_for_sentence("。あいう後")) or [], "あいう"
+        )
+        is None
+    )
+    assert (
+        _slice_span_for_key(
+            _normalized_entries(_raw_spans_for_sentence("前あいう！")) or [], "あいう"
+        )
+        is None
+    )
+    # Duplicate occurrences are refused rather than guessed.
+    duplicate = _normalized_entries(_raw_spans_for_sentence("あいあい"))
+    assert duplicate is not None
+    assert _slice_span_for_key(duplicate, "あい") is None
+
+    # Line-start/end offset edge equality.
+    assert _line_start_offset("前<br>あ", 5) == 5
+    assert _line_end_offset("<br>あ", 0) == 0
+    assert _line_end_offset("あ<br>い", 1) == 1
+
+    # Speaker-tag fallback: unique stripped match, duplicate stripped match.
+    speaker_source = "（鬼）あいう"
+    speaker_entries = _normalized_entries(_raw_spans_for_sentence(speaker_source))
+    assert speaker_entries is not None
+    assert _slice_span_with_optional_speaker_tags(speaker_source, speaker_entries, "あいう") == (
+        0,
+        6,
+    )
+    duplicate_source = "（鬼）あい（桃太郎）あい"
+    duplicate_entries = _normalized_entries(_raw_spans_for_sentence(duplicate_source))
+    assert duplicate_entries is not None
+    assert (
+        _slice_span_with_optional_speaker_tags(duplicate_source, duplicate_entries, "あい") is None
+    )
+    # A slice starting exactly after a line break keeps the break out.
+    assert extract_formatted_slice("前<br>（鬼）。いう", "。いう", _TATARO_RULES) == "（鬼）。いう"
+    assert extract_formatted_slice("前。<br>あいう（鬼）えお", "あいうえお") == "あいう（鬼）えお"
+    assert extract_formatted_slice("あいう！かきく", "あいう！") == "あいう！"
+    assert extract_formatted_slice("あいう！かきく", "あいう") == "あいう"
+    assert extract_formatted_slice("あいう", "", min_chars=0) is None
+    assert extract_formatted_slice("あいう", "あいう", min_chars=3, strict=False) == "あいう"
+    assert extract_formatted_slice("あいう！えお", "あいう") == "あいう"
+    assert extract_formatted_slice("（鬼）あいうえお", "あいうえお") == "（鬼）あいうえお"
+    assert extract_formatted_slice("（鬼）あいう（桃太郎）あいう", "あいう") is None
