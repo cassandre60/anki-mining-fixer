@@ -665,6 +665,44 @@ def test_selected_card_receiving_from_an_older_sibling_ships_checked():
     assert ruby[0].default_checked
 
 
+def test_receiving_port_is_stable_across_fixpoint_passes():
+    # Owner report 2026-12-23, fourth act (run log 13:51): pass 1 ported the
+    # target to the reference layout, then the fixpoint's second pass —
+    # every card preferred — pulled it back to the majority layout, so the
+    # apply oscillated and landed nowhere. The demoted tier must anchor at
+    # the earliest-created sibling's layout, which no pass can flip.
+    older_other = _port_rec(1741289360000, "仕事", _PORT_A.replace("仕事", "<b>仕事</b>"), 400)
+    # Source mod sits between target (1000) and the pass-1 bump: pass 1 takes
+    # the checked tier for the target and leaves the source itself untouched
+    # (its reverse port is filtered upstream), exactly as in the live run.
+    source, target, records = _layout_scene(source_mod=1500, extra_newer=older_other)
+    expanded = expand_scope_with_neighbours(records, CFG, [target.note_id])
+    neighbours = [nid for nid in expanded if nid != target.note_id]
+    plan = build_plan(records, CFG, scope_note_ids=expanded, neighbour_note_ids=neighbours)
+    applied = []
+    for record in records:
+        fields = dict(record.fields)
+        touched = False
+        for write in plan.writes:
+            if write.note_id == record.note_id and write.default_checked and write.field in fields:
+                fields[write.field] = write.new_value
+                touched = True
+        applied.append(
+            rec(record.note_id, fields, tags=record.tags, mod=9000 if touched else record.mod)
+        )
+    target_after = next(r for r in applied if r.note_id == target.note_id)
+    assert "なしで試験会場へ<br>" in target_after.get("Sentence")
+
+    # Second pass (the fixpoint replan: fixed scope, no neighbours) must not
+    # revert the target, and a fresh apply on the settled state writes none.
+    pass2 = build_plan(applied, CFG, scope_note_ids=expanded, neighbour_note_ids=())
+    assert not [w for w in pass2.writes if w.note_id == target.note_id and w.field == "Sentence"]
+    expanded2 = expand_scope_with_neighbours(applied, CFG, [target.note_id])
+    neighbours2 = [nid for nid in expanded2 if nid != target.note_id]
+    again = build_plan(applied, CFG, scope_note_ids=expanded2, neighbour_note_ids=neighbours2)
+    assert not [w for w in again.writes if w.note_id == target.note_id and w.field == "Sentence"]
+
+
 def test_neighbour_layout_port_from_older_source_ships_unchecked():
     # _scene_writes_for owns the mod demotion: a layout match from an older
     # preferred parent onto a neighbour candidate (shape 3) stays unchecked

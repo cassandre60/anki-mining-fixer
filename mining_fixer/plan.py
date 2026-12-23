@@ -88,7 +88,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 24
+PLAN_VERSION = 25
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -282,7 +282,9 @@ def _shared_audio_matches(
        port vanish entirely) — but only when the
        candidate's own layout is shared with another sibling: a
        unique-layout candidate is presumably the reference itself and never
-       receives in reverse. Disagreeing layouts at the applicable tier are
+       receives in reverse. The demoted tier anchors at the
+       earliest-created sibling's layout so fixpoint passes cannot
+       oscillate. Disagreeing layouts at the applicable tier are
        ambiguity, never a guess (QUALITY Q-C1).
     """
     own_audio = sound_files(candidate.get("Sentence Audio"))
@@ -373,15 +375,19 @@ def _shared_audio_matches(
             # another sibling (the stale majority layout). A candidate with a
             # unique layout is presumably the hand-corrected reference itself
             # and never receives in reverse (owner report 2026-12-23).
+            # Anchored at the earliest-created sibling: the first card mined
+            # from a scene holds its layout, and note ids never change, so
+            # the anchor cannot flip between fixpoint passes — an unanchored
+            # unique-other rule ported the target in pass 1 and pulled it
+            # back in pass 2 (owner report 2026-12-23, fourth act).
             other_layouts = {
                 layout for _parent, _gap, layout in sibling_layouts if layout != c_layout
             }
             if len(other_layouts) == 1:
                 (only_other,) = other_layouts
-                chosen = min(
-                    (item for item in sibling_layouts if item[2] == only_other),
-                    key=lambda item: (-item[0].mod, item[1], item[0].note_id),
-                )
+                earliest = min(sibling_layouts, key=lambda item: item[0].note_id)
+                if earliest[2] == only_other:
+                    chosen = earliest
         if chosen is not None:
             parent, gap_ms, _layout = chosen
             matches.append(
