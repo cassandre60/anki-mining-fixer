@@ -7761,3 +7761,231 @@ def test_slice_layout_detection_guards_empty_inline_and_clean_layouts():
     assert "slice-layout" not in detect_issues(
         [clean_target], cfg, context_records=[clean_target, clean_donor]
     ).flags_by_note.get(clean_target.note_id, ())
+
+
+# --- slice formatting: tagged overlap with a glued trailing self-overlap ----
+
+_GLUED_TARGET_ID = 1743106029208
+_GLUED_SIBLING_ID = 1743106103742
+_GLUED_DONOR_ID = 1743106261836
+_GLUED_TARGET_SENTENCE = (
+    "（真人）順平は死体に<b>慣れてる</b>の？<br>どうでしょう<br>"
+    "それが僕の母だったら<br>取り乱し 真人さんを<br>"
+    "憎んでいたかもしれません<br>でも 僕は<br>"
+    "人間の醜悪さを知っています順平は死"
+)
+_GLUED_SIBLING_SENTENCE = (
+    "（真人）順平は死体に慣れてるの？<br>どうでしょう<br>"
+    "それが僕の母だったら<br>取り乱し 真人さんを<br>"
+    "憎んでいたかもしれません<br>でも 僕は<br>"
+    "人間の<b>醜悪</b>さを知っています順平は死"
+)
+_GLUED_TARGET_RUBY = (
+    "（ 真人[まさと]） 順平[じゅんぺい]は 死体[したい]に 慣[な]れてるの？<br>"
+    "どうでしょう<br>それが 僕[ぼく]の 母[はは]だったら<br>"
+    " 取り乱[とりみだ]し 真人[まさと]さんを<br>"
+    " 憎[にく]んでいたかもしれません<br>でも 僕[ぼく]は<br>"
+    " 人間[にんげん]の 醜悪[しゅうあく]さを 知[し]っています 順平[じゅんぺい]は 死[し]"
+)
+_GLUED_DONOR_SENTENCE = (
+    "（真人）順平は死体に慣れてるの？<br>（順平）どうでしょう<br>"
+    "それが僕の母だったら<br>取り乱し 真人さんを憎んでいたかもしれません<br>"
+    "でも 僕は<br>人間の醜悪さを知っています<br>だから<br>"
+    "他人に何も期待していないし<br>他人の死に<br>"
+    "何も思うところはありませんし<br>無関心こそ<br>"
+    "人間の行き着くべき<b>美徳</b>です"
+)
+_GLUED_DONOR_RUBY = (
+    "（ 真人[まさと]） 順平[じゅんぺい]は 死体[したい]に 慣[な]れてるの？<br>"
+    "（ 順平[じゅんぺい]）どうでしょう<br>それが 僕[ぼく]の 母[はは]だったら<br>"
+    " 取り乱[とりみだ]し 真人[まさと]さんを 憎[にく]んでいたかもしれません<br>"
+    "でも 僕[ぼく]は<br> 人間[にんげん]の 醜悪[しゅうあく]さを 知[し]っています<br>"
+    "だから<br> 他人[たにん]に 何[なに]も 期待[きたい]していないし<br>"
+    " 他人[たにん]の 死[し]に<br> 何[なに]も 思[おも]うところはありませんし<br>"
+    " 無関心[むかんしん]こそ<br> 人間[にんげん]の 行き着[いきつ]くべき 美徳[びとく]です"
+)
+
+
+def _glued_tokenizer(text):
+    if text == "慣れてる":
+        return [
+            MorphToken("慣れ", "動詞", "慣れる", "ナレ"),
+            MorphToken("てる", "動詞", "てる", "テル"),
+        ]
+    if text == "慣れる":
+        return [MorphToken("慣れる", "動詞", "慣れる", "ナレル")]
+    return []
+
+
+def _glued_target(**overrides):
+    fields = {
+        "sentence": _GLUED_TARGET_SENTENCE,
+        "ruby": _GLUED_TARGET_RUBY,
+        "audio": "7mvh1a4h",
+    }
+    fields.update(overrides)
+    return _slice_card(
+        _GLUED_TARGET_ID,
+        "慣れる",
+        "なれる",
+        "慣[な]れる",
+        fields["sentence"],
+        fields["ruby"],
+        fields["audio"],
+    )
+
+
+def _glued_sibling(**overrides):
+    fields = {
+        "sentence": _GLUED_SIBLING_SENTENCE,
+        "ruby": _GLUED_TARGET_RUBY,
+        "audio": "7mvh1a4h",
+    }
+    fields.update(overrides)
+    return _slice_card(
+        _GLUED_SIBLING_ID,
+        "醜悪",
+        "しゅうあく",
+        "醜悪[しゅうあく]",
+        fields["sentence"],
+        fields["ruby"],
+        fields["audio"],
+    )
+
+
+def _glued_donor(**overrides):
+    fields = {
+        "sentence": _GLUED_DONOR_SENTENCE,
+        "ruby": _GLUED_DONOR_RUBY,
+        "audio": "arRGf9E4",
+    }
+    fields.update(overrides)
+    return _slice_card(
+        _GLUED_DONOR_ID,
+        "美徳",
+        "びとく",
+        "美徳[びとく]",
+        fields["sentence"],
+        fields["ruby"],
+        fields["audio"],
+        tags=("yomitan", "Cards_For_The_Afterlife"),
+    )
+
+
+def test_slice_formatting_repairs_target_tag_and_glued_trailing_self_overlap():
+    target = _glued_target()
+    sibling = _glued_sibling()
+    donor = _glued_donor()
+    cfg = _slice_cfg(batch_regenerate_furigana=False)
+    plan = build_plan(
+        [target, donor],
+        cfg,
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        morph_tokenizer=_glued_tokenizer,
+    )
+    rows = [write for write in plan.writes if write.note_id == target.note_id]
+    sentence = next(write for write in rows if write.field == "Sentence")
+    assert sentence.op == OP_EXPAND_SENTENCE
+    assert sentence.default_checked
+    assert sentence.source_note_id == donor.note_id
+    assert sentence.new_value == (
+        "（真人）順平は死体に<b>慣れてる</b>の？<br>（順平）どうでしょう<br>"
+        "それが僕の母だったら<br>取り乱し 真人さんを憎んでいたかもしれません<br>"
+        "でも 僕は<br>人間の醜悪さを知っています"
+    )
+    assert "ports-scene-formatting" in sentence.badges
+    assert "slice-formatting-ported" in sentence.badges
+    assert "fragment-kept-in-scene" in sentence.badges
+    assert not any(write.field in ("Sentence Audio", "Picture", "Source") for write in rows)
+    ruby = next(write for write in rows if write.field == FURIGANA_FIELD)
+    assert ruby.default_checked
+    assert "ruby-will-be-regenerated" not in ruby.badges
+    assert ruby.new_value == (
+        "（ 真人[まさと]） 順平[じゅんぺい]は 死体[したい]に 慣[な]れてるの？<br>"
+        "（ 順平[じゅんぺい]）どうでしょう<br>それが 僕[ぼく]の 母[はは]だったら<br>"
+        " 取り乱[とりみだ]し 真人[まさと]さんを 憎[にく]んでいたかもしれません<br>"
+        "でも 僕[ぼく]は<br> 人間[にんげん]の 醜悪[しゅうあく]さを 知[し]っています"
+    )
+    assert furigana_base_matches(ruby.new_value, sentence.new_value)
+
+    after = _slice_applied([target, donor], plan)
+    again = build_plan(
+        after,
+        cfg,
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        morph_tokenizer=_glued_tokenizer,
+    )
+    assert not again.writes
+
+    # The same-glued sibling sharing the shorter audio receives its own bold.
+    sibling_plan = build_plan(
+        [target, sibling, donor],
+        cfg,
+        scope_note_ids=[target.note_id, sibling.note_id],
+        neighbour_note_ids=[sibling.note_id],
+        media_exists=lambda _name: True,
+        morph_tokenizer=_glued_tokenizer,
+    )
+    sibling_sentence = next(
+        write
+        for write in sibling_plan.writes
+        if write.note_id == sibling.note_id and write.field == "Sentence"
+    )
+    assert sibling_sentence.default_checked
+    assert sibling_sentence.source_note_id == donor.note_id
+    assert sibling_sentence.new_value == (
+        "（真人）順平は死体に慣れてるの？<br>（順平）どうでしょう<br>"
+        "それが僕の母だったら<br>取り乱し 真人さんを憎んでいたかもしれません<br>"
+        "でも 僕は<br>人間の<b>醜悪</b>さを知っています"
+    )
+    after_sibling = _slice_applied([target, sibling, donor], sibling_plan)
+    again_sibling = build_plan(
+        after_sibling,
+        cfg,
+        scope_note_ids=[target.note_id, sibling.note_id],
+        media_exists=lambda _name: True,
+        morph_tokenizer=_glued_tokenizer,
+    )
+    assert not again_sibling.writes
+
+
+def test_slice_layout_detection_flags_glued_trailing_self_overlap_target():
+    from mining_fixer.plan import detect_issues
+
+    target = _glued_target()
+    donor = _glued_donor()
+    cfg = _slice_cfg()
+    assert "slice-layout" not in detect_issues([target], cfg).flags_by_note.get(target.note_id, ())
+    report = detect_issues([target], cfg, context_records=[target, donor])
+    assert "slice-layout" in report.flags_by_note[target.note_id]
+
+
+def test_slice_formatting_expansion_carries_glued_tail_target_and_sibling():
+    target = _glued_target()
+    sibling = _glued_sibling()
+    donor = _glued_donor()
+    cfg = _slice_cfg(batch_regenerate_furigana=False)
+    expanded = expand_scope_with_neighbours([target, sibling, donor], cfg, [donor.note_id])
+    assert expanded == [donor.note_id, target.note_id, sibling.note_id]
+    plan = build_plan(
+        [target, sibling, donor],
+        cfg,
+        scope_note_ids=expanded,
+        neighbour_note_ids=[target.note_id, sibling.note_id],
+        media_exists=lambda _name: True,
+        morph_tokenizer=_glued_tokenizer,
+    )
+    for note_id, expected_bold in (
+        (target.note_id, "<b>慣れてる</b>"),
+        (sibling.note_id, "<b>醜悪</b>"),
+    ):
+        sentence = next(
+            write for write in plan.writes if write.note_id == note_id and write.field == "Sentence"
+        )
+        assert sentence.default_checked
+        assert sentence.source_note_id == donor.note_id
+        assert expected_bold in sentence.new_value
+        assert "scene-neighbour" in sentence.badges
+        assert "slice-formatting-ported" in sentence.badges

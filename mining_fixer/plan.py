@@ -72,6 +72,7 @@ from .normalize import (
     strip_furigana_annotation_space,
     strip_renderable,
     strip_speaker_tags_from_key,
+    strip_trailing_self_overlap,
     trim_definition_line_breaks,
     word_key,
 )
@@ -93,7 +94,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 27
+PLAN_VERSION = 28
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -2637,6 +2638,11 @@ def _single_bold(
     return without[:start] + f"<b>{without[start:end]}</b>" + without[end:]
 
 
+def _projected_slice_key(key: str) -> str:
+    """A target/candidate key for scene-slice discovery: no tags or tail."""
+    return strip_trailing_self_overlap(strip_speaker_tags_from_key(key))
+
+
 def _slice_formatting_improves(
     target: NoteRecord, donor: NoteRecord, repair_rules: tuple[str, ...]
 ) -> bool:
@@ -2722,7 +2728,7 @@ def _slice_formatting_writes_for(
             target,
             fields={
                 **target.fields,
-                "Sentence": strip_speaker_tags_from_key(norm_sentence_match(sentence)),
+                "Sentence": _projected_slice_key(norm_sentence_match(sentence)),
             },
         )
         for match in slice_parent_index.find(
@@ -3896,7 +3902,7 @@ def expand_scope_with_neighbours(
                 if sel_audio & r_audio:
                     consider(r)
                     continue
-                r_key = strip_speaker_tags_from_key(line_key(r))
+                r_key = _projected_slice_key(line_key(r))
                 sel_stripped_key = strip_speaker_tags_from_key(sel_key)
                 if (
                     is_empty(r.get("Sentence Audio"))
@@ -4269,7 +4275,7 @@ def _slice_layout_detected(
         record,
         fields={
             **record.fields,
-            "Sentence": strip_speaker_tags_from_key(norm_sentence_match(sentence)),
+            "Sentence": _projected_slice_key(norm_sentence_match(sentence)),
         },
     )
     for match in index.find(projected_target, window_ms=window_ms, min_len=min_len):
