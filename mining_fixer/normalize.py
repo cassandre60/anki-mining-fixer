@@ -23,6 +23,7 @@ import difflib
 import html
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -56,6 +57,7 @@ __all__ = [
     "layout_cleanliness",
     "layout_strictly_cleaner",
     "strip_speaker_tags_from_key",
+    "strip_trailing_self_overlap",
 ]
 
 
@@ -1250,6 +1252,44 @@ _KEY_SPEAKER_TAG_RE = re.compile(r"\([^()\n]{1,16}\)")
 _LINE_BREAK_TOKEN_RE = re.compile(r"<br\s*/?>|\r\n|\r|\n", re.IGNORECASE)
 
 
+def _key_text_only(key: str) -> str:
+    """Removal of short speaker tags from a normalized matching key."""
+    return _KEY_SPEAKER_TAG_RE.sub("", key or "")
+
+
+def _key_tag_layout(key: str) -> tuple[str, Counter[tuple[int, str]]]:
+    """The key's text without speaker tags and each tag's text offset."""
+    source = key or ""
+    text_parts: list[str] = []
+    tags: Counter[tuple[int, str]] = Counter()
+    position = 0
+    text_offset = 0
+    for match in _KEY_SPEAKER_TAG_RE.finditer(source):
+        segment = source[position : match.start()]
+        text_parts.append(segment)
+        text_offset += len(segment)
+        tags[(text_offset, match.group(0))] += 1
+        position = match.end()
+    text_parts.append(source[position:])
+    return "".join(text_parts), tags
+
+
+def _slice_matches_target(slice_key: str, target_key: str) -> bool:
+    """True when a donor slice preserves the target's text and own tags.
+
+    Extra short speaker tags appearing only in the donor are ignored, while
+    a tag owned by the target must survive at the same text offset in the
+    slice. Pure.
+    """
+    if slice_key == target_key:
+        return True
+    slice_text, slice_tags = _key_tag_layout(slice_key)
+    target_text, target_tags = _key_tag_layout(target_key)
+    if slice_text != target_text:
+        return False
+    return bool(all(slice_tags[tag] >= count for tag, count in target_tags.items()))
+
+
 def strip_speaker_tags_from_key(text: str) -> str:
     """Remove short parenthesised speaker/stage tags from a matching key.
 
@@ -1257,7 +1297,58 @@ def strip_speaker_tags_from_key(text: str) -> str:
     ``(鬼)`` / ``(桃太郎)``; stripping them lets a donor carrying inserted
     speaker tags match a target that has only the spoken words. Pure.
     """
-    return _KEY_SPEAKER_TAG_RE.sub("", text or "")
+    return _key_text_only(text)
+
+
+def _trailing_self_overlap_length(key: str) -> int:
+    """Length of a unique conservative trailing self-overlap, else 0.
+
+    A mining dump can glue the beginning of the next line onto the end of
+    the current one (``...知っています順平は死`` where ``順平は死`` is the
+    card's own opening). Only an exact prefix copy that is at least two
+    characters, strictly shorter than the remaining prefix, free of
+    punctuation/whitespace and unique among candidate lengths qualifies.
+    Pure.
+    """
+    text = _key_text_only(key)
+    length = len(text)
+    candidates: list[int] = []
+    for overlap in range(2, (length - 1) // 2 + 1):
+        suffix = text[-overlap:]
+        if suffix != text[:overlap]:
+            continue
+        if any(ch.isspace() or ch in _SLICE_BOUNDARY_CHARS for ch in suffix):
+            continue
+        candidates.append(overlap)
+    return candidates[0] if len(candidates) == 1 else 0
+
+
+def strip_trailing_self_overlap(key: str) -> str:
+    """Remove a conservative trailing self-overlap artifact from a key.
+
+    The trailing copy of the key's own prefix is stripped for matching and
+    projection; an ambiguous or ordinary repeated ending is returned
+    untouched. The key keeps any speaker tags it carried. Pure.
+    """
+    overlap = _trailing_self_overlap_length(key)
+    if not overlap:
+        return key
+    text = _key_text_only(key)
+    suffix = text[len(text) - overlap :]
+    if not key.endswith(suffix):
+        return key
+    return key[:-overlap]
+
+
+def _slice_candidate_keys(target_key: str, min_chars: int) -> tuple[str, ...]:
+    """Matching keys to try for a target: full first, then overlap prefix."""
+    floor = max(min_chars, 1)
+    prefix_key = strip_trailing_self_overlap(target_key)
+    if len(prefix_key) < floor:
+        return ()
+    if prefix_key == target_key:
+        return (target_key,)
+    return (target_key, prefix_key)
 
 
 _MARKUP_SKIP_RE = re.compile(
@@ -1491,6 +1582,44 @@ def _line_end_offset(text: str, position: int) -> int:
     return len(text)
 
 
+def _slice_span_at_line_end(
+    source_text: str,
+    entries: list[tuple[str, int, int]],
+    target_key: str,
+) -> tuple[int, int] | None:
+    """Exact occurrence whose raw span ends at the source line end.
+
+    Ruby readings are kept verbatim, so a target slice that stops at a line
+    break inside a longer donor ruby fails the boundary check. Verifying the
+    expanded raw slice's base against the key keeps that fallback exact.
+    """
+    donor_key = "".join(char for char, _, _ in entries)
+    if donor_key.count(target_key) != 1:
+        return None
+    first = donor_key.find(target_key)
+    start_ok = (
+        first == 0
+        or target_key[0] in _SLICE_BOUNDARY_CHARS
+        or donor_key[first - 1] in _SLICE_BOUNDARY_CHARS
+    )
+    if not start_ok:
+        return None
+    end = first + len(target_key)
+    raw_start = entries[first][1]
+    raw_end = _line_end_offset(source_text, entries[end - 1][2])
+    sliced = source_text[raw_start:raw_end]
+    spans = _raw_spans_for_ruby(sliced)
+    if spans is None:
+        return None
+    slice_entries = _normalized_entries(spans)
+    if slice_entries is None:
+        return None
+    slice_key = "".join(char for char, _, _ in slice_entries)
+    if slice_key != target_key:
+        return None
+    return raw_start, raw_end
+
+
 def _slice_span_with_optional_speaker_tags(
     source_text: str,
     entries: list[tuple[str, int, int]],
@@ -1503,17 +1632,18 @@ def _slice_span_with_optional_speaker_tags(
             tag_mask[index] = True
     keep_indices = [index for index in range(len(entries)) if not tag_mask[index]]
     stripped = "".join(entries[index][0] for index in keep_indices)
-    if stripped.count(target_key) != 1:
+    target_text = _key_text_only(target_key)
+    if stripped.count(target_text) != 1:
         return None
-    first = stripped.find(target_key)
-    end = first + len(target_key)
+    first = stripped.find(target_text)
+    end = first + len(target_text)
     first_entry = keep_indices[first]
     last_entry = keep_indices[end - 1]
     raw_start = _line_start_offset(source_text, entries[first_entry][1])
     raw_end = _line_end_offset(source_text, entries[last_entry][2])
     sliced = source_text[raw_start:raw_end]
     slice_key = norm_sentence_match(sliced)
-    if _KEY_SPEAKER_TAG_RE.sub("", slice_key) != target_key:
+    if not _slice_matches_target(slice_key, target_key):
         return None
     return raw_start, raw_end
 
@@ -1534,8 +1664,11 @@ def extract_formatted_slice(
     ``<br>`` breaks, paragraph breaks and spacing). ``strict`` requires the
     donor to carry extra context outside the slice (a longer same-scene clip);
     equal-text layout differences stay with the existing shared-audio rules.
-    Refuses ambiguity, missing boundaries and any slice whose matching key
-    differs from the target's. Pure.
+    A target carrying a conservative trailing self-overlap artifact (see
+    :func:`strip_trailing_self_overlap`) may match its prefix key; target-owned
+    speaker tags must survive while donor-only tags are ignored. Refuses
+    ambiguity, missing boundaries and any slice whose matching key differs
+    from the target's. Pure.
     """
     donor_clean = _strip_bold_markup(donor_sentence)
     target_clean = _strip_bold_markup(target_sentence)
@@ -1544,25 +1677,27 @@ def extract_formatted_slice(
         target_clean, _applied = repair_sentence(target_clean, tuple(rules))
     target_key = norm_sentence_match(target_clean)
     donor_key = norm_sentence_match(donor_clean)
-    if len(target_key) < max(min_chars, 1):
-        return None
-    if strict and len(donor_key) <= len(target_key):
+    candidate_keys = _slice_candidate_keys(target_key, min_chars)
+    if not candidate_keys:
         return None
     entries = _normalized_entries(_raw_spans_for_sentence(donor_clean), donor_clean)
     if entries is None:
         return None
-    # Prefer the speaker-tag-inclusive line slice when it is exact; a plain
-    # contiguous hit is the fallback (interior spans inside a longer line).
-    span = _slice_span_with_optional_speaker_tags(donor_clean, entries, target_key)
-    if span is None:
-        span = _slice_span_for_key(entries, target_key)
-    if span is None:
-        return None
-    sliced = donor_clean[span[0] : span[1]]
-    slice_key = norm_sentence_match(sliced)
-    if slice_key != target_key and _KEY_SPEAKER_TAG_RE.sub("", slice_key) != target_key:
-        return None
-    return sliced
+    for candidate_key in candidate_keys:
+        if strict and len(donor_key) <= len(candidate_key):
+            continue
+        # Prefer the speaker-tag-inclusive line slice when it is exact; a
+        # plain contiguous hit is the fallback (interior spans inside a line).
+        span = _slice_span_with_optional_speaker_tags(donor_clean, entries, candidate_key)
+        if span is None:
+            span = _slice_span_for_key(entries, candidate_key)
+        if span is None:
+            continue
+        sliced = donor_clean[span[0] : span[1]]
+        if not _slice_matches_target(norm_sentence_match(sliced), candidate_key):
+            continue
+        return sliced
+    return None
 
 
 def extract_formatted_ruby_slice(
@@ -1587,6 +1722,8 @@ def extract_formatted_ruby_slice(
     if entries is None:
         return None
     span = _slice_span_for_key(entries, target_key)
+    if span is None:
+        span = _slice_span_at_line_end(cleaned, entries, target_key)
     if span is None:
         return None
     return cleaned[span[0] : span[1]]

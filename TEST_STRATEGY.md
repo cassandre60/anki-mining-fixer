@@ -235,13 +235,17 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   `test_the_final_sentence_check_respects_a_listening_tags_write`,
   `test_mixed_inline_annotations_move_only_the_non_tested_reading`, and
   `test_scene_ruby_fill_restores_the_ruby_speaker_space`.
-- **Slice formatting porting** (QUALITY Q-D16, owner reports 2026-12-21/23,
-  cards 1742216763802 / 1742216792268) is pinned in `tests/test_normalize.py`
+- **Slice formatting porting** (QUALITY Q-D16, owner reports 2026-12-21/24,
+  cards 1742216763802 / 1742216792268 / 1743106029208) is pinned in
+  `tests/test_normalize.py`
   (`test_extract_formatted_slice_matches_contiguous_span_and_preserves_layout`,
   `test_extract_formatted_slice_refuses_ambiguous_and_boundary_misses`,
   `test_extract_formatted_slice_ports_speaker_tags_and_refuses_extra_spoken_words`,
+  `test_extract_formatted_slice_preserves_target_tag_and_trailing_self_overlap`,
+  `test_slice_formatting_self_overlap_key_helpers_guard_edges`,
   `test_layout_cleanliness_partial_order_dominates_without_cycles`,
-  `test_extract_formatted_ruby_slice_keeps_annotations_and_rejects_bad_shape`),
+  `test_extract_formatted_ruby_slice_keeps_annotations_and_rejects_bad_shape`,
+  `test_extract_formatted_ruby_slice_line_boundary_fallback`),
   and `tests/test_plan.py` (`test_slice_formatting_ports_cleaner_layout_and_speakers_without_overwriting_audio`,
   `test_slice_formatting_uses_matching_donor_ruby_without_a_generator`,
   `test_slice_formatting_guards_stale_ruby_without_an_engine`,
@@ -250,6 +254,9 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   `test_slice_formatting_refuses_extra_spoken_words_and_dirty_donor`,
   `test_slice_formatting_places_bold_when_target_has_none`,
   `test_selecting_cleaner_donor_expands_scope_to_shorter_audio_neighbours`,
+  `test_slice_formatting_repairs_target_tag_and_glued_trailing_self_overlap`,
+  `test_slice_layout_detection_flags_glued_trailing_self_overlap_target`,
+  `test_slice_formatting_expansion_carries_glued_tail_target_and_sibling`,
   `test_slice_layout_detection_flags_cleaner_donor_in_bounded_context`,
   `test_detect_preview_flags_slice_candidate_in_batch_window`) —
   all fail on the pre-change planner.

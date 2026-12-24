@@ -475,29 +475,42 @@ first, with the reason.
   `Sentence (furigana)` must match both
   base text and line-break layout (`furigana_format_matches`) before being
   copied, else it is regenerated in the same pass.
-  **Slice formatting porting (owner reports 2026-12-21 / 2026-12-23, cards
-  1742216763802 / 1742216792268):** a card that owns its own (shorter)
-  `Sentence Audio` is never expanded onto a longer neighbour's block, but
-  when a longer same-scene neighbour inside the window holds the card's own
-  words (after configured repairs, once, contiguous or with only short
-  parenthesised speaker tags inserted — `normalize.extract_formatted_slice`
+  **Slice formatting porting (owner reports 2026-12-21 / 2026-12-24, cards
+  1742216763802 / 1742216792268 / 1743106029208):** a card that owns its own
+  (shorter) `Sentence Audio` is never expanded onto a longer neighbour's
+  block, but when a longer same-scene neighbour inside the window holds the
+  card's own words (after configured repairs, once, contiguous or with only
+  short parenthesised speaker tags inserted — `normalize.extract_formatted_slice`
   refuses ambiguity, missing boundaries and missing keys) in a **strictly
   cleaner layout** (`normalize.layout_cleanliness`: fewer mid-clause single
   breaks, fewer breaks, fewer padding spaces) the overlapping text inherits
   that layout: speakers/paragraph breaks come along, while the card keeps its
   own audio, its extra lines are excluded and its own tested word is bolded
-  (`slice-formatting-ported`, `ports-scene-formatting`). A dirty or equal
+  (`slice-formatting-ported`, `ports-scene-formatting`). Speaker tags are
+  compared by ownership: donor-only short tags are ignored, while a tag the
+  target owns must survive at the same text offset in the slice. A target
+  whose matching key ends in a conservative trailing self-overlap artifact —
+  an exact copy of its own opening prefix (`normalize.strip_trailing_self_overlap`:
+  at least two characters, strictly shorter than the remaining prefix, free of
+  boundary/whitespace characters and unique among candidate lengths; the live
+  card 1743106029208 ``…知っています順平は死``) — first tries its full key and
+  then the stripped prefix key, with the strict donor-length guard checked on
+  the matched candidate key; ambiguity, ordinary repeated endings and
+  boundary-bearing copies are refused rather than guessed. A dirty or equal
   layout donor, or a donor that would add spoken words, is refused — never
   guessed; equal-text layout differences stay with the shared-audio rule.
   User-authored ruby context (Q-D11) blocks the port; a donor ruby slice
   matching the final sentence base and layout copies checked (`scene-furigana`
-  when filling an empty field), else the ruby tier regenerates it in the same
+  when filling an empty field; a slice ending at a source line break before
+  extra donor lines is accepted only when the expanded raw slice's base
+  matches the key exactly), else the ruby tier regenerates it in the same
   plan when the engine is available (`ruby-will-be-regenerated`), or the
   sentence write ships unchecked (`stale-fragment-furigana-risk`). Disagreeing
   cleaner donors are reported (`scene slice layouts disagree — left alone`),
   never guessed; an explicitly selected source wins. Scope expansion adds
-  shorter-audio neighbours whose overlap would be ported (a speaker-tag-
-  agnostic projected `SceneParentIndex` matches them), so one Apply from the
+  shorter-audio neighbours whose overlap would be ported (a projected
+  `SceneParentIndex` matches targets after tags and conservative trailing
+  overlap are removed), so one Apply from the
   cleaned card fixes
   them too; cleanliness dominance is strict and acyclic, so a second Apply is
   a no-op (Q-A2).
@@ -524,7 +537,11 @@ first, with the reason.
   `test_slice_formatting_refuses_extra_spoken_words_and_dirty_donor`,
   `test_slice_formatting_places_bold_when_target_has_none`,
   `test_selecting_cleaner_donor_expands_scope_to_shorter_audio_neighbours`,
+  `test_slice_formatting_repairs_target_tag_and_glued_trailing_self_overlap`,
+  `test_slice_layout_detection_flags_glued_trailing_self_overlap_target`,
+  `test_slice_formatting_expansion_carries_glued_tail_target_and_sibling`,
   `test_extract_formatted_slice_*`, `test_layout_cleanliness_*`,
+  `test_slice_formatting_self_overlap_key_helpers_guard_edges`,
   `test_extract_formatted_ruby_slice_*`,
   `test_earliest_created_sibling_anchors_layout_against_an_outlier` and
   `test_earliest_created_card_never_receives_layout_in_reverse`.

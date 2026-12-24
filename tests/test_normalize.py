@@ -26,6 +26,7 @@ from mining_fixer.normalize import (
     sentence_layout_key,
     strip_furigana_annotation_space,
     strip_speaker_tags_from_key,
+    strip_trailing_self_overlap,
     trim_definition_line_breaks,
     word_key,
 )
@@ -1278,3 +1279,117 @@ def test_slice_formatting_normalize_edge_branches():
     assert extract_formatted_slice("あいう！えお", "あいう") == "あいう"
     assert extract_formatted_slice("（鬼）あいうえお", "あいうえお") == "（鬼）あいうえお"
     assert extract_formatted_slice("（鬼）あいう（桃太郎）あいう", "あいう") is None
+
+
+_SELF_OVERLAP_RULES = (
+    "strip-arrows",
+    "strip-inline-readings",
+    "strip-nbsp",
+    "normalize-parens",
+)
+_SELF_OVERLAP_TARGET = (
+    "（真人）順平は死体に<b>慣れてる</b>の？<br>どうでしょう<br>"
+    "それが僕の母だったら<br>取り乱し 真人さんを<br>憎んでいたかもしれません<br>"
+    "でも 僕は<br>人間の醜悪さを知っています順平は死"
+)
+_SELF_OVERLAP_DONOR = (
+    "（真人）順平は死体に慣れてるの？<br>（順平）どうでしょう<br>"
+    "それが僕の母だったら<br>取り乱し 真人さんを憎んでいたかもしれません<br>"
+    "でも 僕は<br>人間の醜悪さを知っています<br>だから<br>"
+    "他人に何も期待していないし<br>他人の死に<br>何も思うところはありません"
+)
+
+
+def test_extract_formatted_slice_preserves_target_tag_and_trailing_self_overlap():
+    assert extract_formatted_slice(
+        _SELF_OVERLAP_DONOR, _SELF_OVERLAP_TARGET, _SELF_OVERLAP_RULES
+    ) == (
+        "（真人）順平は死体に慣れてるの？<br>（順平）どうでしょう<br>"
+        "それが僕の母だったら<br>取り乱し 真人さんを憎んでいたかもしれません<br>"
+        "でも 僕は<br>人間の醜悪さを知っています"
+    )
+    # A donor-only speaker tag may be ignored, but the target's own tag must
+    # survive at the same text offset, and ambiguity stays refused.
+    target_tagged = "（真人）あいうえお"
+    assert (
+        extract_formatted_slice(
+            "（真人）あいう<br>（順平）えお<br>かきく", target_tagged, _SELF_OVERLAP_RULES
+        )
+        == "（真人）あいう<br>（順平）えお"
+    )
+    assert (
+        extract_formatted_slice(
+            "（順平）あいう<br>（真人）えお<br>かきく",
+            target_tagged,
+            _SELF_OVERLAP_RULES,
+        )
+        is None
+    )
+    assert (
+        extract_formatted_slice(
+            "あいう<br>（順平）えお<br>かきく", target_tagged, _SELF_OVERLAP_RULES
+        )
+        is None
+    )
+    # Self-overlap candidates keep the strictness floor on the matched key.
+    assert extract_formatted_slice("あいうえ<br>かきく", "あいうえあい", min_chars=4) == "あいうえ"
+    assert extract_formatted_slice("あいう<br>かきく", "あいうあい", min_chars=5) is None
+    assert extract_formatted_slice("あいう、えおか", "あいう", min_chars=3) == "あいう"
+    assert (
+        extract_formatted_slice("あいうえお<br>かきくけこ", "あいうえおあい", min_chars=5)
+        == "あいうえお"
+    )
+    assert extract_formatted_slice("あいう<br>かきく", "あいう", min_chars=4, strict=False) is None
+    # A boundary-bearing or ambiguous trailing copy is not stripped: the donor
+    # must not match just its shorter prefix.
+    assert extract_formatted_slice("あ、いX！かきくけこ", "あ、いXあ、い", min_chars=3) is None
+    assert (
+        extract_formatted_slice("あいあいX！かきくけこ", "あいあいXあいあい", min_chars=3) is None
+    )
+
+
+def test_slice_formatting_self_overlap_key_helpers_guard_edges():
+    from mining_fixer.normalize import _slice_candidate_keys, _slice_matches_target
+
+    assert strip_trailing_self_overlap("(真人)あいうえおあい") == "(真人)あいうえお"
+    assert strip_trailing_self_overlap("あいXあい") == "あいX"
+    assert strip_trailing_self_overlap("あいあい") == "あいあい"
+    assert strip_trailing_self_overlap("あいあいXあいあい") == "あいあいXあいあい"
+    assert strip_trailing_self_overlap("あ、いXあ、い") == "あ、いXあ、い"
+    assert strip_trailing_self_overlap("あ いXあ い") == "あ いXあ い"
+    assert strip_trailing_self_overlap("(鬼)あいXあい(桃)") == "(鬼)あいXあい(桃)"
+    assert _slice_candidate_keys("あいう", 3) == ("あいう",)
+    assert _slice_candidate_keys("あいうえおあい", 5) == ("あいうえおあい", "あいうえお")
+    assert _slice_candidate_keys("あい", 3) == ()
+    assert _slice_matches_target("(真人)あいうえお", "(真人)あいうえお")
+    assert _slice_matches_target("(真人)あいう(順平)えお", "(真人)あいうえお")
+    assert not _slice_matches_target("(順平)あいうえお", "(真人)あいうえお")
+    assert not _slice_matches_target("(真人)あいうえお", "(真人)あいうえX")
+
+
+def test_extract_formatted_ruby_slice_line_boundary_fallback():
+    donor_ruby = "前置き。漢字[かんじ]です<br>次[つぎ]の行"
+    assert (
+        extract_formatted_ruby_slice(donor_ruby, norm_sentence_match("漢字です"))
+        == "漢字[かんじ]です"
+    )
+    assert (
+        extract_formatted_ruby_slice(
+            "漢字[かんじ]です<br>次[つぎ]の行", norm_sentence_match("漢字です")
+        )
+        == "漢字[かんじ]です"
+    )
+    assert (
+        extract_formatted_ruby_slice(donor_ruby, norm_sentence_match("。漢字です"))
+        == "。漢字[かんじ]です"
+    )
+    assert (
+        extract_formatted_ruby_slice(
+            "前置き。漢字[かんじ]です漢字[かんじ]です<br>次", norm_sentence_match("漢字です")
+        )
+        is None
+    )
+    assert (
+        extract_formatted_ruby_slice("前置き。漢字[かんじ]です次", norm_sentence_match("漢字です"))
+        is None
+    )

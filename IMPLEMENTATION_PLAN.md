@@ -1071,6 +1071,40 @@ below, never as silent scope creep inside a coding session.
   `tests/test_report_summary.py`. No collection edit; restart Anki after
   merge/pull.
 
+- **T74 — Slice formatting tolerates target speaker tags and a glued
+  trailing self-overlap (owner report 2026-12-24, card 1743106029208;
+  `PLAN_VERSION` 27→28).** The live target `（真人）順平は死体に<b>慣れてる</b>の？…`
+  owns its leading speaker tag `（真人）` and its mined sentence ends with
+  `…知っています順平は死`, a glued copy of the next line's opening words;
+  the cleaner donor carries an extra donor-only tag `（順平）` and a longer
+  block. T72's extraction compared the whole normalized key, so the overlap
+  artifact hid the shared text, while target tags were only accepted as
+  stripped matches rather than preserved. `normalize.extract_formatted_slice`
+  now compares slices with `_slice_matches_target`: donor-only short speaker
+  tags are ignored, while tags owned by the target must appear at the same
+  text offset in the slice. `normalize.strip_trailing_self_overlap` strips a
+  conservative trailing self-overlap only when the suffix is an exact copy of
+  the key's own opening prefix, at least two characters, strictly shorter
+  than the remaining prefix, free of boundary/whitespace characters and
+  unique among candidate lengths; `_slice_candidate_keys` tries the full key
+  first and then the prefix key, applying the strict donor-length check to
+  the matched candidate key. Ambiguity, ordinary repeated endings and
+  boundary-bearing copies stay refused. `plan._projected_slice_key` applies
+  speaker-tag stripping plus the same conservative overlap strip to
+  target/candidate projections used by slice formatting, scope expansion and
+  `slice-layout` detection, so one Apply from the donor fixes the target and
+  its glued sibling and a second plan is empty (Q-A2). Ruby extraction also
+  falls back to a line-end slice only when the expanded raw slice's base
+  matches the target key exactly (`normalize._slice_span_at_line_end`), so a
+  cleaner longer donor ruby matches a target sentence ending at a line break
+  before extra donor lines. QUALITY Q-D16 and TEST_STRATEGY amended; pinned
+  by the new slice tests in `tests/test_normalize.py` and
+  `tests/test_plan.py`. Verified read-only against the live card: the plan
+  writes the repaired `Sentence` (merged cleaner lines, `（順平）` speaker,
+  `<b>慣れてる</b>`), copies the matching donor ruby slice, repairs the
+  sibling `醜悪` scene neighbour, and the second plan writes nothing. No
+  collection edit; restart Anki after merge/pull to pick up the change.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in
