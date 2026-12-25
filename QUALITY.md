@@ -817,7 +817,11 @@ first, with the reason.
   "fix selection using reference card") bypasses the window for that run
   only, is badged `explicit-reference` on every row it sources, and still
   owes sentence containment and every other guard — only the distance is
-  waived, by the user's own pointing, never by the planner's widening.
+  waived, by the user's own pointing, never by the planner's widening. The
+  user may name the reference by Card ID, Note ID, or exact first-field
+  (`Expression`) text; expression naming is accepted only when exactly one
+  note of the configured note type matches, otherwise the match count is
+  reported and no reference is planned (never guessed).
 - **Q-C3 — Determinism.** The same records and config produce the same writes,
   in the same order (`(note_id, field, op)`); `PLAN_VERSION` is bumped when
   plan meaning changes.
@@ -839,8 +843,9 @@ first, with the reason.
   is preserved, foreign note types and ids that no longer resolve are
   reported rather than silently dropped. A reference card named for a run
   (Q-C2) is the deliberate mirror image: a *source* the user singled out,
-  loaded by id whatever its age, and never pulled into the target set by
-  the neighbour/duplicate expansions unless the user also selected it.
+  loaded by id (or by a unique first-field/Expression match) whatever its
+  age, and never pulled into the target set by the neighbour/duplicate
+  expansions unless the user also selected it.
 - **Q-C7 — A scene source is only trusted when it is unambiguous and close.**
   If several parents would write *different* payloads, no parent is auto-chosen:
   the rows ship unchecked with a `divergent-parents` badge and a warning. A

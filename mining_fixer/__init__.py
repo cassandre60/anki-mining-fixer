@@ -119,16 +119,20 @@ def _on_selection_preview(note_ids, browser=None) -> None:
 def _on_reference_selection(note_ids, browser=None) -> None:
     """Fix the selection using one explicitly named reference card.
 
-    Prompts for a Card ID (a Note ID is accepted too), resolves it to its
-    note, and opens the usual preview with that note as a window-bypassing
-    source. Nothing is written here: the preview's Apply stays the only
-    write path, and the reference itself is never a target unless selected.
+    Prompts for a Card ID, Note ID, or first-field value (Expression), resolves
+    it to its note, and opens the usual preview with that note as a
+    window-bypassing source. Expression lookup is accepted only when exactly
+    one note of the configured note type has that first field; zero or
+    several matches are reported instead of guessing. Nothing is written
+    here: the preview's Apply stays the only write path, and the reference
+    itself is never a target unless selected.
     """
     from aqt.utils import getText, showWarning
 
     try:
         text, accepted = getText(
-            "Enter the reference card's ID (Card ID or Note ID).\n"
+            "Enter the reference: Card ID, Note ID, or Expression (first field).\n"
+            "An Expression is accepted only when it matches exactly one note.\n"
             "The selected card(s) will be fixed using that card as the "
             "reference, in addition to the usual sources.",
             parent=mw,
@@ -138,23 +142,21 @@ def _on_reference_selection(note_ids, browser=None) -> None:
         return
     if not accepted:
         return
-    entered = str(text or "").strip().replace(",", "").replace(" ", "")
-    if not entered.isdigit():
-        showWarning("Mining Fixer: that is not a numeric card ID.", parent=mw)
-        return
-    entered_id = int(entered)
+    raw = str(text).strip()
     try:
-        from .collection_io import resolve_card_or_note_id
+        from .collection_io import resolve_reference_note_id
 
-        reference_id = resolve_card_or_note_id(mw.col, entered_id) if mw is not None else None
+        reference_id, problem = resolve_reference_note_id(
+            getattr(mw, "col", None), raw, _reviewer_config()
+        )
     except Exception:
         print(f"Mining Fixer: reference lookup failed\n{traceback.format_exc()}")
-        reference_id = None
-    if reference_id is None:
-        showWarning(
-            f"Mining Fixer: no card or note with ID {entered_id} exists.",
-            parent=mw,
+        reference_id, problem = (
+            None,
+            "Mining Fixer: reference lookup failed — see the debug console.",
         )
+    if problem:
+        showWarning(problem, parent=mw)
         return
     _run_preview(list(note_ids), browser=browser, reference_note_ids=(reference_id,))
 

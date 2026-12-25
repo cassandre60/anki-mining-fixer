@@ -223,9 +223,10 @@ def test_reference_selection_prompts_and_previews_with_resolved_note(loaded_addo
         prompts.append(prompt)
         return ("1744750540721", 1)
 
-    def resolve(col, entered):
+    def resolve(col, entered, cfg):
         seen["entered"] = entered
-        return 42
+        seen["cfg"] = cfg
+        return 42, None
 
     captured: dict[str, object] = {}
 
@@ -233,14 +234,41 @@ def test_reference_selection_prompts_and_previews_with_resolved_note(loaded_addo
         captured.update(ids=ids, browser=browser, reference_note_ids=reference_note_ids)
 
     monkeypatch.setattr(utils, "getText", get_text, raising=False)
-    monkeypatch.setattr(collection_io, "resolve_card_or_note_id", resolve)
+    monkeypatch.setattr(collection_io, "resolve_reference_note_id", resolve)
     monkeypatch.setattr(loaded_addon, "_run_preview", fake_preview)
 
     loaded_addon._on_reference_selection([5, 6], browser="B")
 
     assert len(prompts) == 1
+    assert seen["entered"] == "1744750540721"
+    seen["entered"] = int(str(seen["entered"]))
     assert seen["entered"] == 1744750540721
+    assert isinstance(seen["cfg"], dict)
     assert captured == {"ids": [5, 6], "browser": "B", "reference_note_ids": (42,)}
+
+
+def test_reference_selection_accepts_an_expression_prompt(loaded_addon, monkeypatch):
+    utils = sys.modules["aqt.utils"]
+    sys.modules["aqt"].mw.col = object()
+    collection_io = importlib.import_module("mining_fixer.collection_io")
+    seen: dict[str, object] = {}
+    captured: dict[str, object] = {}
+
+    def resolve(col, entered, cfg):
+        seen["entered"] = entered
+        return 1744750540721, None
+
+    def fake_preview(ids=None, browser=None, reference_note_ids=None):
+        captured.update(ids=ids, reference_note_ids=reference_note_ids)
+
+    monkeypatch.setattr(utils, "getText", lambda prompt, parent=None: ("気軽", 1), raising=False)
+    monkeypatch.setattr(collection_io, "resolve_reference_note_id", resolve)
+    monkeypatch.setattr(loaded_addon, "_run_preview", fake_preview)
+
+    loaded_addon._on_reference_selection([5], browser=None)
+
+    assert seen["entered"] == "気軽"
+    assert captured == {"ids": [5], "reference_note_ids": (1744750540721,)}
 
 
 def test_reference_selection_warns_on_unknown_id(loaded_addon, monkeypatch):
@@ -256,7 +284,11 @@ def test_reference_selection_warns_on_unknown_id(loaded_addon, monkeypatch):
         "showWarning",
         lambda text, parent=None: warnings.append(str(text)),
     )
-    monkeypatch.setattr(collection_io, "resolve_card_or_note_id", lambda col, entered: None)
+    monkeypatch.setattr(
+        collection_io,
+        "resolve_reference_note_id",
+        lambda col, entered, cfg: (None, "Mining Fixer: no card or note with ID 999 exists."),
+    )
     monkeypatch.setattr(
         loaded_addon,
         "_run_preview",
@@ -270,6 +302,90 @@ def test_reference_selection_warns_on_unknown_id(loaded_addon, monkeypatch):
     assert len(warnings) == 1
     assert "999" in warnings[0]
     assert previewed == []
+
+
+class _ReferenceLookupCollection:
+    def __init__(self, note_type_id: int | None = 1, rows=()):
+        self.models = types.SimpleNamespace(id_for_name=lambda name: note_type_id)
+        self.rows = list(rows)
+        self.calls: list[tuple[str, tuple]] = []
+        self.db = types.SimpleNamespace(execute=self._execute)
+
+    def _execute(self, sql, *args):
+        self.calls.append((sql, args))
+        return list(self.rows)
+
+
+def test_resolve_reference_expression_unique_match(loaded_addon):
+    collection_io = importlib.import_module("mining_fixer.collection_io")
+    col = _ReferenceLookupCollection(rows=[(1744750540721, "気軽\x1fgloss")])
+
+    note_id, problem = collection_io.resolve_reference_note_id(
+        col, " 気軽 ", {"note_type_name": "Japanese Note type"}
+    )
+
+    assert problem is None
+    assert note_id == 1744750540721
+    assert col.calls
+    sql, args = col.calls[0]
+    assert "like" in sql.lower()
+    assert args[0] == 1
+    assert args[1] == "気軽\x1f%"
+
+
+def test_resolve_reference_expression_rejects_ambiguity_and_absence(loaded_addon):
+    collection_io = importlib.import_module("mining_fixer.collection_io")
+
+    ambiguous = _ReferenceLookupCollection(rows=[(11, "気軽\x1fa"), (22, "気軽\x1fb")])
+    note_id, problem = collection_io.resolve_reference_note_id(
+        ambiguous, "気軽", {"note_type_name": "Japanese Note type"}
+    )
+    assert note_id is None
+    assert problem and "matches 2 notes" in problem
+    assert "11" in problem and "22" in problem
+
+    absent = _ReferenceLookupCollection(rows=[])
+    note_id, problem = collection_io.resolve_reference_note_id(
+        absent, "気軽", {"note_type_name": "Japanese Note type"}
+    )
+    assert note_id is None
+    assert problem and "no “Japanese Note type” note" in problem
+
+    # SQLite LIKE is ASCII case-insensitive; the exact first-field check must
+    # not accept a different spelling.
+    wrong_case = _ReferenceLookupCollection(rows=[(33, "Test\x1fx")])
+    note_id, problem = collection_io.resolve_reference_note_id(
+        wrong_case, "test", {"note_type_name": "Japanese Note type"}
+    )
+    assert note_id is None
+    assert problem and "first field" in problem
+
+
+def test_resolve_reference_numeric_ids_and_missing_note_type(loaded_addon):
+    collection_io = importlib.import_module("mining_fixer.collection_io")
+
+    class Col:
+        def get_card(self, entered):
+            if entered == 123:
+                return types.SimpleNamespace(nid=55)
+            raise KeyError(entered)
+
+        def get_note(self, entered):
+            if entered == 999:
+                return types.SimpleNamespace(id=999)
+            raise KeyError(entered)
+
+    assert collection_io.resolve_reference_note_id(Col(), "123", {}) == (55, None)
+    assert collection_io.resolve_reference_note_id(Col(), "999", {}) == (999, None)
+    note_id, problem = collection_io.resolve_reference_note_id(Col(), "777", {})
+    assert note_id is None and problem and "777" in problem
+
+    missing_type = _ReferenceLookupCollection(note_type_id=None)
+    note_id, problem = collection_io.resolve_reference_note_id(
+        missing_type, "気軽", {"note_type_name": "Missing"}
+    )
+    assert note_id is None
+    assert problem and "not found" in problem
 
 
 def test_browser_context_menu_is_silent_without_a_selection(loaded_addon):
