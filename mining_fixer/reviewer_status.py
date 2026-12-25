@@ -24,7 +24,7 @@ from __future__ import annotations
 import html
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from enum import Enum
@@ -32,7 +32,7 @@ from enum import Enum
 from .batch import BatchSelection, reason_text
 from .fieldconfig import is_empty
 from .matching import NoteRecord
-from .normalize import norm_sentence_match, strip_renderable
+from .normalize import MorphToken, norm_sentence_match, strip_renderable
 from .plan import (
     OP_BOLD_CLOZE_WORD,
     OP_EXPAND_SENTENCE,
@@ -41,6 +41,7 @@ from .plan import (
     Plan,
     PlannedWrite,
     _fold,
+    _is_morph_match,
     _placeable_bold_candidates,
     _single_bold,
     is_listening_front,
@@ -372,7 +373,10 @@ def _complete_cloze_trio(target: NoteRecord) -> bool:
     )
 
 
-def _bold_repair_touches_the_front(target: NoteRecord) -> bool:
+def _bold_repair_touches_the_front(
+    target: NoteRecord,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+) -> bool:
     """True when the bold repair changes what the question side renders.
 
     A stored bold renders even when it marks the wrong word, and a second
@@ -382,9 +386,16 @@ def _bold_repair_touches_the_front(target: NoteRecord) -> bool:
     visible bold span is exactly the one span on the mined word, stripping
     the whitespace-only tags behind it (note 1732043821004: ``<b> </b>``
     ahead of ``<b>死に方</b>``) is invisible cleanup and stays answer-side.
-    With no stored bold, the template's cloze fallback supplies a target
-    only when the trio is complete; otherwise the repair adds a bold that
-    was not there, also visible.
+    "On the mined word" is judged by the planner's own recognition — a
+    placeable spelling, or (when a morph tokenizer is supplied) any
+    morphologically recognized inflected form of the word, e.g. the
+    ``磨いていた`` of note 1746128230158, whose front already highlights
+    磨く and must not be called broken merely because the bolded surface
+    is not the dictionary spelling. Without a tokenizer the verdict stays
+    conservative (placeable spellings only). With no stored bold, the
+    template's cloze fallback supplies a target only when the trio is
+    complete; otherwise the repair adds a bold that was not there, also
+    visible.
     """
     sentence = target.get("Sentence")
     if _FRONT_BOLD_RE.search(sentence):
@@ -394,11 +405,28 @@ def _bold_repair_touches_the_front(target: NoteRecord) -> bool:
             wanted = {_fold(cand) for cand in _placeable_bold_candidates(target)}
             if len(visible) == 1 and _fold(visible[0]) in wanted:
                 return False
+            if (
+                len(visible) == 1
+                and morph_tokenizer is not None
+                and _is_morph_match(
+                    visible[0],
+                    strip_renderable(target.get("Expression")).strip(),
+                    target.get("reading") or "",
+                    morph_tokenizer,
+                    target.get("furigana"),
+                )
+            ):
+                return False
         return True
     return not _complete_cloze_trio(target)
 
 
-def front_is_broken(target: NoteRecord | None, rows: Iterable[PlannedWrite]) -> bool:
+def front_is_broken(
+    target: NoteRecord | None,
+    rows: Iterable[PlannedWrite],
+    *,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+) -> bool:
     """True when these selected rows repair what this card's front renders.
 
     The question-side control exists for a front that cannot be reviewed as
@@ -406,7 +434,10 @@ def front_is_broken(target: NoteRecord | None, rows: Iterable[PlannedWrite]) -> 
     sentence is a fragment; or the front shows a headword instead of a
     sentence. A listening front renders audio only, so none of its sentence
     repairs are front defects. Back-only writes, neighbour writes and
-    cosmetic cleanups are not front defects either.
+    cosmetic cleanups are not front defects either. ``morph_tokenizer``
+    (the planner's Japanese Support tokenizer, when the caller has one)
+    lets the bold judgement recognize inflected forms of the tested word
+    exactly as the planner does, instead of only its dictionary spellings.
     """
     if target is None or is_listening_front(target):
         return False
@@ -416,7 +447,9 @@ def front_is_broken(target: NoteRecord | None, rows: Iterable[PlannedWrite]) -> 
         if row.field == "Sentence":
             if row.op == OP_EXPAND_SENTENCE:
                 return not _nonessential_expansion_of_readable_front(target, row)
-            if row.op == OP_BOLD_CLOZE_WORD and _bold_repair_touches_the_front(target):
+            if row.op == OP_BOLD_CLOZE_WORD and _bold_repair_touches_the_front(
+                target, morph_tokenizer
+            ):
                 return True
             # A blank front (no Sentence, no Expression) becomes readable.
             if row.op == OP_FILL and is_empty(expression):
@@ -435,6 +468,7 @@ def status_from_plan(
     *,
     target: NoteRecord | None = None,
     word_duplicates: tuple[int, ...] | list[int] = (),
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
 ) -> Status:
     """Map the batch selection to this card's control state.
 
@@ -447,6 +481,9 @@ def status_from_plan(
     ``NoteRecord`` when the caller has it; it decides whether the selected
     rows repair the question side (``Status.front``). A click fixes exactly
     the rows ``selection`` selected — no second policy is invented here.
+    ``morph_tokenizer`` is forwarded to :func:`front_is_broken` so the
+    front verdict recognizes inflected tested-word forms with the same
+    morphological oracle the planner used.
     """
     reason = plan.reasons.get(note_id)
     if reason == "opted-out":
@@ -462,7 +499,7 @@ def status_from_plan(
     writes = len(target_rows) + len(neighbour_rows) + len(duplicate_rows)
 
     if target_rows or neighbour_rows or duplicate_rows:
-        front = front_is_broken(target, target_rows)
+        front = front_is_broken(target, target_rows, morph_tokenizer=morph_tokenizer)
         extras: list[str] = []
         if neighbour_notes:
             extras.append(_count(neighbour_notes, "neighbour"))

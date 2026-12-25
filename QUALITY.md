@@ -54,7 +54,13 @@ first, with the reason.
   spellings (類い希 → 類いまれ), or an inflected / alternate-kanji form
   identified via morphological analysis (淀む → <b>よどん</b>, 日差し →
   <b>日射し</b>, 読む → <b>読め</b>; badge `bold-added-to-inflected-form`,
-  config key `batch_bold_inflected`). Tier selection uses the existing
+  config key `batch_bold_inflected`). The auxiliary tail after the tested
+  stem is one closed inventory — inflection, conjunctive て/で, voice and
+  aspect auxiliaries — defined once (`_morph_tail_is_auxiliary`) and shared
+  by recognition, Tier-5 placement, anchoring and the over-extension guard,
+  contracted and uncontracted spellings alike (てる/でる = て+いる/て+ある;
+  notes 1737389630752 and 1746128230158, whose `磨いていた` bold must not be
+  moved merely because MeCab tokenizes it as て+いる+た). Tier selection uses the existing
   precedence and still refuses **several distinct candidates**
   (`cloze-word-ambiguous`, never a guess *which word*); within the **chosen candidate**,
   a repeated word no longer blocks bold repair — **bold the first safe
@@ -1116,7 +1122,11 @@ decision 2026-12-15).
     even when the first bold is already correct, note 1735489962122; a stray
     bold wrapping only whitespace renders nothing, so stripping it behind an
     already-correct visible bold is answer-side cleanup, note 1732043821004;
-    when the stored `Sentence` has no
+    a single visible bold on a morphologically recognized inflected form of
+    the mined word is already correct — the same morph oracle as the planner
+    judges it when a tokenizer is available, so `磨いていた` (note
+    1746128230158) stays answer-side while a duplicated visible bold still
+    marks the front broken; when the stored `Sentence` has no
     `<b>`, a complete cloze trio already supplies the bold, so that card stays
     answer-side), a fragment sentence (`expand_sentence`) that changes sentence
     *material*, not one that merely inserts nonessential interjections or

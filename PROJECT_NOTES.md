@@ -558,3 +558,16 @@ Durable, verified facts. Append; do not duplicate. Prune when superseded.
   id) ends at a finding plus options — no branch, commit, PR or merge until
   the owner asks for the fix. Diagnose read-only, propose, stop.
   Verified by: owner correction in the 2026-12-20 session after PR #66.
+- [2026-12-25, Muse Ember 1.1 Free] Card 1746128230158 (磨く) drew the
+  front button a second time for the #33 root cause: `磨いていた` bolds the
+  tested word correctly, but MeCab tokenizes the uncontracted progressive
+  as て+いる+た while the auxiliary-tail lists had fragmented across five
+  morph consumers (only the contracted-てる patch from #33 had landed, in
+  two of them), so the bold was judged foreign, relocated, and the row set
+  `Status.front`. Durable rule: one morph oracle — `_morph_tail_is_auxiliary`
+  — shared by recognition, Tier-5 placement, anchoring, the over-extension
+  guard and the Reviewer front gate (threaded via `status_from_plan`);
+  acceptance must never depend on contracted-vs-uncontracted spelling.
+  Verified by: six new tests red on the pre-fix tree and green after, plus a
+  read-only bounded-window reproduction on the live card (`front=True` →
+  `False`, answer-side `NEEDS` retained, false bold row gone).
