@@ -300,6 +300,44 @@ def test_an_inflected_bold_recognized_by_morph_is_answer_side():
     assert rs.should_show_on_question(status) is False
 
 
+def test_an_inflected_bold_matched_by_reading_is_answer_side():
+    # The morph verdict must use the card's own reading: this tokenizer
+    # identifies 磨いていた as 磨く only through the reading (its lemma
+    # is the kana reading, not the Expression), and the card carries no
+    # furigana to fall back on.
+    sentence = "歯を<b>磨いていた</b>んです"
+    target = record(
+        {
+            "Expression": "磨く",
+            "reading": "みがく",
+            "Sentence": sentence,
+        }
+    )
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_BOLD_CLOZE_WORD,
+        old_value=sentence,
+        new_value=sentence.replace("<b>磨いていた</b>", "磨いていた").replace(
+            "んです", "<b>磨く</b>んです"
+        ),
+        default_checked=True,
+        badges=("bold-normalized-to-one",),
+    )
+
+    def mock_tok(text: str):
+        if text == "磨いていた":
+            return [
+                MorphToken("磨い", "動詞", "みがく", "ミガイ"),
+                MorphToken("て", "助詞", "て", "テ"),
+                MorphToken("い", "動詞", "いる", "イ"),
+                MorphToken("た", "助動詞", "た", "タ"),
+            ]
+        return []
+
+    assert not rs.front_is_broken(target, [row], morph_tokenizer=mock_tok)
+
+
 def test_a_duplicated_inflected_bold_is_still_a_front_defect():
     # Retention for the morph exemption: a second visible bold renders
     # alongside the tested word wherever the (morph-recognized) first
