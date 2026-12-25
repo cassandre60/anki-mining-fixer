@@ -7397,7 +7397,7 @@ def test_slice_formatting_places_bold_when_target_has_none():
     )
 
 
-def test_partial_overlap_port_imports_only_fixed_section_and_stays_fixpoint():
+def test_slice_formatting_partial_overlap_imports_fixed_section_and_stays_fixpoint():
     from mining_fixer.plan import _slice_formatting_improves
 
     target = _partial_target()
@@ -7451,7 +7451,7 @@ def test_partial_overlap_port_imports_only_fixed_section_and_stays_fixpoint():
     assert not again.writes
 
 
-def test_partial_overlap_is_detected_and_expands_from_the_fixed_donor():
+def test_slice_layout_detection_flags_partial_overlap_and_expands_from_donor():
     target = _partial_target()
     donor = _partial_donor()
     sibling = _partial_sibling()
@@ -7464,7 +7464,7 @@ def test_partial_overlap_is_detected_and_expands_from_the_fixed_donor():
     assert sibling.note_id in expanded
 
 
-def test_partial_overlap_guards_stale_ruby_without_an_engine():
+def test_slice_formatting_partial_overlap_guards_stale_ruby():
     target = _partial_target()
     donor = _partial_donor()
     plan = build_plan(

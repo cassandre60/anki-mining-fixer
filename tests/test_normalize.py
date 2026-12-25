@@ -1142,7 +1142,7 @@ _PARTIAL_TARGET = (
 )
 
 
-def test_port_overlapping_slice_replaces_only_the_shared_section():
+def test_slice_formatting_port_overlapping_slice_replaces_only_shared_section():
     result = port_overlapping_slice(_PARTIAL_DONOR, _PARTIAL_TARGET, _TATARO_RULES)
     assert result is not None
     new_target, target_overlap, donor_slice = result
@@ -1174,7 +1174,7 @@ def test_port_overlapping_slice_replaces_only_the_shared_section():
     assert reverse_slice == "まさか<br>パンクを消すとは。"
 
 
-def test_port_overlapping_slice_refuses_non_overlap_ambiguity_and_containment():
+def test_slice_formatting_port_overlapping_slice_refuses_ambiguity_and_containment():
     assert port_overlapping_slice("あいうえお", "かきくけこ") is None
     assert port_overlapping_slice("あいうえお", "あいうえお") is None
     assert port_overlapping_slice("前あいうえお後", "あいうえお") is None
