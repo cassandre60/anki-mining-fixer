@@ -5748,23 +5748,30 @@ def test_bold_repair_covers_nominalized_adjective_span():
 
 
 def test_bold_repair_refuses_ambiguous_multiple_inflections():
-    # 行く in "早く行って、行っておいで。" has 2 occurrences of 行って
+    # 行く occurs as two *distinct* inflected surfaces (行って and
+    # 行った) in "早く行って、行ったおいで。" — several distinct
+    # candidates stay cloze-word-ambiguous (Q-D3). The previous mock
+    # tokenized the same surface 行って two ways (one token, then
+    # 行っ+て), manufacturing distinctness from tokenization spelling;
+    # a repeated *same* surface is not ambiguous and bolds the first
+    # safe occurrence under the Q-D3 owner rule.
     target = rec(
         1,
         {
             "Expression": "行く",
             "reading": "いく",
-            "Sentence": "早く行って、行っておいで。",
+            "Sentence": "早く行って、行ったおいで。",
         },
     )
 
     def mock_tok(text: str):
         return [
             MorphToken("早く", "副詞", "早く", "ハヤク"),
-            MorphToken("行って", "動詞", "行く", "イッテ"),
-            MorphToken("、", "記号", "、", "、"),
             MorphToken("行っ", "動詞", "行く", "イッ"),
             MorphToken("て", "助詞", "て", "テ"),
+            MorphToken("、", "記号", "、", "、"),
+            MorphToken("行っ", "動詞", "行く", "イッ"),
+            MorphToken("た", "助動詞", "た", "タ"),
             MorphToken("おいで", "動詞", "おいで", "オイデ"),
             MorphToken("。", "記号", "。", "。"),
         ]
