@@ -54,8 +54,11 @@ __all__ = [
     "contains_speaker_tag",
     "extract_formatted_slice",
     "extract_formatted_ruby_slice",
+    "port_overlapping_slice",
+    "slice_alignment_key",
     "layout_cleanliness",
     "layout_strictly_cleaner",
+    "strip_slice_speaker_markers",
     "strip_speaker_tags_from_key",
     "strip_trailing_self_overlap",
 ]
@@ -1249,12 +1252,32 @@ _TRAILING_MARK_CHARS = frozenset("\u27a1\u21d2\u2192\u2026\uff5e~\ufe0f")
 _SLICE_BOUNDARY_CHARS = frozenset("。、！？!?「」『』（）()【】….,:;")
 _ENTITY_TOKEN_RE = re.compile(r"&(?:#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);")
 _KEY_SPEAKER_TAG_RE = re.compile(r"\([^()\n]{1,16}\)")
+_SPEAKER_ICON_RE = re.compile(r"[\U0001F507-\U0001F50A]")
 _LINE_BREAK_TOKEN_RE = re.compile(r"<br\s*/?>|\r\n|\r|\n", re.IGNORECASE)
 
 
 def _key_text_only(key: str) -> str:
     """Removal of short speaker tags from a normalized matching key."""
     return _KEY_SPEAKER_TAG_RE.sub("", key or "")
+
+
+def strip_slice_speaker_markers(key: str) -> str:
+    """Remove short speaker tags and speaker icons from a matching key.
+
+    Slice matching treats a speaker icon (🔊 etc.) as the same kind of
+    presentation marker as ``（ボルサリーノ）``: the fixed section of a card
+    may carry the icon while the donor line does not (or vice versa), and the
+    overlap must still align. Pure.
+    """
+    return _SPEAKER_ICON_RE.sub("", _key_text_only(key or ""))
+
+
+def slice_alignment_key(text: str, rules: Iterable[str] = ()) -> str:
+    """Normalized, repaired slice key with speaker markers removed. Pure."""
+    cleaned = _strip_bold_markup(text)
+    if rules:
+        cleaned, _applied = repair_sentence(cleaned, tuple(rules))
+    return strip_slice_speaker_markers(norm_sentence_match(cleaned))
 
 
 def _key_tag_layout(key: str) -> tuple[str, Counter[tuple[int, str]]]:
@@ -1697,6 +1720,111 @@ def extract_formatted_slice(
         if not _slice_matches_target(norm_sentence_match(sliced), candidate_key):
             continue
         return sliced
+    return None
+
+
+def _slice_alignment_view(
+    source_text: str,
+) -> tuple[list[tuple[str, int, int]], list[int], str]:
+    """Normalized entries, non-marker indices, and marker-stripped key."""
+    entries = _normalized_entries(_raw_spans_for_sentence(source_text), source_text)
+    assert entries is not None
+    key = "".join(char for char, _, _ in entries)
+    marker_mask = [False] * len(key)
+    for match in _KEY_SPEAKER_TAG_RE.finditer(key):
+        for index in range(match.start(), match.end()):
+            marker_mask[index] = True
+    for index, char in enumerate(key):
+        if _SPEAKER_ICON_RE.fullmatch(char):
+            marker_mask[index] = True
+    keep_indices = [index for index in range(len(entries)) if not marker_mask[index]]
+    stripped = "".join(entries[index][0] for index in keep_indices)
+    return entries, keep_indices, stripped
+
+
+def _slice_raw_span(
+    entries: list[tuple[str, int, int]],
+    keep_indices: list[int],
+    start: int,
+    end: int,
+) -> tuple[int, int]:
+    return entries[keep_indices[start]][1], entries[keep_indices[end - 1]][2]
+
+
+def _overlap_boundary_ok(key: str, start: int, end: int) -> bool:
+    start_ok = (
+        start == 0 or key[start] in _SLICE_BOUNDARY_CHARS or key[start - 1] in _SLICE_BOUNDARY_CHARS
+    )
+    end_ok = (
+        end == len(key)
+        or key[end - 1] in _SLICE_BOUNDARY_CHARS
+        or key[end] in _SLICE_BOUNDARY_CHARS
+    )
+    return start_ok and end_ok
+
+
+def port_overlapping_slice(
+    donor_sentence: str,
+    target_sentence: str,
+    rules: Iterable[str] = (),
+    *,
+    min_chars: int = 3,
+) -> tuple[str, str, str] | None:
+    """Import a fixed section shared by two mutually overlapping clips.
+
+    Neither sentence contains the other, so the standard containment slice
+    cannot fire: one card carries extra words before the shared section and
+    the other carries extra words after it. The longest boundary-safe overlap
+    where the target's prefix is the donor's suffix (or the target's suffix is
+    the donor's prefix) is replaced in the target with the donor's raw slice.
+    Short speaker tags and speaker icons align away, so the donor's fixed
+    section replaces the target's overlap verbatim. The target's unrelated
+    prefix/suffix stays untouched.
+
+    Returns ``(new_target, target_overlap_raw, donor_slice_raw)`` after bold
+    markup is stripped and configured repairs are applied, or ``None`` when
+    there is no strict partial overlap or the match is ambiguous. Pure.
+    """
+    donor_clean = _strip_bold_markup(donor_sentence)
+    target_clean = _strip_bold_markup(target_sentence)
+    if rules:
+        donor_clean, _applied = repair_sentence(donor_clean, tuple(rules))
+        target_clean, _applied = repair_sentence(target_clean, tuple(rules))
+    donor_entries, donor_keep, donor_key = _slice_alignment_view(donor_clean)
+    target_entries, target_keep, target_key = _slice_alignment_view(target_clean)
+    floor = max(min_chars, 1)
+    max_len = min(len(target_key), len(donor_key)) - 1
+    if max_len < floor:
+        return None
+    for length in range(max_len, floor - 1, -1):
+        candidates: list[tuple[int, int, int, int]] = []
+        # Target prefix == donor suffix (this clip starts inside the donor).
+        donor_start = len(donor_key) - length
+        if target_key[:length] == donor_key[donor_start:] and (
+            _overlap_boundary_ok(target_key, 0, length)
+            and _overlap_boundary_ok(donor_key, donor_start, len(donor_key))
+        ):
+            candidates.append((0, length, donor_start, len(donor_key)))
+        # Target suffix == donor prefix (this clip continues past the donor).
+        target_start = len(target_key) - length
+        if target_key[target_start:] == donor_key[:length] and (
+            _overlap_boundary_ok(target_key, target_start, len(target_key))
+            and _overlap_boundary_ok(donor_key, 0, length)
+        ):
+            candidates.append((target_start, len(target_key), 0, length))
+        if len(candidates) > 1:
+            return None
+        if not candidates:
+            continue
+        target_start, target_end, donor_start, donor_end = candidates[0]
+        raw_start, raw_end = _slice_raw_span(target_entries, target_keep, target_start, target_end)
+        donor_raw_start, donor_raw_end = _slice_raw_span(
+            donor_entries, donor_keep, donor_start, donor_end
+        )
+        target_overlap = target_clean[raw_start:raw_end]
+        donor_slice = donor_clean[donor_raw_start:donor_raw_end]
+        new_target = target_clean[:raw_start] + donor_slice + target_clean[raw_end:]
+        return new_target, target_overlap, donor_slice
     return None
 
 
