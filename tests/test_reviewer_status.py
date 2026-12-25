@@ -5,6 +5,7 @@ from __future__ import annotations
 from mining_fixer import reviewer_status as rs
 from mining_fixer.batch import allowed_ops, default_ops, select
 from mining_fixer.matching import NoteRecord
+from mining_fixer.normalize import MorphToken
 from mining_fixer.plan import (
     OP_BOLD_CLOZE_WORD,
     OP_EXPAND_SENTENCE,
@@ -245,6 +246,83 @@ def test_a_visible_stray_bold_before_the_word_is_a_front_defect():
         badges=("bold-normalized-to-one",),
     )
     assert rs.front_is_broken(target, [row])
+
+
+def _migaku_morph(text: str):
+    # Faithful to the bundled-MeCab tokenization of 磨いていた.
+    if text == "磨いていた":
+        return [
+            MorphToken("磨い", "動詞", "磨く", "ミガイ"),
+            MorphToken("て", "助詞", "て", "テ"),
+            MorphToken("い", "動詞", "いる", "イ"),
+            MorphToken("た", "助動詞", "た", "タ"),
+        ]
+    return []
+
+
+def test_an_inflected_bold_recognized_by_morph_is_answer_side():
+    # Note 1746128230158 (磨く): the single visible bold is 磨いていた, an
+    # inflected form of the tested word, so the front already highlights
+    # the mined word as mined. Judged with the planner's morph oracle the
+    # bold row is answer-side cleanup; without a tokenizer the verdict
+    # stays conservative (dictionary spellings only).
+    sentence = "歯を<b>磨いていた</b>んです<br>歯ぐらい誰だって磨くでしょ"
+    target = record(
+        {
+            "Expression": "磨く",
+            "reading": "みがく",
+            "furigana": "磨[みが]く",
+            "Sentence": sentence,
+        }
+    )
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_BOLD_CLOZE_WORD,
+        old_value=sentence,
+        new_value=sentence.replace("<b>磨いていた</b>", "磨いていた").replace(
+            "磨くでしょ", "<b>磨く</b>でしょ"
+        ),
+        default_checked=True,
+        badges=("bold-normalized-to-one",),
+    )
+    assert rs.front_is_broken(target, [row])
+    assert not rs.front_is_broken(target, [row], morph_tokenizer=_migaku_morph)
+    status = rs.status_from_plan(
+        Plan(writes=(row,)),
+        select(Plan(writes=(row,)), default_ops({})),
+        1,
+        target=target,
+        morph_tokenizer=_migaku_morph,
+    )
+    assert status.state is rs.State.NEEDS
+    assert status.front is False
+    assert rs.should_show_on_question(status) is False
+
+
+def test_a_duplicated_inflected_bold_is_still_a_front_defect():
+    # Retention for the morph exemption: a second visible bold renders
+    # alongside the tested word wherever the (morph-recognized) first
+    # bold sits, so de-duplication stays a front defect (Q-A12).
+    sentence = "歯を<b>磨いていた</b>んです<br>悪魔みたいな<b>発想</b>じゃな"
+    target = record(
+        {
+            "Expression": "磨く",
+            "reading": "みがく",
+            "furigana": "磨[みが]く",
+            "Sentence": sentence,
+        }
+    )
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_BOLD_CLOZE_WORD,
+        old_value=sentence,
+        new_value=sentence.replace("<b>発想</b>", "発想"),
+        default_checked=True,
+        badges=("bold-normalized-to-one",),
+    )
+    assert rs.front_is_broken(target, [row], morph_tokenizer=_migaku_morph)
 
 
 def test_a_complete_correctly_bold_sentence_is_not_a_front_defect_for_extra_scene():

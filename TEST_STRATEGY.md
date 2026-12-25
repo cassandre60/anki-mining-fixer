@@ -191,6 +191,19 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   (`演じてる`, MeCab `演じ`+`てる`, alongside an unbolded `演じる`;
   issue #33, note 1737389630752) is left alone and the second plan is a
   no-op — `test_bold_repair_already_correct_on_te_ru_progressive_is_noop`.
+  The auxiliary tail is one predicate shared by recognition, Tier-5
+  placement, anchoring and the Reviewer front gate, so the uncontracted
+  progressive/resultative and aspectual forms are recognized identically
+  (note 1746128230158: `磨いていた` = 磨い+て+い+た must not move its bold
+  or draw the front button) while a content-verb tail still fails —
+  `test_bold_repair_already_correct_on_uncontracted_progressive_is_noop`,
+  `test_morph_auxiliary_tail_accepts_uncontracted_and_aspectual_forms`,
+  `test_existing_bold_anchor_accepts_uncontracted_progressive_span`,
+  `test_bold_repair_places_full_uncontracted_progressive_surface`,
+  `test_an_inflected_bold_recognized_by_morph_is_answer_side` — with the
+  duplicated-visible-bold retention
+  `test_a_duplicated_inflected_bold_is_still_a_front_defect` (all fail on
+  the pre-fix planner/gate).
   An over-extended stored `cloze-body` (note 1778943771977: `しかと引` for
   確と/しかと) is never bolded or recognized: the reading tier places the
   bold instead, an existing bold on the over-extended span is retargeted,

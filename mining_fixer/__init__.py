@@ -561,6 +561,22 @@ def _request_status(note_id: int) -> None:
         _status_failed(note_id, RuntimeError("background planning unavailable"))
 
 
+def _reviewer_morph_tokenizer():
+    """The planner's morph tokenizer for the front verdict, or ``None``.
+
+    ``None`` keeps the conservative placeable-spelling-only verdict; the
+    entry point never raises for a cosmetic side judgement (rule 10).
+    """
+    try:
+        from .collection_io import japanese_support_morph_tokenizer
+
+        return japanese_support_morph_tokenizer(
+            getattr(mw, "col", None) if mw is not None else None
+        )
+    except Exception:
+        return None
+
+
 def _status_from_preview(note_id: int, preview) -> reviewer_status.Status:
     from .batch import default_ops, select
 
@@ -581,6 +597,7 @@ def _status_from_preview(note_id: int, preview) -> reviewer_status.Status:
         neighbours,
         target=records.get(note_id),
         word_duplicates=word_duplicates,
+        morph_tokenizer=_reviewer_morph_tokenizer(),
     )
 
 
@@ -730,6 +747,7 @@ def _fix_plan_ready(reviewer, note_id: int, preview) -> None:
             neighbours,
             target=records.get(note_id),
             word_duplicates=word_duplicates,
+            morph_tokenizer=_reviewer_morph_tokenizer(),
         )
         if not selection.rows:
             _FIX_IN_FLIGHT = None
