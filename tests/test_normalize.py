@@ -21,10 +21,13 @@ from mining_fixer.normalize import (
     norm_sentence,
     norm_sentence_match,
     override_furigana_reading,
+    port_overlapping_slice,
     reading_from_furigana,
     repair_sentence,
     sentence_layout_key,
+    slice_alignment_key,
     strip_furigana_annotation_space,
+    strip_slice_speaker_markers,
     strip_speaker_tags_from_key,
     strip_trailing_self_overlap,
     trim_definition_line_breaks,
@@ -1120,6 +1123,74 @@ def test_extract_formatted_slice_ports_speaker_tags_and_refuses_extra_spoken_wor
     assert strip_speaker_tags_from_key("(鬼)あいう(桃太郎)えお") == "あいうえお"
     long_tag = "(12345678901234567)あ"
     assert strip_speaker_tags_from_key(long_tag) == long_tag
+    assert strip_slice_speaker_markers("🔊(鬼)あいう(桃太郎)えお") == "あいうえお"
+    assert strip_slice_speaker_markers(long_tag) == long_tag
+    assert slice_alignment_key("（鬼）<b>あ</b>い<br>う", _TATARO_RULES) == "あいう"
+
+
+_PARTIAL_DONOR = (
+    "パシフィスタのレーザーは<br>パンクのおっさんがあんたの能力を研究して作ったもんだ。<br>"
+    "まさか\u3000あんたが<br>パンクのおっさんを消しに来るとは。<br>"
+    "（ボルサリーノ）空白の１００年の研究は…<br>かばいきれねえよ\u3000戦桃丸君。<br>"
+    "わっしは…。<br><b>社畜</b>だよ。"
+)
+_PARTIAL_TARGET = (
+    "まさか\u3000あんたが<br>パンクのおっさんを<br>消しに来るとは。<br>"
+    "（ボルサリーノ）空白の１００年の研究は…<br>かばいきれねえよ\u3000戦桃丸君。<br>"
+    "わっしは…。<br>🔊（ボルサリーノ）社畜だよ。<br>わっしらにも<br>"
+    "この戦いは<b>有益</b>じゃねえのよ。<br>壊せば壊すほど損をする。"
+)
+
+
+def test_port_overlapping_slice_replaces_only_the_shared_section():
+    result = port_overlapping_slice(_PARTIAL_DONOR, _PARTIAL_TARGET, _TATARO_RULES)
+    assert result is not None
+    new_target, target_overlap, donor_slice = result
+    assert donor_slice == (
+        "まさか\u3000あんたが<br>パンクのおっさんを消しに来るとは。<br>"
+        "（ボルサリーノ）空白の１００年の研究は…<br>"
+        "かばいきれねえよ\u3000戦桃丸君。<br>わっしは…。<br>社畜だよ。"
+    )
+    assert target_overlap.endswith("🔊（ボルサリーノ）社畜だよ。")
+    assert new_target == (
+        "まさか\u3000あんたが<br>パンクのおっさんを消しに来るとは。<br>"
+        "（ボルサリーノ）空白の１００年の研究は…<br>"
+        "かばいきれねえよ\u3000戦桃丸君。<br>わっしは…。<br>社畜だよ。<br>"
+        "わっしらにも<br>この戦いは有益じゃねえのよ。<br>壊せば壊すほど損をする。"
+    )
+    assert "🔊" not in new_target
+    assert "パシフィスタ" not in new_target
+    assert "<b>" not in new_target
+    assert layout_strictly_cleaner(donor_slice, target_overlap, _TATARO_RULES)
+
+    # The opposite orientation: the target continues past the donor.
+    donor = "まさか<br>パンクを消すとは。<br>社畜だよ。"
+    target = "前置き。<br>まさか<br>パンクを<br>消すとは。"
+    reverse = port_overlapping_slice(donor, target)
+    assert reverse is not None
+    reverse_target, reverse_overlap, reverse_slice = reverse
+    assert reverse_target == "前置き。<br>まさか<br>パンクを消すとは。"
+    assert reverse_overlap == "まさか<br>パンクを<br>消すとは。"
+    assert reverse_slice == "まさか<br>パンクを消すとは。"
+
+
+def test_port_overlapping_slice_refuses_non_overlap_ambiguity_and_containment():
+    assert port_overlapping_slice("あいうえお", "かきくけこ") is None
+    assert port_overlapping_slice("あいうえお", "あいうえお") is None
+    assert port_overlapping_slice("前あいうえお後", "あいうえお") is None
+    assert port_overlapping_slice("（鬼）あいうえおかき", "あいうえお", min_chars=4) is None
+    # Symmetric length-two prefix/suffix matches are ambiguous, never guessed.
+    assert port_overlapping_slice("。a。", "a。a", min_chars=2) is None
+    # The boundary guard refuses a partial slice cut inside a word.
+    assert port_overlapping_slice("まさかあんたが", "あんたがどうか", min_chars=3) is None
+    assert port_overlapping_slice("あいうえお", "あいうえお", min_chars=6) is None
+    # Configured repairs apply to the overlap slice before it is imported.
+    repaired = port_overlapping_slice(
+        "前。<br>あ➡<br>いう。", "あ<br>いう。<br>後。", ("strip-arrows",)
+    )
+    assert repaired is not None
+    assert "➡" not in repaired[0]
+    assert repaired[0].endswith("<br>後。")
 
 
 def test_layout_cleanliness_partial_order_dominates_without_cycles():

@@ -494,8 +494,27 @@ first, with the reason.
   own audio, its extra lines are excluded and its own tested word is bolded
   (`slice-formatting-ported`, `ports-scene-formatting`). Speaker tags are
   compared by ownership: donor-only short tags are ignored, while a tag the
-  target owns must survive at the same text offset in the slice. A target
-  whose matching key ends in a conservative trailing self-overlap artifact —
+  target owns must survive at the same text offset in the slice. **Mutual
+  partial overlap (owner report 2026-12-25, cards 1746200123760 / 1746199976852):**
+  when neither sentence contains the other — one clip carries extra words
+  before the shared section and the other extra words after — the longest
+  boundary-safe overlap where the target prefix equals the donor suffix (or
+  target suffix equals donor prefix) is found by
+  `normalize.port_overlapping_slice`; short speaker tags and speaker icons
+  (🔊) are stripped for alignment (`strip_slice_speaker_markers`), the
+  donor's fixed overlapping slice replaces the target's overlap verbatim
+  (donor bold stripped, target's extra lines and audio kept, target's own
+  tested word bolded in the final sentence, duplicate target markers inside
+  the replaced section not carried over), and the donor must still strictly
+  dominate the target's overlap layout. Ambiguous, non-overlapping,
+  contained, boundaryless or short overlaps are refused, never guessed. The
+  projected `SceneParentIndex` is probed with both ends of the target's
+  alignment key for donor discovery; scope expansion and `slice-layout`
+  detection cover the same shape. A same-audio sibling whose layout is
+  strictly cleaner than a parent that only adds speaker markers is never
+  expanded back onto that worse sibling (`_shared_audio_matches`), keeping a
+  single-target Apply at a fixpoint even while the sibling is out of scope.
+  A target whose matching key ends in a conservative trailing self-overlap artifact —
   an exact copy of its own opening prefix (`normalize.strip_trailing_self_overlap`:
   at least two characters, strictly shorter than the remaining prefix, free of
   boundary/whitespace characters and unique among candidate lengths; the live
@@ -546,6 +565,11 @@ first, with the reason.
   `test_slice_formatting_repairs_target_tag_and_glued_trailing_self_overlap`,
   `test_slice_layout_detection_flags_glued_trailing_self_overlap_target`,
   `test_slice_formatting_expansion_carries_glued_tail_target_and_sibling`,
+  `test_port_overlapping_slice_replaces_only_the_shared_section`,
+  `test_port_overlapping_slice_refuses_non_overlap_ambiguity_and_containment`,
+  `test_partial_overlap_port_imports_only_fixed_section_and_stays_fixpoint`,
+  `test_partial_overlap_is_detected_and_expands_from_the_fixed_donor`,
+  `test_partial_overlap_guards_stale_ruby_without_an_engine`,
   `test_extract_formatted_slice_*`, `test_layout_cleanliness_*`,
   `test_slice_formatting_self_overlap_key_helpers_guard_edges`,
   `test_extract_formatted_ruby_slice_*`,

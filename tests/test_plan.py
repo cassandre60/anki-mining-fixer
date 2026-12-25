@@ -60,6 +60,7 @@ from mining_fixer.plan import (
     _shared_audio_matches,
     _single_bold,
     build_plan,
+    detect_issues,
     expand_scope_with_definition_duplicates,
     expand_scope_with_neighbours,
     scope_from_selection,
@@ -7049,6 +7050,99 @@ def _slice_sibling(**overrides):
     )
 
 
+_PARTIAL_TARGET_ID = 1746200123760
+_PARTIAL_DONOR_ID = 1746199976852
+_PARTIAL_SIBLING_ID = 1746200209510
+_PARTIAL_DONOR_SENTENCE = (
+    "パシフィスタのレーザーは<br>パンクのおっさんがあんたの能力を研究して作ったもんだ。<br>"
+    "まさか\u3000あんたが<br>パンクのおっさんを消しに来るとは。<br>"
+    "（ボルサリーノ）空白の１００年の研究は…<br>かばいきれねえよ\u3000戦桃丸君。<br>"
+    "わっしは…。<br><b>社畜</b>だよ。"
+)
+_PARTIAL_TARGET_SENTENCE = (
+    "まさか\u3000あんたが<br>パンクのおっさんを<br>消しに来るとは。<br>"
+    "（ボルサリーノ）空白の１００年の研究は…<br>かばいきれねえよ\u3000戦桃丸君。<br>"
+    "わっしは…。<br>🔊（ボルサリーノ）社畜だよ。<br>わっしらにも<br>"
+    "この戦いは<b>有益</b>じゃねえのよ。<br>壊せば壊すほど損をする。"
+)
+_PARTIAL_TARGET_RUBY = (
+    "まさか\u3000あんたが<br>パンクのおっさんを<br> 消[け]しに 来[く]るとは。<br>"
+    "（ボルサリーノ） 空白[くうはく]の１００ 年[ねん]の 研究[けんきゅう]は…<br>"
+    "かばいきれねえよ\u3000 戦[せん] 桃[もも] 丸[まる] 君[くん]。<br>"
+    "わっしは…。<br>🔊（ボルサリーノ） 社畜[しゃちく]だよ。<br>わっしらにも<br>"
+    "この 戦[たたか]いは 有益[ゆうえき]じゃねえのよ。<br>"
+    " 壊[こわ]せば 壊[こわ]すほど 損[そん]をする。"
+)
+_PARTIAL_EXPECTED_SENTENCE = (
+    "まさか\u3000あんたが<br>パンクのおっさんを消しに来るとは。<br>"
+    "（ボルサリーノ）空白の１００年の研究は…<br>かばいきれねえよ\u3000戦桃丸君。<br>"
+    "わっしは…。<br>社畜だよ。<br>わっしらにも<br>"
+    "この戦いは<b>有益</b>じゃねえのよ。<br>壊せば壊すほど損をする。"
+)
+
+
+def _partial_target(**overrides):
+    fields = {
+        "sentence": _PARTIAL_TARGET_SENTENCE,
+        "ruby": _PARTIAL_TARGET_RUBY,
+        "audio": "target_693922.mp3",
+    }
+    fields.update(overrides)
+    return _slice_card(
+        _PARTIAL_TARGET_ID,
+        "有益",
+        "ゆうえき",
+        "有益[ゆうえき]",
+        fields["sentence"],
+        fields["ruby"],
+        fields["audio"],
+        mod=1798218229,
+    )
+
+
+def _partial_donor(**overrides):
+    fields = {
+        "sentence": _PARTIAL_DONOR_SENTENCE,
+        "ruby": "",
+        "audio": "donor_684489.mp3",
+    }
+    fields.update(overrides)
+    return _slice_card(
+        _PARTIAL_DONOR_ID,
+        "社畜",
+        "しゃちく",
+        "社畜[しゃちく]",
+        fields["sentence"],
+        fields["ruby"],
+        fields["audio"],
+        mod=1797585858,
+    )
+
+
+def _partial_sibling(**overrides):
+    fields = {
+        "Expression": "私等",
+        "reading": "わしら",
+        "furigana": "私等[わしら]",
+        "sentence": _PARTIAL_TARGET_SENTENCE.replace("<b>有益</b>", "有益").replace(
+            "わっしらにも", "<b>わしら</b>にも"
+        ),
+        "ruby": _PARTIAL_TARGET_RUBY,
+        "audio": "target_693922.mp3",
+    }
+    fields.update(overrides)
+    return _slice_card(
+        _PARTIAL_SIBLING_ID,
+        fields["Expression"],
+        fields["reading"],
+        fields["furigana"],
+        fields["sentence"],
+        fields["ruby"],
+        fields["audio"],
+        mod=1798218229,
+    )
+
+
 def _slice_applied(records, plan):
     fields_by_id = {record.note_id: dict(record.fields) for record in records}
     tags_by_id = {record.note_id: set(record.tags) for record in records}
@@ -7301,6 +7395,90 @@ def test_slice_formatting_places_bold_when_target_has_none():
     assert strip_renderable(sentence.new_value) == strip_renderable(
         sentence.new_value.replace("<b>人びと</b>", "人びと")
     )
+
+
+def test_partial_overlap_port_imports_only_fixed_section_and_stays_fixpoint():
+    from mining_fixer.plan import _slice_formatting_improves
+
+    target = _partial_target()
+    donor = _partial_donor()
+    sibling = _partial_sibling()
+    cfg = _slice_cfg()
+    records = [target, donor, sibling]
+    plan = build_plan(
+        records,
+        cfg,
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        furigana_generator=_slice_engine,
+        morph_tokenizer=lambda _text: [],
+    )
+    rows = [write for write in plan.writes if write.note_id == target.note_id]
+    sentence = next(write for write in rows if write.field == "Sentence")
+    assert sentence.op == OP_EXPAND_SENTENCE
+    assert sentence.default_checked
+    assert sentence.source_note_id == donor.note_id
+    assert sentence.new_value == _PARTIAL_EXPECTED_SENTENCE
+    # Only the shared dirty section was imported: donor prefix and target
+    # suffix stay, the donor bold is stripped, and target's word is the one bold.
+    assert "パシフィスタ" not in sentence.new_value
+    assert "🔊" not in sentence.new_value
+    assert "わっしらにも" in sentence.new_value
+    assert sentence.new_value.count("<b>") == 1
+    assert "<b>有益</b>" in sentence.new_value
+    assert "<b>社畜</b>" not in sentence.new_value
+    assert "ports-scene-formatting" in sentence.badges
+    assert "slice-formatting-ported" in sentence.badges
+    assert "ruby-will-be-regenerated" in sentence.badges
+    assert not any(write.field in ("Sentence Audio", "Picture", "Source") for write in rows)
+    ruby = next(write for write in rows if write.field == FURIGANA_FIELD)
+    assert ruby.default_checked
+    assert furigana_base_matches(ruby.new_value, sentence.new_value)
+    assert _slice_formatting_improves(target, donor, tuple(_SLICE_RULES))
+    assert not _slice_formatting_improves(donor, target, tuple(_SLICE_RULES))
+
+    # The dirty same-audio sibling is not in scope; re-planning the fixed target
+    # alone must not pull it back onto the sibling's worse layout (Q-A2).
+    after = _slice_applied(records, plan)
+    again = build_plan(
+        after,
+        cfg,
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        furigana_generator=_slice_engine,
+        morph_tokenizer=lambda _text: [],
+    )
+    assert not again.writes
+
+
+def test_partial_overlap_is_detected_and_expands_from_the_fixed_donor():
+    target = _partial_target()
+    donor = _partial_donor()
+    sibling = _partial_sibling()
+    cfg = _slice_cfg()
+    records = [target, donor, sibling]
+    report = detect_issues([target], cfg, context_records=records)
+    assert "slice-layout" in report.flags_by_note[target.note_id]
+    expanded = expand_scope_with_neighbours(records, cfg, [donor.note_id])
+    assert target.note_id in expanded
+    assert sibling.note_id in expanded
+
+
+def test_partial_overlap_guards_stale_ruby_without_an_engine():
+    target = _partial_target()
+    donor = _partial_donor()
+    plan = build_plan(
+        [target, donor],
+        _slice_cfg(batch_regenerate_furigana=False),
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+        morph_tokenizer=lambda _text: [],
+    )
+    rows = [write for write in plan.writes if write.note_id == target.note_id]
+    sentence = next(write for write in rows if write.field == "Sentence")
+    assert not sentence.default_checked
+    assert "stale-fragment-furigana-risk" in sentence.badges
+    assert not any(write.field == FURIGANA_FIELD for write in rows)
 
 
 def test_selecting_cleaner_donor_expands_scope_to_shorter_audio_neighbours():

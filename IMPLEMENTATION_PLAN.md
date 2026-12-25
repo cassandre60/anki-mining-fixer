@@ -1124,6 +1124,32 @@ below, never as silent scope creep inside a coding session.
   status is answer-side `NEEDS` with `front=False`. Restart Anki after
   merge/pull to pick up the change.
 
+- **T76 — Slice formatting ports mutual partial overlaps (owner report
+  2026-12-25, cards 1746200123760 有益 / 1746199976852 社畜;
+  `PLAN_VERSION` 28→29).** The fixed `社畜` card shares only its suffix
+  `まさか … 社畜だよ。` with `有益`'s prefix; each card has unrelated extra
+  lines on the other side, so containment slice donor lookup never found it
+  (and the target carried an extra `🔊（ボルサリーノ）` marker + dirty line
+  break). `normalize.port_overlapping_slice` now finds the longest
+  boundary-safe target-prefix/donor-suffix (or target-suffix/donor-prefix)
+  overlap after stripping bold, applying repairs, and ignoring short
+  speaker tags and speaker icons (`strip_slice_speaker_markers`,
+  `slice_alignment_key`); the donor's raw overlap replaces the target's
+  overlap verbatim while the target keeps its own extra lines, audio and
+  other fields, and its tested word is re-bolded. `plan` discovers donors by
+  probing the projected `SceneParentIndex` with both ends of the target's
+  alignment key, and `_slice_formatting_improves`, scope expansion and
+  `slice-layout` detection cover the same shape. `_shared_audio_matches`
+  refuses pulling an already-cleaner card back onto a same-audio sibling
+  whose only difference is speaker markers and whose layout is dirtier, so
+  one Apply on `有益` alone is a fixpoint even while dirty `私等` is out of
+  scope. Verified read-only on the live pair: `detect_issues` flags
+  `有益` `slice-layout`; `build_plan` writes the clean overlap Sentence
+  (dropping the duplicate `🔊（ボルサリーノ）`, keeping `わっしらにも … 損をする。`,
+  bolding `有益`) and regenerates ruby; second plan writes nothing. QUALITY
+  Q-D16 and TEST_STRATEGY amended; pinned by the new normalize/plan slice
+  tests. No collection edit; restart Anki after merge/pull to pick it up.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in
