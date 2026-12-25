@@ -1140,10 +1140,11 @@ below, never as silent scope creep inside a coding session.
   probing the projected `SceneParentIndex` with both ends of the target's
   alignment key, and `_slice_formatting_improves`, scope expansion and
   `slice-layout` detection cover the same shape. `_shared_audio_matches`
-  refuses pulling an already-cleaner card back onto a same-audio sibling
-  whose only difference is speaker markers and whose layout is dirtier, so
-  one Apply on `有益` alone is a fixpoint even while dirty `私等` is out of
-  scope. Verified read-only on the live pair: `detect_issues` flags
+  holds back a same-audio parent that only adds speaker markers with a
+  strictly dirtier layout, dropping it when it is the sole candidate (so a
+  cleaned card is not pulled back onto it) while keeping it when a competing
+  parent keeps the divergence visible; one Apply on `有益` alone is a
+  fixpoint even while dirty `私等` is out of scope. Verified read-only on the live pair: `detect_issues` flags
   `有益` `slice-layout`; `build_plan` writes the clean overlap Sentence
   (dropping the duplicate `🔊（ボルサリーノ）`, keeping `わっしらにも … 損をする。`,
   bolding `有益`) and regenerates ruby; second plan writes nothing. QUALITY

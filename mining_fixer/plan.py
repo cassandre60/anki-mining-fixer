@@ -306,6 +306,7 @@ def _shared_audio_matches(
     c_layout: str | None = None
     seen: set[int] = set()
     matches: list[SceneMatch] = []
+    deferred_marker_matches: list[SceneMatch] = []
     # Shape 4 collection: (parent, gap_ms, layout) for every same-text
     # sibling. Resolved after the loop into the checked tier (strictly newer
     # siblings agreeing on one layout) or the demoted tier (no newer sibling
@@ -333,6 +334,15 @@ def _shared_audio_matches(
                 continue
             if c_key != p_key:
                 if c_key in p_key or is_ordered_subsequence(c_key, p_key):
+                    marker_only_match = SceneMatch(
+                        parent=parent,
+                        tier_gap_ms=gap_ms,
+                        exact_equal=False,
+                        boundary_ok=True,
+                        fillable=0,
+                        fill_payload=(),
+                        layout_differs=False,
+                    )
                     if strip_slice_speaker_markers(c_key) == strip_slice_speaker_markers(
                         p_key
                     ) and layout_strictly_cleaner(
@@ -341,20 +351,12 @@ def _shared_audio_matches(
                         repair_rules,
                     ):
                         # The parent only adds speaker markers while its layout
-                        # is strictly dirtier: never pull an already-clean card
-                        # back onto a worse sibling (Q-A2 fixpoint stability).
-                        continue
-                    matches.append(
-                        SceneMatch(
-                            parent=parent,
-                            tier_gap_ms=gap_ms,
-                            exact_equal=False,
-                            boundary_ok=True,
-                            fillable=0,
-                            fill_payload=(),
-                            layout_differs=False,
-                        )
-                    )
+                        # is strictly dirtier. Hold it back; if no competing
+                        # parent/layout exists it is dropped so a cleaned card
+                        # cannot be pulled back onto a worse sibling (Q-A2).
+                        deferred_marker_matches.append(marker_only_match)
+                    else:
+                        matches.append(marker_only_match)
             elif (
                 parent.note_id in preferred_source_ids
                 and candidate.note_id in neighbour_set
@@ -379,6 +381,12 @@ def _shared_audio_matches(
                             layout_differs=True,
                         )
                     )
+    if matches or sibling_layouts:
+        # A non-marker-only competing parent keeps the dirty marker-only ones
+        # as candidates so divergent siblings still surface (never auto-checked
+        # while they disagree). With no competitor, dropping them keeps the
+        # already-clean card stable.
+        matches.extend(deferred_marker_matches)
     if sibling_layouts:
         newer = [item for item in sibling_layouts if item[0].mod > candidate.mod]
         chosen: tuple[NoteRecord, int, str] | None = None
@@ -4005,6 +4013,8 @@ def expand_scope_with_neighbours(
                 overlap_probe = (
                     len(r_key) >= overlap_probe_len
                     and len(sel_stripped_key) >= overlap_probe_len
+                    and r_key not in sel_stripped_key
+                    and sel_stripped_key not in r_key
                     and (
                         r_key[:overlap_probe_len] in sel_stripped_key
                         or r_key[-overlap_probe_len:] in sel_stripped_key

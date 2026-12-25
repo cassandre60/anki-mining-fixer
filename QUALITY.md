@@ -510,10 +510,12 @@ first, with the reason.
   contained, boundaryless or short overlaps are refused, never guessed. The
   projected `SceneParentIndex` is probed with both ends of the target's
   alignment key for donor discovery; scope expansion and `slice-layout`
-  detection cover the same shape. A same-audio sibling whose layout is
-  strictly cleaner than a parent that only adds speaker markers is never
-  expanded back onto that worse sibling (`_shared_audio_matches`), keeping a
-  single-target Apply at a fixpoint even while the sibling is out of scope.
+  detection cover the same shape. A same-audio parent that only adds speaker
+  markers while carrying a strictly dirtier layout is held back when it is
+  the sole candidate (dropped, so a cleaned card cannot be pulled back onto
+  it — `_shared_audio_matches`); a competing non-dirty parent keeps it as a
+  divergent candidate, and the sole-candidate drop keeps a single-target
+  Apply at a fixpoint even while the sibling is out of scope.
   A target whose matching key ends in a conservative trailing self-overlap artifact —
   an exact copy of its own opening prefix (`normalize.strip_trailing_self_overlap`:
   at least two characters, strictly shorter than the remaining prefix, free of
