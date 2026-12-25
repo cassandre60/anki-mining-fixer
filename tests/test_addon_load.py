@@ -241,7 +241,7 @@ def test_reference_selection_prompts_and_previews_with_resolved_note(loaded_addo
 
     assert len(prompts) == 1
     assert seen["entered"] == "1744750540721"
-    seen["entered"] = int(seen["entered"])
+    seen["entered"] = int(str(seen["entered"]))
     assert seen["entered"] == 1744750540721
     assert isinstance(seen["cfg"], dict)
     assert captured == {"ids": [5, 6], "browser": "B", "reference_note_ids": (42,)}
