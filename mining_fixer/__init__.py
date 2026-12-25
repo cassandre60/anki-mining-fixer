@@ -32,6 +32,7 @@ UNDO_LABEL = "Mining Fixer: undo last run"
 SETTINGS_LABEL = "Mining Fixer: settings..."
 SELECTION_LABEL = "Mining Fixer: preview and apply on selection"
 BATCH_LABEL = "Mining Fixer: batch-fix selection…"
+REFERENCE_LABEL = "Mining Fixer: fix selection using reference card…"
 REVIEWER_LABEL = "Mining Fixer: fix current card"
 DEFAULT_SHORTCUT_FIX = "Ctrl+Alt+F"
 
@@ -95,13 +96,13 @@ def addon_version() -> str:
         return "?"
 
 
-def _run_preview(scope_note_ids=None, browser=None) -> None:
+def _run_preview(scope_note_ids=None, browser=None, reference_note_ids=None) -> None:
     from aqt.utils import showWarning
 
     try:
         from .preview_dialog import open_preview_dialog
 
-        open_preview_dialog(scope_note_ids, browser=browser)
+        open_preview_dialog(scope_note_ids, browser=browser, reference_note_ids=reference_note_ids)
     except Exception:
         print(f"Mining Fixer: preview failed\n{traceback.format_exc()}")
         showWarning("Mining Fixer: preview failed — see the debug console.")
@@ -113,6 +114,49 @@ def _on_preview() -> None:
 
 def _on_selection_preview(note_ids, browser=None) -> None:
     _run_preview(list(note_ids), browser=browser)
+
+
+def _on_reference_selection(note_ids, browser=None) -> None:
+    """Fix the selection using one explicitly named reference card.
+
+    Prompts for a Card ID (a Note ID is accepted too), resolves it to its
+    note, and opens the usual preview with that note as a window-bypassing
+    source. Nothing is written here: the preview's Apply stays the only
+    write path, and the reference itself is never a target unless selected.
+    """
+    from aqt.utils import getText, showWarning
+
+    try:
+        text, accepted = getText(
+            "Enter the reference card's ID (Card ID or Note ID).\n"
+            "The selected card(s) will be fixed using that card as the "
+            "reference, in addition to the usual sources.",
+            parent=mw,
+        )
+    except Exception:
+        print(f"Mining Fixer: reference prompt failed\n{traceback.format_exc()}")
+        return
+    if not accepted:
+        return
+    entered = str(text or "").strip().replace(",", "").replace(" ", "")
+    if not entered.isdigit():
+        showWarning("Mining Fixer: that is not a numeric card ID.", parent=mw)
+        return
+    entered_id = int(entered)
+    try:
+        from .collection_io import resolve_card_or_note_id
+
+        reference_id = resolve_card_or_note_id(mw.col, entered_id) if mw is not None else None
+    except Exception:
+        print(f"Mining Fixer: reference lookup failed\n{traceback.format_exc()}")
+        reference_id = None
+    if reference_id is None:
+        showWarning(
+            f"Mining Fixer: no card or note with ID {entered_id} exists.",
+            parent=mw,
+        )
+        return
+    _run_preview(list(note_ids), browser=browser, reference_note_ids=(reference_id,))
 
 
 def _on_batch_selection(note_ids, browser=None) -> None:
@@ -152,6 +196,11 @@ def _on_browser_context_menu(browser, menu) -> None:
             _apply_shortcut(batch_action, _configured_shortcut())
             batch_action.triggered.connect(
                 lambda _checked=False: _on_batch_selection(selected, browser)
+            )
+        reference_action = menu.addAction(REFERENCE_LABEL)
+        if reference_action is not None:
+            reference_action.triggered.connect(
+                lambda _checked: _on_reference_selection(selected, browser)
             )
     except Exception:
         print(f"Mining Fixer: could not add the Browser action\n{traceback.format_exc()}")

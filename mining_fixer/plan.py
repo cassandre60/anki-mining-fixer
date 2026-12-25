@@ -269,6 +269,7 @@ def _shared_audio_matches(
     neighbour_set: AbstractSet[int],
     key_cache: dict[int, str],
     layout_cache: dict[int, str],
+    reference_source_ids: AbstractSet[int] = frozenset(),
 ) -> list[SceneMatch]:
     """Scene matches among siblings sharing a non-word ``Sentence Audio`` file.
 
@@ -327,7 +328,7 @@ def _shared_audio_matches(
                 continue
             seen.add(parent.note_id)
             gap_ms = abs(parent.note_id - candidate.note_id)
-            if gap_ms > window_ms:
+            if gap_ms > window_ms and parent.note_id not in reference_source_ids:
                 continue
             p_key = _effective_scene_key(parent, repair_rules, strip_inline_enabled, key_cache)
             if len(p_key) < min_len:
@@ -2771,6 +2772,7 @@ def _slice_formatting_writes_for(
     preferred_source_ids: AbstractSet[int],
     ruby_regeneration_available: bool,
     slice_parent_index: SceneParentIndex | None = None,
+    include_ids: AbstractSet[int] = frozenset(),
 ) -> tuple[list[PlannedWrite], str | None]:
     """Port the overlapping words' clean layout from a scene neighbour.
 
@@ -2800,7 +2802,13 @@ def _slice_formatting_writes_for(
     if layout_cleanliness(sentence, repair_rules) == (0, 0, 0):
         return [], None
     matches = find_scene_parents(
-        target, parents_by_id, window_ms, min_len, cache, index=parent_index
+        target,
+        parents_by_id,
+        window_ms,
+        min_len,
+        cache,
+        index=parent_index,
+        include_ids=include_ids,
     )
     donors_by_id: dict[int, NoteRecord] = {match.parent.note_id: match.parent for match in matches}
     if slice_parent_index is not None:
@@ -2812,7 +2820,11 @@ def _slice_formatting_writes_for(
             },
         )
         for match in slice_parent_index.find(
-            projected_target, window_ms=window_ms, min_len=min_len, cache=None
+            projected_target,
+            window_ms=window_ms,
+            min_len=min_len,
+            cache=None,
+            include_ids=include_ids,
         ):
             donor = parents_by_id.get(match.parent.note_id)
             if donor is not None:
@@ -3031,6 +3043,7 @@ def _scene_writes_for(
     preferred_source_ids: AbstractSet[int] = frozenset(),
     neighbour_set: AbstractSet[int] = frozenset(),
     layout_cache: dict[int, str] | None = None,
+    reference_source_ids: AbstractSet[int] = frozenset(),
 ) -> tuple[list[PlannedWrite], str | None]:
     """Emit scene-op writes for one candidate, or a reason string.
 
@@ -3165,12 +3178,22 @@ def _scene_writes_for(
                 break
         if nested:
             corroborated = True
+    # An explicitly named reference resolves the choice the guards above
+    # would otherwise refuse to guess: the user pointed at this exact card,
+    # so distance and disagreement with unnamed parents no longer demote it.
+    # Containment, fill-only and eligibility were already enforced to get
+    # here; this only waives the distance/divergence trust checks.
+    explicit_reference = parent.note_id in reference_source_ids
+    if explicit_reference:
+        corroborated = True
     divergent = len(groups) > 1 and not corroborated
     exact = best_members[0].exact_equal
     auto_gap_hours = float(cfg.get("scene_auto_gap_hours") or 6)
     far = gap_ms > auto_gap_hours * 3_600_000
-    trusted = not divergent and (exact or not far)
+    trusted = explicit_reference or (not divergent and (exact or not far))
     context_badges = [f"source-note:{parent.note_id}", f"added-gap:{gap_hours:.1f}h"]
+    if explicit_reference:
+        context_badges.append("explicit-reference")
     if agree > 1:
         context_badges.append(f"{agree}-siblings-agree")
         if len(groups) > 1:
@@ -3179,7 +3202,7 @@ def _scene_writes_for(
         context_badges.append("same-scene-tighter-clip")
     if divergent:
         context_badges.append("divergent-parents")
-    elif far and not exact:
+    elif far and not exact and not explicit_reference:
         context_badges.append("far-from-source")
     if not best_members[0].boundary_ok:
         context_badges.append("interior-span")
@@ -4882,6 +4905,7 @@ def build_plan(
     word_duplicate_note_ids: Iterable[int] | None = None,
     sources: PreparedSources | None = None,
     progress: Callable[[str, int, int], None] | None = None,
+    reference_note_ids: Iterable[int] | None = None,
 ) -> Plan:
     """Build the full plan.
 
@@ -4907,6 +4931,13 @@ def build_plan(
     ``progress``: optional ``(label, done, total)`` callback for long
     whole-deck plans (Q-P1/Q-A13, the same no-op when absent). It may run on
     a background thread; the caller marshals it to the UI.
+
+    ``reference_note_ids``: explicit reference cards the user named for this
+    run (Browser: fix selection using reference card). A reference bypasses
+    the scene time window and ranks as a preferred source, badged
+    ``explicit-reference``; containment, fill-only, eligibility and the
+    never-copy guards are unchanged. A reference is a source, never a
+    target added by this parameter.
     """
     window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
     min_len = int(cfg.get("min_sentence_len", 6))
@@ -4953,11 +4984,14 @@ def build_plan(
     # for added neighbours (shape 3) and the receiving candidates of shape 4.
     # Both roles need the set even when no neighbours were added (e.g. the
     # reference and the broken card selected together).
+    reference_set = (
+        frozenset(int(nid) for nid in reference_note_ids) if reference_note_ids else frozenset()
+    )
     preferred_source_ids = (
         frozenset(r.note_id for r in scope if r.note_id not in neighbour_set)
         if scope_note_ids is not None
         else frozenset()
-    )
+    ) | reference_set
     key_cache: dict[int, str] = {}
     layout_cache: dict[int, str] = {}
     # Fields whose queued values come from the old spelling's word group;
@@ -5007,6 +5041,9 @@ def build_plan(
                 lo = bisect.bisect_left(sorted_pids, t.note_id - window_ms)
                 hi = bisect.bisect_right(sorted_pids, t.note_id + window_ms)
                 candidate_pids.update(sorted_pids[lo:hi])
+            # Named references are indexed even when they sit outside every
+            # target's window; the finder still requires containment.
+            candidate_pids.update(reference_set & parents_by_id.keys())
             if progress is not None:
                 progress("Indexing scene parents", 0, 1)
             if len(candidate_pids) < len(parents_by_id):
@@ -5078,6 +5115,7 @@ def build_plan(
                 neighbour_set=neighbour_set,
                 key_cache=key_cache,
                 layout_cache=layout_cache,
+                reference_source_ids=reference_set,
             )
             if scene_dimension
             else []
@@ -5106,6 +5144,7 @@ def build_plan(
                 min_len,
                 cache,
                 index=parent_index,
+                include_ids=reference_set,
             )
             if shared_matches:
                 by_parent = {m.parent.note_id: m for m in matches}
@@ -5124,6 +5163,7 @@ def build_plan(
                 preferred_source_ids=preferred_source_ids,
                 neighbour_set=neighbour_set,
                 layout_cache=layout_cache,
+                reference_source_ids=reference_set,
             )
             if not scene_writes and reason == "no-parent-that-fills":
                 recovered, _recovered_reason = _word_recovered_scene_writes(
@@ -5156,6 +5196,7 @@ def build_plan(
                 preferred_source_ids=preferred_source_ids,
                 ruby_regeneration_available=furigana_tier and furigana_generator is not None,
                 slice_parent_index=slice_parent_index,
+                include_ids=reference_set,
             )
             if slice_writes:
                 scene_writes.extend(slice_writes)

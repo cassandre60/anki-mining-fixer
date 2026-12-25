@@ -121,6 +121,71 @@ def test_window_is_hard_cap():
     assert find_scene_parents(cand, {par.note_id: par}, window_ms=5 * DAY_MS)
 
 
+def test_include_ids_bypass_window_but_not_containment():
+    # An explicitly named reference sits 619 days out (owner example: a card
+    # re-mined today from a scene mined over a year ago). Only the named id
+    # bypasses the window; containment and the index path agree.
+    cand = candidate(700 * DAY_MS, "診察中ですので➡")
+    par = parent(700 * DAY_MS - 619 * DAY_MS, "先生は今 診察中ですので")
+    parents = {par.note_id: par}
+    assert find_scene_parents(cand, parents, window_ms=3 * DAY_MS) == []
+    hits = find_scene_parents(cand, parents, window_ms=3 * DAY_MS, include_ids={par.note_id})
+    assert [hit.parent.note_id for hit in hits] == [par.note_id]
+    index = SceneParentIndex.from_parents(parents)
+    hits = find_scene_parents(
+        cand, parents, window_ms=3 * DAY_MS, index=index, include_ids={par.note_id}
+    )
+    assert [hit.parent.note_id for hit in hits] == [par.note_id]
+    # A named parent whose sentence does not contain the fragment never matches.
+    other = parent(par.note_id, "全く別の場面の字幕ですこれは関係ありません。")
+    assert (
+        find_scene_parents(
+            cand, {other.note_id: other}, window_ms=3 * DAY_MS, include_ids={other.note_id}
+        )
+        == []
+    )
+
+
+def test_include_ids_ignore_unknown_or_oversized_ids():
+    cand = candidate(700 * DAY_MS, "先生は今 診察中ですので")
+    par = parent(700 * DAY_MS - 619 * DAY_MS, "先生は今 診察中ですので")
+    parents = {par.note_id: par}
+    # Oversized id: bisect lands past the end; it must be skipped, not indexed.
+    assert (
+        find_scene_parents(cand, parents, window_ms=3 * DAY_MS, include_ids={par.note_id + 1}) == []
+    )
+    assert (
+        find_scene_parents(cand, parents, window_ms=3 * DAY_MS, include_ids={par.note_id - 1}) == []
+    )
+    index = SceneParentIndex.from_parents(parents)
+    assert (
+        find_scene_parents(
+            cand, parents, window_ms=3 * DAY_MS, index=index, include_ids={par.note_id + 1}
+        )
+        == []
+    )
+    # An unknown id that sits before a parent id must not promote that parent.
+    assert (
+        find_scene_parents(
+            cand, parents, window_ms=3 * DAY_MS, index=index, include_ids={par.note_id - 1}
+        )
+        == []
+    )
+
+
+def test_include_ids_short_candidate_containment():
+    # A normalized fragment shorter than 9 chars still must match: the
+    # sampled-trigram offsets stay inside the candidate's real trigrams.
+    cand = candidate(700 * DAY_MS, "診察中")
+    par = parent(700 * DAY_MS - 1000, "先生は今 診察中ですので")
+    parents = {par.note_id: par}
+    hits = find_scene_parents(cand, parents, window_ms=3 * DAY_MS)
+    assert [hit.parent.note_id for hit in hits] == [par.note_id]
+    index = SceneParentIndex.from_parents(parents)
+    hits = find_scene_parents(cand, parents, window_ms=3 * DAY_MS, index=index)
+    assert [hit.parent.note_id for hit in hits] == [par.note_id]
+
+
 def test_min_length_guard():
     cand = candidate(2_000_000, "はい")
     par = parent(2_000_000 - 1_000, "はい そうです。")

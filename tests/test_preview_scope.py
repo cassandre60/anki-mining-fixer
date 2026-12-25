@@ -10,11 +10,15 @@ from __future__ import annotations
 import importlib
 import sys
 import types
+from dataclasses import replace
 from typing import Any
 
 import pytest
+from test_golden_scene import CFG as SCENE_CFG
+from test_golden_scene import CHILD, PARENT
 
-from mining_fixer.matching import NoteRecord
+from mining_fixer.matching import DAY_MS, NoteRecord
+from mining_fixer.plan import PreparedSources
 
 DEFINITION = (
     "人と人を結ぶ、人力を超えた不思議な力。"
@@ -113,6 +117,126 @@ def test_the_duplicate_scope_does_not_depend_on_scene_neighbours(controller):
     assert preview.neighbours == ()
     assert preview.word_duplicates == (target.note_id,)
     assert [w.note_id for w in preview.plan.writes if w.field == "Definition"] == [target.note_id]
+
+
+def _scene_cfg(**overrides) -> dict:
+    return {
+        **SCENE_CFG,
+        "deck_name": "Mining",
+        "note_type_name": "Mining",
+        "fix_neighbours": False,
+        **overrides,
+    }
+
+
+def _far_reference() -> tuple[int, NoteRecord]:
+    ref_id = CHILD.note_id - 619 * DAY_MS
+    return ref_id, replace(PARENT, note_id=ref_id)
+
+
+def test_plan_preview_named_reference_far_outside_window_fills(controller):
+    ci = controller
+    ref_id, ref = _far_reference()
+    cfg = _scene_cfg()
+
+    plain = ci.plan_preview(
+        _Collection(), cfg, scope_note_ids=[CHILD.note_id], records=[ref, CHILD]
+    )
+    assert plain.error is None
+    assert not [
+        w for w in plain.plan.writes if w.note_id == CHILD.note_id and w.source_note_id == ref_id
+    ]
+
+    preview = ci.plan_preview(
+        _Collection(),
+        cfg,
+        scope_note_ids=[CHILD.note_id],
+        records=[ref, CHILD],
+        reference_note_ids=[ref_id],
+    )
+    assert preview.error is None
+    assert preview.reference_note_ids == (ref_id,)
+    assert preview.scope == (CHILD.note_id,)
+    assert f"reference note {ref_id}" in preview.scope_label
+    rows = [
+        w for w in preview.plan.writes if w.note_id == CHILD.note_id and w.source_note_id == ref_id
+    ]
+    assert rows
+    assert all("explicit-reference" in w.badges for w in rows)
+
+
+def test_plan_preview_rejects_missing_and_wrong_type_reference(controller):
+    ci = controller
+    missing = ci.plan_preview(
+        _Collection(),
+        _scene_cfg(),
+        scope_note_ids=[CHILD.note_id],
+        records=[CHILD],
+        reference_note_ids=[123],
+    )
+    assert missing.error and "not found" in missing.error
+
+    ref_id, ref = _far_reference()
+    wrong = replace(ref, notetype_id=2)
+    preview = ci.plan_preview(
+        _Collection(),
+        _scene_cfg(),
+        scope_note_ids=[CHILD.note_id],
+        records=[CHILD, wrong],
+        reference_note_ids=[ref_id],
+    )
+    assert preview.error and "different note type" in preview.error
+
+
+def test_plan_preview_rebuilds_sources_missing_scope_or_reference(controller):
+    ci = controller
+    ref_id, ref = _far_reference()
+    cfg = _scene_cfg()
+
+    # Caller-supplied cache lacks the selected target.
+    ref_only = PreparedSources.build([ref], cfg)
+    p1 = ci.plan_preview(
+        _Collection(),
+        cfg,
+        scope_note_ids=[CHILD.note_id],
+        records=[ref, CHILD],
+        sources=ref_only,
+        reference_note_ids=[ref_id],
+    )
+    assert p1.error is None
+    assert [w for w in p1.plan.writes if w.note_id == CHILD.note_id and w.source_note_id == ref_id]
+
+    # Caller-supplied cache lacks the named reference.
+    scope_only = PreparedSources.build([CHILD], cfg)
+    p2 = ci.plan_preview(
+        _Collection(),
+        cfg,
+        scope_note_ids=[CHILD.note_id],
+        records=[ref, CHILD],
+        sources=scope_only,
+        reference_note_ids=[ref_id],
+    )
+    assert p2.error is None
+    assert [w for w in p2.plan.writes if w.note_id == CHILD.note_id and w.source_note_id == ref_id]
+
+
+def test_plan_preview_never_promotes_reference_to_target(controller):
+    ci = controller
+    ref = replace(PARENT, note_id=CHILD.note_id - 1_000)
+    other = replace(PARENT, note_id=CHILD.note_id - 2_000)
+    preview = ci.plan_preview(
+        _Collection(),
+        _scene_cfg(fix_neighbours=True),
+        scope_note_ids=[CHILD.note_id],
+        records=[ref, other, CHILD],
+        reference_note_ids=[ref.note_id],
+    )
+    assert preview.error is None
+    assert ref.note_id not in preview.scope
+    assert ref.note_id not in preview.neighbours
+    assert other.note_id in preview.neighbours
+    assert preview.scope == (CHILD.note_id, other.note_id)
+    assert not [w for w in preview.plan.writes if w.note_id == ref.note_id]
 
 
 def test_plan_preview_honours_expand_definition_duplicates_off(controller):

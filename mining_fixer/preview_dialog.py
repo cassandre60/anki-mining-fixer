@@ -345,12 +345,14 @@ class PreviewDialog(QDialog):
         scope_note_ids=None,
         browser=None,
         parent: QWidget | None = None,
+        reference_note_ids=None,
     ) -> None:
         super().__init__(parent)
         self.col = col
         self.cfg = dict(cfg) if cfg is not None else load_config()
         self.browser = browser
         self.scope_note_ids = list(scope_note_ids) if scope_note_ids is not None else None
+        self.reference_note_ids = tuple(reference_note_ids) if reference_note_ids else ()
         self.pending: tuple | None = None
         self.preview: Preview | None = None
         self.records_by_id: dict[int, NoteRecord] = {}
@@ -451,6 +453,7 @@ class PreviewDialog(QDialog):
             lambda preview: self._worker_done(request, preview),
             lambda exc: self._worker_failed(request, exc),
             progress=worker_progress,
+            reference_note_ids=self.reference_note_ids,
         )
         if started:
             self._progress_timer.start()
@@ -463,6 +466,7 @@ class PreviewDialog(QDialog):
                 self.scope_note_ids,
                 records=records,
                 progress=self._sync_planning_progress,
+                reference_note_ids=self.reference_note_ids,
             )
         except Exception as exc:
             self._worker_failed(request, exc)
@@ -799,6 +803,9 @@ class PreviewDialog(QDialog):
         # event loop, and Anki's editor may still be saving. The decision is
         # handed to open_preview_dialog(), which writes after this dialog has
         # closed and the editor has flushed (see applier.run_after_editor_saved).
+        references = self.preview.reference_note_ids
+        if not references:
+            references = self.reference_note_ids
         self.pending = (
             decision,
             {
@@ -806,6 +813,7 @@ class PreviewDialog(QDialog):
                 "deck": self.cfg.get("deck_name"),
                 "scope": list(self.preview.scope),
                 "rows": decision.row_count(),
+                "reference_note_ids": list(references),
             },
             self.cfg,
             tuple(self.preview.scope),
@@ -854,6 +862,7 @@ def _finish_apply(
                 excluded_keys=excluded_keys,
                 initial_records=initial_records,
                 progress=progress,
+                reference_note_ids=meta.get("reference_note_ids"),
             )
         finally:
             progress.finish()
@@ -949,13 +958,14 @@ def apply_pending(col, pending, browser=None, parent=None) -> None:
     )
 
 
-def open_preview_dialog(scope_note_ids=None, browser=None) -> None:
+def open_preview_dialog(scope_note_ids=None, browser=None, reference_note_ids=None) -> None:
     """Menu entry point: preview, then apply once the dialog has closed.
 
     ``scope_note_ids`` is the Browser selection when called from the context
     menu; omitted, the dialog plans the newest ``preview_last_n`` notes.
     ``browser`` (when known) is used to flush its editor before writing, so a
-    pending editor save cannot overwrite this run.
+    pending editor save cannot overwrite this run. ``reference_note_ids``
+    names explicit reference notes used as window-bypassing sources.
     """
     from aqt import mw
 
@@ -973,7 +983,14 @@ def open_preview_dialog(scope_note_ids=None, browser=None) -> None:
             )
         except Exception:
             browser = None
-    dialog = PreviewDialog(mw.col, load_config(), scope_note_ids, browser=browser, parent=mw)
+    dialog = PreviewDialog(
+        mw.col,
+        load_config(),
+        scope_note_ids,
+        browser=browser,
+        parent=mw,
+        reference_note_ids=reference_note_ids,
+    )
     dialog.exec()
     if dialog.pending is not None:
         apply_pending(mw.col, dialog.pending, browser=browser, parent=mw)

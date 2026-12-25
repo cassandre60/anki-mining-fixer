@@ -140,6 +140,10 @@ class Preview:
     #: the same snapshot again (the Reviewer, one card at a time) passes this
     #: back in instead of paying the full derivation per card.
     sources: PreparedSources | None = None
+    #: Explicit reference notes named for this run (Browser: fix selection
+    #: using reference card). They are sources only — loaded regardless of
+    #: the scene time window — and are never targets unless also selected.
+    reference_note_ids: tuple[int, ...] = ()
     error: str | None = None
 
 
@@ -235,6 +239,26 @@ def deck_records_between(
         int(high_note_id),
     )
     return _records_for_rows(col, note_type_id, rows)
+
+
+def resolve_card_or_note_id(col, entered_id: int) -> int | None:
+    """Resolve a user-entered Card ID to its note id, falling back to a Note ID.
+
+    The Browser's reference prompt accepts either the Card ID shown in the
+    Browser or the Note ID: card first (that is what the prompt asks for),
+    then the entered value itself as a note id. ``None`` when neither
+    resolves, so the caller can say so instead of planning against nothing.
+    """
+    entered = int(entered_id)
+    try:
+        card = col.get_card(entered)
+        return int(card.nid)
+    except Exception:
+        pass
+    try:
+        return int(col.get_note(entered).id)
+    except Exception:
+        return None
 
 
 def records_by_ids(
@@ -595,6 +619,7 @@ def plan_preview(
     media_checker: MediaExistenceChecker | None = None,
     sources: PreparedSources | None = None,
     progress: Callable[[str, int, int], None] | None = None,
+    reference_note_ids: Iterable[int] | None = None,
 ) -> Preview:
     """Build the plan for a Browser selection, or for the newest notes.
 
@@ -627,6 +652,14 @@ def plan_preview(
     re-plan the *same* scope with both switched off, so the target set never
     drifts while the user is applying.
 
+    ``reference_note_ids`` names explicit reference notes (the Browser's
+    "fix selection using reference card" entry): each is loaded by id
+    whatever its distance in time or deck band, validated against the
+    configured note type, and passed to :func:`plan.build_plan` as a
+    window-bypassing preferred source. A reference is never added as a
+    target by the neighbour/duplicate expansions (QUALITY Q-C6 exception:
+    the user named it as a source, not a target).
+
     ``media_checker`` lets one Apply share a single media-existence cache
     across its re-plans; a standalone preview builds its own.
 
@@ -637,6 +670,9 @@ def plan_preview(
     """
     deck_name = str(cfg.get("deck_name") or "")
     note_type_name = str(cfg.get("note_type_name") or "")
+    reference_ids: tuple[int, ...] = ()
+    if reference_note_ids:
+        reference_ids = tuple(dict.fromkeys(int(nid) for nid in reference_note_ids))
     if records is None:
         if progress is not None:
             progress("Reading deck", 0, 1)
@@ -663,6 +699,12 @@ def plan_preview(
                     error=f"No notes in deck “{deck_name}” use note type “{note_type_name}”."
                 )
             records = loaded
+        if reference_ids:
+            # Named references ride along whatever their age or deck band:
+            # one targeted read by id, never a wider scan.
+            absent_refs = sorted(set(reference_ids).difference(r.note_id for r in records))
+            if absent_refs:
+                records.extend(records_by_ids(col, absent_refs, progress=progress))
         if progress is not None:
             progress("Reading deck", 1, 1)
     else:
@@ -710,8 +752,35 @@ def plan_preview(
         if missing:
             scope_label += f" · {len(missing)} selected notes no longer exist"
 
+    if reference_ids:
+        for reference_id in reference_ids:
+            reference = by_id.get(reference_id)
+            if reference is None:
+                return Preview(
+                    error=f"Reference note {reference_id} was not found.",
+                    excluded=tuple(excluded),
+                    missing=tuple(missing),
+                    scope_label=scope_label,
+                    reference_note_ids=reference_ids,
+                )
+            if reference.notetype_id != note_type_id:
+                return Preview(
+                    error=(
+                        f"Reference note {reference_id} uses a different note type "
+                        f"(“{note_type_name}” required)."
+                    ),
+                    excluded=tuple(excluded),
+                    missing=tuple(missing),
+                    scope_label=scope_label,
+                    reference_note_ids=reference_ids,
+                )
+            scope_label += f" · reference note {reference_id}"
+
     checker = media_checker or MediaExistenceChecker(_media_dir_of(col))
-    if sources is not None and not all(nid in sources.by_id for nid in scope):
+    if sources is not None and (
+        not all(nid in sources.by_id for nid in scope)
+        or not all(nid in sources.by_id for nid in reference_ids)
+    ):
         # A caller-supplied cache must cover every target. A selection note
         # from outside the deck is appended to `records` above, so rebuild.
         sources = None
@@ -738,6 +807,12 @@ def plan_preview(
                 f" · {len(word_duplicates)} same-word duplicate(s) added"
                 " to fill an empty Definition"
             )
+    if reference_ids:
+        # A named reference is a source, never a target the expansions pull
+        # in — unless the user also selected it outright.
+        sticky_references = set(reference_ids) - set(selection_scope)
+        neighbours = [nid for nid in neighbours if nid not in sticky_references]
+        word_duplicates = [nid for nid in word_duplicates if nid not in sticky_references]
     scope = list(selection_scope)
     for note_id in (*neighbours, *word_duplicates):
         if note_id not in scope:
@@ -754,6 +829,7 @@ def plan_preview(
         word_duplicate_note_ids=word_duplicates,
         sources=sources,
         progress=progress,
+        reference_note_ids=reference_ids,
     )
     return Preview(
         plan=plan,
@@ -766,6 +842,7 @@ def plan_preview(
         word_duplicates=tuple(word_duplicates),
         source_records=source_records,
         sources=sources,
+        reference_note_ids=reference_ids,
     )
 
 
@@ -779,6 +856,7 @@ def plan_preview_in_background(
     *,
     sources: PreparedSources | None = None,
     progress: Callable[[str, int, int], None] | None = None,
+    reference_note_ids: Iterable[int] | None = None,
 ) -> bool:
     """Run :func:`plan_preview` off the UI thread; ``False`` when unavailable.
 
@@ -805,13 +883,27 @@ def plan_preview_in_background(
             if records is not None
             else (list(sources.records) if sources is not None else None)
         )
-        QueryOp(
-            parent=parent,
-            op=lambda col: plan_preview(
+        # The layered-call shape _replan uses: the reference kwarg is only
+        # passed when a reference was actually named, so a plan_preview that
+        # predates it keeps working untouched.
+        reference_ids = tuple(reference_note_ids) if reference_note_ids else ()
+
+        def run(col):
+            if reference_ids:
+                return plan_preview(
+                    col,
+                    cfg,
+                    scope_note_ids,
+                    records=snapshot,
+                    sources=sources,
+                    progress=progress,
+                    reference_note_ids=reference_ids,
+                )
+            return plan_preview(
                 col, cfg, scope_note_ids, records=snapshot, sources=sources, progress=progress
-            ),
-            success=on_success,
-        ).failure(on_failure).run_in_background()
+            )
+
+        QueryOp(parent=parent, op=run, success=on_success).failure(on_failure).run_in_background()
         return True
     except Exception as exc:
         print(f"Mining Fixer: background planning unavailable: {exc}")
@@ -1513,6 +1605,7 @@ def _replan(
     scope,
     records_by_id: Mapping[int, NoteRecord] | None,
     media_checker: MediaExistenceChecker | None = None,
+    reference_note_ids: Iterable[int] | None = None,
 ):
     """Re-plan one pass against the live state, preferring the in-memory records.
 
@@ -1527,6 +1620,10 @@ def _replan(
     so re-planning does not re-stat the same files four times.
     """
     shared = {"media_checker": media_checker} if media_checker is not None else {}
+    if reference_note_ids:
+        # A named reference stays named for every pass of the fixpoint; the
+        # snapshot it rides in on is refreshed per touched note by the caller.
+        shared = {**shared, "reference_note_ids": tuple(reference_note_ids)}
     fixed_scope = {"expand_neighbours": False, "expand_definition_duplicates": False}
     attempts: list[dict] = []
     if records_by_id is not None:
@@ -1558,6 +1655,7 @@ def apply_plan_to_fixpoint(
     excluded_keys: AbstractSet[tuple[int, str]] = frozenset(),
     initial_records: Mapping[int, NoteRecord] | None = None,
     progress=None,
+    reference_note_ids: Iterable[int] | None = None,
 ) -> BatchResult:
     """One Apply is the whole fix (QUALITY Q-A2).
 
@@ -1566,7 +1664,9 @@ def apply_plan_to_fixpoint(
     re-plans on the *current* collection (real post-write state, never a
     simulation), selects the default rows (minus any ``excluded_keys`` the user
     explicitly unchecked in the preview dialog), decides and writes — and the
-    loop stops when a pass has nothing to write. When ``take_backup`` is true,
+    loop stops when a pass has nothing to write. ``reference_note_ids`` are
+    forwarded to every re-plan, so a fixpoint pass never loses the named
+    reference the preview was built with. When ``take_backup`` is true,
     it backs up once before the first real pass. It reports a residual if the
     pass bound is hit, and merges the per-pass undo logs into one so Undo
     reverses the whole Apply.
@@ -1597,7 +1697,9 @@ def apply_plan_to_fixpoint(
         if decision is None:
             if progress is not None:
                 progress.update(f"Planning fixes — pass {pass_index + 1}", 0, 0)
-            preview = _replan(col, cfg, scope, records_by_id, media_checker)
+            preview = _replan(
+                col, cfg, scope, records_by_id, media_checker, reference_note_ids=reference_note_ids
+            )
             if preview.plan is None or preview.error:
                 combined.problems.append(preview.error or "could not rebuild the plan")
                 break
@@ -1678,7 +1780,9 @@ def apply_plan_to_fixpoint(
     if not cleared and not combined.problems:
         # The pass bound was hit while the last pass still wrote. Re-plan once
         # and say so; a silent residual would break Q-A2 without a trace.
-        preview = _replan(col, cfg, scope, records_by_id, media_checker)
+        preview = _replan(
+            col, cfg, scope, records_by_id, media_checker, reference_note_ids=reference_note_ids
+        )
         if preview.plan is not None:
             final_plan = preview.plan
             remaining = select(preview.plan, default_ops(cfg))
