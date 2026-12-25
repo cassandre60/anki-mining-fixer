@@ -211,6 +211,7 @@ class SceneParentIndex:
         window_ms: int = 3 * DAY_MS,
         min_len: int = 6,
         cache: dict[int, str] | None = None,
+        include_ids: AbstractSet[int] = frozenset(),
     ) -> list[SceneMatch]:
         ctext = (
             _normalized(candidate, cache)
@@ -222,33 +223,50 @@ class SceneParentIndex:
             return []
         lo = bisect.bisect_left(self.parent_ids, candidate.note_id - window_ms)
         hi = bisect.bisect_right(self.parent_ids, candidate.note_id + window_ms)
-        if lo >= hi:
+        # Explicitly named reference parents bypass the time window (the user
+        # pointed at that exact card); containment below still decides.
+        forced: list[int] = []
+        for rid in include_ids:
+            idx = bisect.bisect_left(self.parent_ids, rid)
+            if idx < len(self.parent_ids) and self.parent_ids[idx] == rid:
+                forced.append(idx)
+        if lo >= hi and not forced:
             return []
 
-        tri_count = clen - 2
-        offsets: Sequence[int]
-        if tri_count <= 8:
-            offsets = range(tri_count)
-        else:
-            step = max(1, (tri_count - 1) // 7)
-            offsets = (*range(0, tri_count - 1, step)[:7], tri_count - 1)
+        indices: Sequence[int] = range(lo, hi) if lo < hi else ()
+        if lo < hi:
+            tri_count = clen - 2
+            offsets: Sequence[int]
+            if tri_count <= 8:
+                offsets = range(tri_count)
+            else:
+                step = max(1, (tri_count - 1) // 7)
+                offsets = (*range(0, tri_count - 1, step)[:7], tri_count - 1)
 
-        best_postings: list[int] | None = None
-        for off in offsets:
-            postings = self.trigrams.get(ctext[off : off + 3])
-            if postings is None:
+            best_postings: list[int] | None = None
+            trigram_missing = False
+            for off in offsets:
+                postings = self.trigrams.get(ctext[off : off + 3])
+                if postings is None:
+                    trigram_missing = True
+                    break
+                if best_postings is None or len(postings) < len(best_postings):
+                    best_postings = postings
+            if trigram_missing and not forced:
                 return []
-            if best_postings is None or len(postings) < len(best_postings):
-                best_postings = postings
-        assert best_postings is not None
-
-        indices: Sequence[int]
-        if len(best_postings) < (hi - lo):
-            p_lo = bisect.bisect_left(best_postings, lo)
-            p_hi = bisect.bisect_left(best_postings, hi)
-            indices = best_postings[p_lo:p_hi]
-        else:
-            indices = range(lo, hi)
+            if best_postings is not None and not trigram_missing:
+                if len(best_postings) < (hi - lo):
+                    p_lo = bisect.bisect_left(best_postings, lo)
+                    p_hi = bisect.bisect_left(best_postings, hi)
+                    indices = best_postings[p_lo:p_hi]
+                else:
+                    indices = range(lo, hi)
+            else:
+                # A sampled trigram matched no parent at all: no window
+                # parent can contain the fragment; only forced ids remain.
+                indices = ()
+        if forced:
+            indices = sorted(set(indices) | set(forced))
 
         matches: list[SceneMatch] = []
         cand_id = candidate.note_id
@@ -283,6 +301,7 @@ def find_scene_parents(
     min_len: int = 6,
     cache: dict[int, str] | None = None,
     index: SceneParentIndex | None = None,
+    include_ids: AbstractSet[int] = frozenset(),
 ) -> list[SceneMatch]:
     """Parents within the temporal window whose Sentence contains the candidate's.
 
@@ -291,10 +310,15 @@ def find_scene_parents(
     block); the candidate only has to be a non-trivial fragment
     (:data:`MIN_FRAGMENT_CHARS`). The window is symmetric around the
     candidate's note id (creation timestamp) and a hard cap; callers widen
-    only by re-running with a larger config value.
+    only by re-running with a larger config value. ``include_ids`` names
+    explicit reference parents the user pointed at directly: those bypass
+    the window (never silently — the caller chose them), while containment
+    and every other guard still decide.
     """
     if index is not None:
-        return index.find(candidate, window_ms=window_ms, min_len=min_len, cache=cache)
+        return index.find(
+            candidate, window_ms=window_ms, min_len=min_len, cache=cache, include_ids=include_ids
+        )
     cache = cache if cache is not None else {}
     ctext = _normalized(candidate, cache)
     # A fragment only needs to be non-trivial to identify a scene; the
@@ -306,9 +330,14 @@ def find_scene_parents(
     ids = sorted(parents_by_id)
     lo = bisect.bisect_left(ids, candidate.note_id - window_ms)
     hi = bisect.bisect_right(ids, candidate.note_id + window_ms)
+    wanted = ids[lo:hi]
+    if include_ids:
+        present = set(wanted)
+        extra = sorted(rid for rid in include_ids if rid in parents_by_id and rid not in present)
+        wanted = sorted([*wanted, *extra])
     matches: list[SceneMatch] = []
     cand_id = candidate.note_id
-    for nid in ids[lo:hi]:
+    for nid in wanted:
         if nid == cand_id:
             continue
         parent = parents_by_id[nid]

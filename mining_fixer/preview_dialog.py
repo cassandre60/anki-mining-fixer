@@ -345,12 +345,14 @@ class PreviewDialog(QDialog):
         scope_note_ids=None,
         browser=None,
         parent: QWidget | None = None,
+        reference_note_ids=None,
     ) -> None:
         super().__init__(parent)
         self.col = col
         self.cfg = dict(cfg) if cfg is not None else load_config()
         self.browser = browser
         self.scope_note_ids = list(scope_note_ids) if scope_note_ids is not None else None
+        self.reference_note_ids = tuple(reference_note_ids or ())
         self.pending: tuple | None = None
         self.preview: Preview | None = None
         self.records_by_id: dict[int, NoteRecord] = {}
@@ -451,18 +453,23 @@ class PreviewDialog(QDialog):
             lambda preview: self._worker_done(request, preview),
             lambda exc: self._worker_failed(request, exc),
             progress=worker_progress,
+            reference_note_ids=self.reference_note_ids or None,
         )
         if started:
             self._progress_timer.start()
             return
         # Older host or no task manager: keep the add-on working synchronously.
         try:
+            extra = (
+                {"reference_note_ids": self.reference_note_ids} if self.reference_note_ids else {}
+            )
             preview = plan_preview(
                 self.col,
                 cfg,
                 self.scope_note_ids,
                 records=records,
                 progress=self._sync_planning_progress,
+                **extra,
             )
         except Exception as exc:
             self._worker_failed(request, exc)
@@ -811,6 +818,7 @@ class PreviewDialog(QDialog):
             tuple(self.preview.scope),
             declined_keys,
             self.preview.records_by_id,
+            tuple(self.preview.reference_note_ids or self.reference_note_ids),
         )
         self.accept()
 
@@ -832,6 +840,7 @@ def _finish_apply(
     scope: tuple[int, ...] = (),
     excluded_keys: frozenset[tuple[int, str]] = frozenset(),
     initial_records: Mapping[int, NoteRecord] | None = None,
+    reference_note_ids: tuple[int, ...] = (),
 ) -> None:
     """Preflight, log, write to fixpoint, verify — outside the dialog (Q-A2/Q-A5)."""
     field_problems = preflight_fields(col, decision)
@@ -854,6 +863,7 @@ def _finish_apply(
                 excluded_keys=excluded_keys,
                 initial_records=initial_records,
                 progress=progress,
+                reference_note_ids=reference_note_ids or None,
             )
         finally:
             progress.finish()
@@ -924,7 +934,10 @@ def apply_pending(col, pending, browser=None, parent=None) -> None:
     loses the save callback (torn-down editor); the write is once-only either
     way.
     """
-    if len(pending) == 6:
+    reference_note_ids: tuple[int, ...] = ()
+    if len(pending) == 7:
+        decision, meta, cfg, scope, excluded_keys, initial_records, reference_note_ids = pending
+    elif len(pending) == 6:
         decision, meta, cfg, scope, excluded_keys, initial_records = pending
     elif len(pending) == 5:
         decision, meta, cfg, scope, excluded_keys = pending
@@ -944,18 +957,20 @@ def apply_pending(col, pending, browser=None, parent=None) -> None:
             scope=scope,
             excluded_keys=excluded_keys,
             initial_records=initial_records,
+            reference_note_ids=tuple(reference_note_ids or ()),
         ),
         schedule=lambda once: QTimer.singleShot(1500, once),
     )
 
 
-def open_preview_dialog(scope_note_ids=None, browser=None) -> None:
+def open_preview_dialog(scope_note_ids=None, browser=None, reference_note_ids=None) -> None:
     """Menu entry point: preview, then apply once the dialog has closed.
 
     ``scope_note_ids`` is the Browser selection when called from the context
     menu; omitted, the dialog plans the newest ``preview_last_n`` notes.
     ``browser`` (when known) is used to flush its editor before writing, so a
-    pending editor save cannot overwrite this run.
+    pending editor save cannot overwrite this run. ``reference_note_ids``
+    names explicit reference notes used as window-bypassing sources.
     """
     from aqt import mw
 
@@ -973,7 +988,14 @@ def open_preview_dialog(scope_note_ids=None, browser=None) -> None:
             )
         except Exception:
             browser = None
-    dialog = PreviewDialog(mw.col, load_config(), scope_note_ids, browser=browser, parent=mw)
+    dialog = PreviewDialog(
+        mw.col,
+        load_config(),
+        scope_note_ids,
+        browser=browser,
+        parent=mw,
+        reference_note_ids=reference_note_ids,
+    )
     dialog.exec()
     if dialog.pending is not None:
         apply_pending(mw.col, dialog.pending, browser=browser, parent=mw)

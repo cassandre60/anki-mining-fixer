@@ -496,6 +496,12 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   every propagated row and its absence on the selected card. The scene key
   ignores the annotation (`本町(ほんちゅう)` matches `本町`), which is what
   lets an annotated parent be found at all.
+- **Explicit reference card** (QUALITY Q-C2/Q-C6/Q-C7) is pinned in
+  `tests/test_matching.py` (`include_ids` finds a 619-day-out parent on both
+  the linear and indexed paths, and refuses a non-containing one) and
+  `tests/test_plan.py` (`test_explicit_reference_bypasses_window_only`: no
+  scene writes unnamed, checked `explicit-reference` fills named, the
+  reference never a target, a non-containing reference fills nothing).
 - **Clean-run tagging** (QUALITY Q-C11) is pinned in
   `tests/test_apply_fixpoint.py`: `_notes_finished_clean` tags only notes
   that ended with no residual row, no guarded row, no reason and nothing the

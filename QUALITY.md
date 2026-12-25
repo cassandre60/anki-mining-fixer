@@ -780,7 +780,12 @@ first, with the reason.
   candidates* remain `cloze-word-ambiguous`, never guessed.
 - **Q-C2 — Scope is a hard cap.** Scene parents are searched only inside the
   temporal window (default ±3 days, `MAX_WINDOW_MS` ceiling). A miss is
-  reported; the window is never widened silently.
+  reported; the window is never widened silently. The one exception is not
+  silent: a reference card the user names explicitly for a run (Browser:
+  "fix selection using reference card") bypasses the window for that run
+  only, is badged `explicit-reference` on every row it sources, and still
+  owes sentence containment and every other guard — only the distance is
+  waived, by the user's own pointing, never by the planner's widening.
 - **Q-C3 — Determinism.** The same records and config produce the same writes,
   in the same order (`(note_id, field, op)`); `PLAN_VERSION` is bumped when
   plan meaning changes.
@@ -800,7 +805,10 @@ first, with the reason.
   around the selection plus targeted word-mate fetches; scene sources are
   exact by Q-C2). Duplicates are dropped, the user's order
   is preserved, foreign note types and ids that no longer resolve are
-  reported rather than silently dropped.
+  reported rather than silently dropped. A reference card named for a run
+  (Q-C2) is the deliberate mirror image: a *source* the user singled out,
+  loaded by id whatever its age, and never pulled into the target set by
+  the neighbour/duplicate expansions unless the user also selected it.
 - **Q-C7 — A scene source is only trusted when it is unambiguous and close.**
   If several parents would write *different* payloads, no parent is auto-chosen:
   the rows ship unchecked with a `divergent-parents` badge and a warning. A
@@ -808,7 +816,11 @@ first, with the reason.
   the child ships unchecked with `far-from-source`; a byte-identical sentence
   is self-verifying and is trusted regardless of distance. Batch runs send
   every such note to review instead of writing it. Wrong-source data would be
-  wrong in a way no later check could detect, so it is never guessed.
+  wrong in a way no later check could detect, so it is never guessed. The
+  exception is a source the user named outright: an `explicit-reference`
+  parent (Q-C2) ships checked despite distance and despite unnamed parents
+  disagreeing, because the user — not the planner — resolved the choice;
+  it is badged on every row so the preview still shows whose word did this.
 - **Q-C8 — Nothing is written without explicit acceptance.** Rows are
   `default_checked` only when every guard passed; the user still has to press
   Apply.

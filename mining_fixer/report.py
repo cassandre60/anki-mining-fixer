@@ -113,6 +113,7 @@ _BADGE_EXPLANATIONS: dict[str, str] = {
         "Other cards from this scene disagree about the audio or sentence — check by hand"
     ),
     "far-from-source": "The source card is far away in time — it may be a different scene",
+    "explicit-reference": "Source card was named explicitly as the reference for this fix",
     "corroborated-against-divergence": "Multiple scene groups but sentences agree — corroborated",
     "same-scene-tighter-clip": "Corroborated via a tighter clip within the same scene",
     "interior-span": "Parent's sentence is an interior span (boundary mismatch possible)",

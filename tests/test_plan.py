@@ -18,6 +18,7 @@ from test_golden_scene import (
 )
 
 from mining_fixer.matching import (
+    DAY_MS,
     DEFAULT_SCENE_OPTIN_FIELDS,
     NoteRecord,
     SceneMatch,
@@ -79,6 +80,48 @@ def test_plan_version_and_determinism():
     assert p1.writes == p2.writes
     ids = [(w.note_id, w.field, w.op) for w in p1.writes]
     assert ids == sorted(ids)
+
+
+def test_explicit_reference_bypasses_window_only():
+    # Owner example (2026-12-25): today's re-mined child of a scene whose
+    # enriched parent was mined 619 days earlier — far outside ±window_days.
+    # Unnamed, the parent is invisible; named as the reference, it fills the
+    # child (checked, badged) and is itself never a target. A named parent
+    # whose sentence does not contain the child's fragment still fills nothing.
+    far_id = PARENT_ID - 619 * DAY_MS
+    far_parent = rec(far_id, dict(PARENT.fields), tags=("asbplayer", "yomitan"))
+
+    plain = build_plan([far_parent, CHILD], CFG, scope_note_ids=[CHILD_ID])
+    assert not [
+        w
+        for w in plain.writes
+        if w.note_id == CHILD_ID and w.field in ("Sentence Audio", "Picture", "Sentence", "Source")
+    ]
+
+    plan = build_plan(
+        [far_parent, CHILD],
+        CFG,
+        scope_note_ids=[CHILD_ID],
+        reference_note_ids=[far_id],
+    )
+    rows = [w for w in plan.writes if w.note_id == CHILD_ID and w.source_note_id == far_id]
+    assert {w.field for w in rows} >= {"Sentence Audio", "Picture", "Sentence", "Source"}
+    assert all(w.default_checked for w in rows)
+    assert all("explicit-reference" in w.badges for w in rows)
+    assert not [w for w in plan.writes if w.note_id == far_id]
+
+    other = rec(
+        far_id,
+        {**PARENT.fields, "Sentence": "全く別の場面の字幕ですこれは関係ありません。"},
+        tags=("asbplayer", "yomitan"),
+    )
+    refused = build_plan(
+        [other, CHILD],
+        CFG,
+        scope_note_ids=[CHILD_ID],
+        reference_note_ids=[far_id],
+    )
+    assert not [w for w in refused.writes if w.source_note_id == far_id]
 
 
 def test_never_overwrite_invariant():

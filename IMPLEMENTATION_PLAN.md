@@ -1435,6 +1435,21 @@ below, never as silent scope creep inside a coding session.
   `tests/test_report_summary.py` pins the line/note-id pairing and
   `tests/test_open_note_in_browser.py` the adapter against stubbed
   `aqt`/`anki`; the live click-through is a Ring 3 manual pass.
+- **T75 — Fix selection using a named reference card (owner ask 2026-12-25,
+  QUALITY Q-C2/Q-C6/Q-C7).** A card re-mined today from a scene whose enriched
+  sibling was mined 619 days earlier could not be completed: scene parents
+  are window-capped, so the sibling was invisible however clearly it was the
+  right source. The Browser context menu gains "Mining Fixer: fix selection
+  using reference card…": enter a Card ID (Note ID accepted), and the usual
+  preview plans the selection with that note loaded by id as a
+  window-bypassing preferred source (`matching.find_scene_parents`
+  `include_ids`, `plan.build_plan(reference_note_ids=…)`). Containment,
+  fill-only, eligibility and never-copy guards are unchanged; rows from the
+  reference ship checked and badged `explicit-reference`, and the reference
+  is never a target unless also selected. The reference threads through the
+  preview dialog and every fixpoint re-plan. Pinned in `tests/test_matching.py`
+  (`test_include_ids_bypass_window_but_not_containment`) and
+  `tests/test_plan.py` (`test_explicit_reference_bypasses_window_only`).
 
 ## Working agreements (from experience)
 
