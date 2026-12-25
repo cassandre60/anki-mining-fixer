@@ -213,6 +213,7 @@ def test_reference_action_runs_on_the_notes_selected_when_the_menu_opened(
 
 def test_reference_selection_prompts_and_previews_with_resolved_note(loaded_addon, monkeypatch):
     utils = sys.modules["aqt.utils"]
+    sys.modules["aqt"].mw.col = object()
     collection_io = importlib.import_module("mining_fixer.collection_io")
 
     seen: dict[str, object] = {}
@@ -244,6 +245,7 @@ def test_reference_selection_prompts_and_previews_with_resolved_note(loaded_addo
 
 def test_reference_selection_warns_on_unknown_id(loaded_addon, monkeypatch):
     utils = sys.modules["aqt.utils"]
+    sys.modules["aqt"].mw.col = object()
     collection_io = importlib.import_module("mining_fixer.collection_io")
     warnings: list[str] = []
     previewed: list[object] = []
