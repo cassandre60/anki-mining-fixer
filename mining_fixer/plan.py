@@ -66,12 +66,14 @@ from .normalize import (
     norm_reading,
     norm_sentence_match,
     override_furigana_reading,
+    port_overlapping_slice,
     reading_from_furigana,
     repair_sentence,
     sentence_layout_key,
+    slice_alignment_key,
     strip_furigana_annotation_space,
     strip_renderable,
-    strip_speaker_tags_from_key,
+    strip_slice_speaker_markers,
     strip_trailing_self_overlap,
     trim_definition_line_breaks,
     word_key,
@@ -94,7 +96,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 28
+PLAN_VERSION = 29
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -304,6 +306,7 @@ def _shared_audio_matches(
     c_layout: str | None = None
     seen: set[int] = set()
     matches: list[SceneMatch] = []
+    deferred_marker_matches: list[SceneMatch] = []
     # Shape 4 collection: (parent, gap_ms, layout) for every same-text
     # sibling. Resolved after the loop into the checked tier (strictly newer
     # siblings agreeing on one layout) or the demoted tier (no newer sibling
@@ -331,17 +334,29 @@ def _shared_audio_matches(
                 continue
             if c_key != p_key:
                 if c_key in p_key or is_ordered_subsequence(c_key, p_key):
-                    matches.append(
-                        SceneMatch(
-                            parent=parent,
-                            tier_gap_ms=gap_ms,
-                            exact_equal=False,
-                            boundary_ok=True,
-                            fillable=0,
-                            fill_payload=(),
-                            layout_differs=False,
-                        )
+                    marker_only_match = SceneMatch(
+                        parent=parent,
+                        tier_gap_ms=gap_ms,
+                        exact_equal=False,
+                        boundary_ok=True,
+                        fillable=0,
+                        fill_payload=(),
+                        layout_differs=False,
                     )
+                    if strip_slice_speaker_markers(c_key) == strip_slice_speaker_markers(
+                        p_key
+                    ) and layout_strictly_cleaner(
+                        candidate.get("Sentence"),
+                        parent.get("Sentence"),
+                        repair_rules,
+                    ):
+                        # The parent only adds speaker markers while its layout
+                        # is strictly dirtier. Hold it back; if no competing
+                        # parent/layout exists it is dropped so a cleaned card
+                        # cannot be pulled back onto a worse sibling (Q-A2).
+                        deferred_marker_matches.append(marker_only_match)
+                    else:
+                        matches.append(marker_only_match)
             elif (
                 parent.note_id in preferred_source_ids
                 and candidate.note_id in neighbour_set
@@ -366,6 +381,12 @@ def _shared_audio_matches(
                             layout_differs=True,
                         )
                     )
+    if matches or sibling_layouts:
+        # A non-marker-only competing parent keeps the dirty marker-only ones
+        # as candidates so divergent siblings still surface (never auto-checked
+        # while they disagree). With no competitor, dropping them keeps the
+        # already-clean card stable.
+        matches.extend(deferred_marker_matches)
     if sibling_layouts:
         newer = [item for item in sibling_layouts if item[0].mod > candidate.mod]
         chosen: tuple[NoteRecord, int, str] | None = None
@@ -2651,8 +2672,8 @@ def _single_bold(
 
 
 def _projected_slice_key(key: str) -> str:
-    """A target/candidate key for scene-slice discovery: no tags or tail."""
-    return strip_trailing_self_overlap(strip_speaker_tags_from_key(key))
+    """A target/candidate key for scene-slice discovery: no markers or tail."""
+    return strip_trailing_self_overlap(strip_slice_speaker_markers(key))
 
 
 def _slice_formatting_improves(
@@ -2660,18 +2681,64 @@ def _slice_formatting_improves(
 ) -> bool:
     """True when ``donor``'s matching slice is a strictly cleaner layout.
 
-    Shared by scope expansion and the planner so a selected cleaned card
-    pulls in only neighbours whose overlapping words would actually receive
-    a formatting port. Pure.
+    Shared by scope expansion, detection and the planner so a selected cleaned
+    card pulls in only neighbours whose overlapping words would actually
+    receive a formatting port. Covers both full containment and mutual
+    partial overlap. Pure.
     """
     target_sentence = target.get("Sentence") or ""
     donor_sentence = donor.get("Sentence") or ""
     if detect_inline_readings(target_sentence)[1] or detect_inline_readings(donor_sentence)[1]:
         return False
     donor_slice = extract_formatted_slice(donor_sentence, target_sentence, repair_rules)
-    if donor_slice is None:
+    if donor_slice is not None:
+        return layout_strictly_cleaner(donor_slice, target_sentence, repair_rules)
+    overlap = port_overlapping_slice(donor_sentence, target_sentence, repair_rules)
+    if overlap is None:
         return False
-    return layout_strictly_cleaner(donor_slice, target_sentence, repair_rules)
+    _new_target, target_overlap, donor_slice = overlap
+    return layout_strictly_cleaner(donor_slice, target_overlap, repair_rules)
+
+
+def _overlap_probe_matches(
+    target: NoteRecord,
+    index: SceneParentIndex,
+    *,
+    window_ms: int,
+    min_len: int,
+    repair_rules: tuple[str, ...],
+) -> list[SceneMatch]:
+    """Parents sharing a boundary overlap with a mutually overlapping clip.
+
+    The containment index only finds a parent whose key contains the whole
+    target key. A partially overlapping clip shares only the target's prefix
+    or suffix, so probe the index with both ends of the target's marker-free
+    alignment key, then let ``port_overlapping_slice`` validate the pair.
+    Pure.
+    """
+    sentence = target.get("Sentence") or ""
+    if not sentence.strip():
+        return []
+    key = _projected_slice_key(slice_alignment_key(sentence, repair_rules))
+    probe_len = max(MIN_FRAGMENT_CHARS, min_len)
+    if len(key) < probe_len:
+        return []
+    probes = tuple(dict.fromkeys((key[:probe_len], key[-probe_len:])))
+    matches: list[SceneMatch] = []
+    seen: set[int] = set()
+    for probe in probes:
+        synthetic = replace(target, fields={**target.fields, "Sentence": probe})
+        for match in index.find(
+            synthetic,
+            window_ms=window_ms,
+            min_len=min_len,
+            cache=None,
+        ):
+            if match.parent.note_id in seen:
+                continue
+            seen.add(match.parent.note_id)
+            matches.append(match)
+    return matches
 
 
 def _ruby_user_context_present(ruby: str, sentence: str) -> bool:
@@ -2705,18 +2772,19 @@ def _slice_formatting_writes_for(
     ruby_regeneration_available: bool,
     slice_parent_index: SceneParentIndex | None = None,
 ) -> tuple[list[PlannedWrite], str | None]:
-    """Port the overlapping words' clean layout from a longer scene neighbour.
+    """Port the overlapping words' clean layout from a scene neighbour.
 
     A card that owns its own scene audio is never expanded onto a longer
-    block (QUALITY Q-D16), but when a longer neighbour holds the exact same
-    words for the card's span (after repair rules, once each, at a boundary)
-    in a strictly cleaner layout — fewer mid-clause breaks, fewer breaks,
-    fewer padding spaces (:func:`normalize.layout_cleanliness`) — the
-    overlap inherits that layout, with this card's own bold placed on its
-    tested word. The card's own audio, extra lines and other fields stay
-    untouched. Ruby context authored by the user blocks the port; a valid
-    ruby slice ships with the sentence, otherwise a stale-ruby guard applies.
-    Ambiguous disagreeing donors are reported, never guessed. Pure.
+    block (QUALITY Q-D16), but when a neighbour holds the card's words (after
+    repair rules, once each, at a boundary) — or two clips partially overlap
+    with different extra context on each side — in a strictly cleaner layout
+    (fewer mid-clause breaks, fewer breaks, fewer padding spaces;
+    :func:`normalize.layout_cleanliness`) the overlap inherits that layout,
+    with this card's own bold placed on its tested word. The card's own
+    audio, extra lines and other fields stay untouched. Ruby context authored
+    by the user blocks the port; a valid ruby slice ships with the sentence,
+    otherwise a stale-ruby guard applies. Ambiguous disagreeing donors are
+    reported, never guessed. Pure.
     """
     sentence = target.get("Sentence") or ""
     if is_empty(sentence):
@@ -2749,6 +2817,16 @@ def _slice_formatting_writes_for(
             donor = parents_by_id.get(match.parent.note_id)
             if donor is not None:
                 donors_by_id.setdefault(donor.note_id, donor)
+        for match in _overlap_probe_matches(
+            target,
+            slice_parent_index,
+            window_ms=window_ms,
+            min_len=min_len,
+            repair_rules=repair_rules,
+        ):
+            donor = parents_by_id.get(match.parent.note_id)
+            if donor is not None:
+                donors_by_id.setdefault(donor.note_id, donor)
     if not donors_by_id:
         return [], None
     ruby_rules = _ruby_repair_rules(repair_rules)
@@ -2763,30 +2841,39 @@ def _slice_formatting_writes_for(
         if detect_inline_readings(donor_sentence)[1]:
             continue
         donor_slice = extract_formatted_slice(donor_sentence, sentence, repair_rules)
-        if donor_slice is None:
-            continue
-        if not layout_strictly_cleaner(donor_slice, sentence, repair_rules):
-            continue
-        anchor = _existing_bold_anchor(target, donor_slice, morph_tokenizer)
-        if anchor:
-            new_sentence = _single_bold(donor_slice, anchor, (), morph_tokenizer)
+        overlap_port = None
+        if donor_slice is not None:
+            if not layout_strictly_cleaner(donor_slice, sentence, repair_rules):
+                continue
+            base_sentence = donor_slice
         else:
-            new_sentence = _single_bold(donor_slice, "", placeable, morph_tokenizer)
-        if strip_renderable(new_sentence) != strip_renderable(donor_slice):
+            overlap_port = port_overlapping_slice(donor_sentence, sentence, repair_rules)
+            if overlap_port is None:
+                continue
+            base_sentence, target_overlap, donor_slice = overlap_port
+            if not layout_strictly_cleaner(donor_slice, target_overlap, repair_rules):
+                continue
+        anchor = _existing_bold_anchor(target, base_sentence, morph_tokenizer)
+        if anchor:
+            new_sentence = _single_bold(base_sentence, anchor, (), morph_tokenizer)
+        else:
+            new_sentence = _single_bold(base_sentence, "", placeable, morph_tokenizer)
+        if strip_renderable(new_sentence) != strip_renderable(base_sentence):
             continue
         if not _sentence_has_tested_bold(new_sentence, placeable, target, morph_tokenizer):
             continue
         new_ruby = ""
-        donor_ruby = donor.get(FURIGANA_FIELD) or ""
-        if donor_ruby.strip():
-            target_key = norm_sentence_match(donor_slice)
-            ruby_slice = extract_formatted_ruby_slice(donor_ruby, target_key, ruby_rules)
-            if (
-                ruby_slice is not None
-                and furigana_base_matches(ruby_slice, new_sentence)
-                and furigana_format_matches(ruby_slice, new_sentence)
-            ):
-                new_ruby = ruby_slice
+        if overlap_port is None:
+            donor_ruby = donor.get(FURIGANA_FIELD) or ""
+            if donor_ruby.strip():
+                target_key = norm_sentence_match(donor_slice)
+                ruby_slice = extract_formatted_ruby_slice(donor_ruby, target_key, ruby_rules)
+                if (
+                    ruby_slice is not None
+                    and furigana_base_matches(ruby_slice, new_sentence)
+                    and furigana_format_matches(ruby_slice, new_sentence)
+                ):
+                    new_ruby = ruby_slice
         groups.setdefault((new_sentence, new_ruby), []).append((donor, donor_slice))
     if not groups:
         return [], None
@@ -3835,6 +3922,7 @@ def expand_scope_with_neighbours(
 
     window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
     min_len = int(cfg.get("min_sentence_len", 6))
+    overlap_probe_len = max(MIN_FRAGMENT_CHARS, min_len)
     optout = cfg.get("optout_tag", "no-autofill")
     strip_inline_enabled = bool(cfg.get("batch_strip_inline_readings", True))
     repair_rules = tuple(
@@ -3915,7 +4003,19 @@ def expand_scope_with_neighbours(
                     consider(r)
                     continue
                 r_key = _projected_slice_key(line_key(r))
-                sel_stripped_key = strip_speaker_tags_from_key(sel_key)
+                sel_stripped_key = strip_slice_speaker_markers(sel_key)
+                containment_port = (
+                    MIN_FRAGMENT_CHARS <= len(r_key) < len(sel_stripped_key)
+                    and r_key in sel_stripped_key
+                )
+                overlap_probe = (
+                    r_key not in sel_stripped_key
+                    and sel_stripped_key not in r_key
+                    and (
+                        r_key[:overlap_probe_len] in sel_stripped_key
+                        or r_key[-overlap_probe_len:] in sel_stripped_key
+                    )
+                )
                 if (
                     is_empty(r.get("Sentence Audio"))
                     and len(sel_stripped_key) >= min_len
@@ -3924,8 +4024,8 @@ def expand_scope_with_neighbours(
                 ) or (
                     r_audio
                     and len(sel_stripped_key) >= min_len
-                    and MIN_FRAGMENT_CHARS <= len(r_key) < len(sel_stripped_key)
-                    and r_key in sel_stripped_key
+                    and len(r_key) >= MIN_FRAGMENT_CHARS
+                    and (containment_port or overlap_probe)
                     and _slice_formatting_improves(r, sel, repair_rules)
                 ):
                     consider(r)
@@ -4290,8 +4390,22 @@ def _slice_layout_detected(
             "Sentence": _projected_slice_key(norm_sentence_match(sentence)),
         },
     )
-    for match in index.find(projected_target, window_ms=window_ms, min_len=min_len):
-        donor = donors_by_id.get(match.parent.note_id)
+    candidate_ids = [
+        match.parent.note_id
+        for match in index.find(projected_target, window_ms=window_ms, min_len=min_len)
+    ]
+    candidate_ids.extend(
+        match.parent.note_id
+        for match in _overlap_probe_matches(
+            record,
+            index,
+            window_ms=window_ms,
+            min_len=min_len,
+            repair_rules=repair_rules,
+        )
+    )
+    for donor_id in dict.fromkeys(candidate_ids):
+        donor = donors_by_id.get(donor_id)
         if donor is None:
             continue
         if donor.note_id == record.note_id:
@@ -4363,7 +4477,7 @@ def detect_issues(
                 donor,
                 fields={
                     **donor.fields,
-                    "Sentence": strip_speaker_tags_from_key(norm_sentence_match(donor_sentence)),
+                    "Sentence": strip_slice_speaker_markers(norm_sentence_match(donor_sentence)),
                 },
             )
         if projected:
@@ -4912,7 +5026,7 @@ def build_plan(
                         parent,
                         fields={
                             **parent.fields,
-                            "Sentence": strip_speaker_tags_from_key(
+                            "Sentence": strip_slice_speaker_markers(
                                 norm_sentence_match(parent.get("Sentence"))
                             ),
                         },
