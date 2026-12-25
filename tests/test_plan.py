@@ -7502,8 +7502,8 @@ def test_slice_formatting_marker_only_guard_and_overlap_probe_edges():
         )
 
     candidate = card(100, "（鈴井）一。<br>二。", mod=10)
-    marker_only_dirty = card(200, "🔊（鬼）一<br>。<br>二。", mod=10)
-    word_extension = card(300, "前。<br>一。<br>二。", mod=20)
+    marker_only_dirty = card(200, "🔊（鬼）（鈴井）一<br>。<br>二。", mod=10)
+    word_extension = card(300, "（鈴井）一。<br>二。<br>前。", mod=20)
     params = {
         "window_ms": 10**12,
         "min_len": 1,

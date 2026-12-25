@@ -1184,7 +1184,7 @@ def test_slice_formatting_overlap_boundary_edges():
     assert _overlap_boundary_ok("あ.い", 0, 2)
     assert not _overlap_boundary_ok("あいう", 1, 2)
     # A valid overlap of exactly min_chars is accepted (not rejected at the floor).
-    exact = port_overlapping_slice("前。あ.い", "あ.いう", min_chars=3)
+    exact = port_overlapping_slice("前。あい。", "あい。う", min_chars=3)
     assert exact is not None
     # Either span boundary alone is not enough: the donor edge must be safe too.
     assert port_overlapping_slice("かあいうえお", "あいうえお。か") is None
