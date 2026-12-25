@@ -231,16 +231,19 @@ installed; for a manual install, copy any installed add-on's and set
   of a word fixes its broken duplicate in the same run. Those notes are named
   in the header and their rows are badged `word-duplicate`.
 - **In the Browser: select notes → right-click → "Mining Fixer: fix selection
-  using reference card…"** — asks you to enter a **Card ID** (a Note ID works
-  too), then opens the usual preview with that card as an explicit reference:
-  it is loaded and used as a scene source even when it was mined long before
-  or after the selected cards (outside the usual ±3-day scene window), for
-  when you re-mine a scene whose enriched sibling is old. The reference card
-  itself is never modified (unless you also selected it). Rows sourced from
-  it are badged `explicit-reference`; sentence containment and every other
-  guard still apply, so a reference from a different scene fills nothing.
-  This is for one-off repairs — the normal whole-deck and batch runs are
-  unchanged.
+  using reference card…"** — asks you to enter a **Card ID**, **Note ID**, or
+  the reference's **Expression** (its first field, e.g. `気軽`), then opens
+  the usual preview with that card as an explicit reference: it is loaded
+  and used as a scene source even when it was mined long before or after the
+  selected cards (outside the usual ±3-day scene window), for when you
+  re-mine a scene whose enriched sibling is old. An Expression is accepted
+  only when exactly one note of the configured note type has that first
+  field; zero matches or several matches are reported and nothing runs —
+  enter the Card ID to choose among duplicates. The reference card itself is
+  never modified (unless you also selected it). Rows sourced from it are
+  badged `explicit-reference`; sentence containment and every other guard
+  still apply, so a reference from a different scene fills nothing. This is
+  for one-off repairs — the normal whole-deck and batch runs are unchanged.
 
 These entries open the same dialog: one row per proposed change, in four
 columns — ✓, card, **what changes**, **safety**. The change column is an

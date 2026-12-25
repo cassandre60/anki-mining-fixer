@@ -261,6 +261,60 @@ def resolve_card_or_note_id(col, entered_id: int) -> int | None:
         return None
 
 
+def resolve_expression_reference(col, expression: str, cfg: dict) -> tuple[int | None, str | None]:
+    """The note whose first field is exactly ``expression``, when unambiguous.
+
+    Scoped to the configured note type and matched against the note type's
+    first field (``Expression`` in the shipped note type), exact after
+    trimming. Zero matches or several matches are reported, never guessed:
+    the caller gets ``(None, message)`` and no reference is planned.
+    """
+    note_type_name = str(cfg.get("note_type_name", ""))
+    note_type_id = col.models.id_for_name(note_type_name)
+    if not note_type_id:
+        return None, f"Mining Fixer: note type “{note_type_name}” not found."
+    pattern = f"{_escape_like(expression)}\x1f%"
+    rows = col.db.execute(
+        "select n.id, n.flds from notes n where n.mid=? and n.flds like ? escape '\\'",
+        note_type_id,
+        pattern,
+    )
+    matches: list[int] = []
+    for note_id, packed in rows:
+        if packed.split("\x1f", 1)[0] == expression:
+            matches.append(int(note_id))
+    if not matches:
+        return (
+            None,
+            f"Mining Fixer: no “{note_type_name}” note has the first field “{expression}”.",
+        )
+    if len(matches) > 1:
+        shown = ", ".join(str(nid) for nid in sorted(matches)[:5])
+        return (
+            None,
+            f"Mining Fixer: “{expression}” matches {len(matches)} notes ({shown}) — "
+            "enter the Card ID to choose one.",
+        )
+    return matches[0], None
+
+
+def resolve_reference_note_id(col, entered, cfg: dict) -> tuple[int | None, str | None]:
+    """Resolve the Browser reference prompt: Card ID, Note ID, or first-field text.
+
+    Numeric input resolves as a Card ID then a Note ID. Anything else is
+    looked up as an exact first-field value (``Expression``) of the
+    configured note type and accepted only when exactly one note matches.
+    """
+    text = str(entered).strip()
+    numeric = text.replace(",", "").replace(" ", "")
+    if numeric.isdigit():
+        note_id = resolve_card_or_note_id(col, int(numeric))
+        if note_id is not None:
+            return note_id, None
+        return None, f"Mining Fixer: no card or note with ID {numeric} exists."
+    return resolve_expression_reference(col, text, cfg)
+
+
 def records_by_ids(
     col,
     note_ids: Iterable[int],

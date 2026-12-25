@@ -520,6 +520,10 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   `tests/test_plan.py` (`test_explicit_reference_bypasses_window_only`: no
   scene writes unnamed, checked `explicit-reference` fills named, the
   reference never a target, a non-containing reference fills nothing).
+  Reference resolution by Expression (first field) is pinned in
+  `tests/test_addon_load.py`: a unique exact match resolves, zero matches
+  and several matches are reported without guessing, an ASCII case-only
+  LIKE hit is rejected by the exact check, and Card/Note IDs still resolve.
 - **Clean-run tagging** (QUALITY Q-C11) is pinned in
   `tests/test_apply_fixpoint.py`: `_notes_finished_clean` tags only notes
   that ended with no residual row, no guarded row, no reason and nothing the
