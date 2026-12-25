@@ -173,6 +173,7 @@ def test_browser_context_menu_offers_the_selection_actions(loaded_addon):
     assert [a.label for a in menu.actions] == [
         "Mining Fixer: preview and apply on selection",
         "Mining Fixer: batch-fix selection…",
+        "Mining Fixer: fix selection using reference card…",
     ]
 
 
@@ -189,6 +190,24 @@ def test_batch_action_runs_the_batch_dialog(loaded_addon, monkeypatch):
     hook[0](browser, menu)
     _action(menu, loaded_addon.BATCH_LABEL).fire()
     assert captured["ids"] == [4, 5]
+    assert captured["browser"] is browser
+
+
+def test_reference_action_runs_on_the_notes_selected_when_the_menu_opened(
+    loaded_addon, monkeypatch
+):
+    captured: dict[str, object] = {}
+
+    def fake_reference(ids=None, browser=None):
+        captured.update(ids=ids, browser=browser)
+
+    monkeypatch.setattr(loaded_addon, "_on_reference_selection", fake_reference)
+    hook = sys.modules["aqt"].gui_hooks.browser_will_show_context_menu
+    menu = _Menu()
+    browser = types.SimpleNamespace(selected_notes=lambda: [9, 10])
+    hook[0](browser, menu)
+    _action(menu, loaded_addon.REFERENCE_LABEL).fire()
+    assert captured["ids"] == [9, 10]
     assert captured["browser"] is browser
 
 
