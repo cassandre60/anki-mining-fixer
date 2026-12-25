@@ -52,6 +52,7 @@ from mining_fixer.plan import (
     _existing_bold_anchor,
     _expansion_anchor,
     _furigana_write_for,
+    _is_morph_match,
     _mixed_form_candidates,
     _placeable_bold_candidates,
     _retarget_bold,
@@ -5406,6 +5407,168 @@ def test_bold_repair_places_inflected_bold_with_morph_tokenizer():
     assert not [w for w in plan2.writes if w.note_id == 1 and w.field == "Sentence"]
 
 
+def test_bold_repair_already_correct_on_uncontracted_progressive_is_noop():
+    # Note 1746128230158 (Expression 磨く): Sentence bolds the inflected
+    # tested word <b>磨いていた</b> and also contains an unbolded 磨く later.
+    # The bundled MeCab tokenizes 磨いていた as 磨い(動詞, lemma 磨く) +
+    # て(助詞) + い(動詞, lemma いる) + た(助動詞) — the uncontracted
+    # spelling of the てる progressive pinned above, which the auxiliary
+    # tail must recognize identically, or the correct bold is moved and
+    # the Reviewer button is drawn on the front (Q-A12).
+    target = rec(
+        1746128230158,
+        {
+            "Expression": "磨く",
+            "reading": "みがく",
+            "furigana": "磨[みが]く",
+            "cloze-body": "",
+            "Sentence": (
+                "歯ブラシも近くに落ちていました<br>"
+                "つまり 被害者は撃たれる前に<br>"
+                "歯を<b>磨いていた</b>んです<br>"
+                "歯ぐらい誰だって磨くでしょ"
+            ),
+        },
+    )
+
+    def mock_tok(text: str):
+        # Faithful to the observed Japanese Support bundled-MeCab output.
+        if text == "磨いていた":
+            return [
+                MorphToken("磨い", "動詞", "磨く", "ミガイ"),
+                MorphToken("て", "助詞", "て", "テ"),
+                MorphToken("い", "動詞", "いる", "イ"),
+                MorphToken("た", "助動詞", "た", "タ"),
+            ]
+        return []
+
+    plan = build_plan([target], CFG, scope_note_ids=[target.note_id], morph_tokenizer=mock_tok)
+    sentence_writes = [
+        w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"
+    ]
+    assert not sentence_writes, sentence_writes
+    assert not any("no bold in Sentence" in w for w in plan.warnings)
+
+
+def test_morph_auxiliary_tail_accepts_uncontracted_and_aspectual_forms():
+    # One auxiliary-tail definition for every morph consumer: the
+    # uncontracted progressive/resultative (て+いる, て+ある) and the
+    # other aspectual auxiliaries are grammatical tails, while a
+    # following content verb still proves the span runs past the word.
+    by_span = {
+        "読んでいる": [
+            MorphToken("読ん", "動詞", "読む", "ヨン"),
+            MorphToken("で", "助詞", "で", "デ"),
+            MorphToken("いる", "動詞", "いる", "イル"),
+        ],
+        "書いてある": [
+            MorphToken("書い", "動詞", "書く", "カイ"),
+            MorphToken("て", "助詞", "て", "テ"),
+            MorphToken("ある", "動詞", "ある", "アル"),
+        ],
+        "してしまう": [
+            MorphToken("し", "動詞", "する", "シ"),
+            MorphToken("て", "助詞", "て", "テ"),
+            MorphToken("しまう", "動詞", "しまう", "シマウ"),
+        ],
+        "食べてみる": [
+            MorphToken("食べ", "動詞", "食べる", "タベ"),
+            MorphToken("て", "助詞", "て", "テ"),
+            MorphToken("みる", "動詞", "みる", "ミル"),
+        ],
+        "持ってくる": [
+            MorphToken("持っ", "動詞", "持つ", "モッ"),
+            MorphToken("て", "助詞", "て", "テ"),
+            MorphToken("くる", "動詞", "くる", "クル"),
+        ],
+        "しておく": [
+            MorphToken("し", "動詞", "する", "シ"),
+            MorphToken("て", "助詞", "て", "テ"),
+            MorphToken("おく", "動詞", "おく", "オク"),
+        ],
+        "読んでる": [
+            MorphToken("読ん", "動詞", "読む", "ヨン"),
+            MorphToken("でる", "動詞", "でる", "デル"),
+        ],
+        "磨いて寝る": [
+            MorphToken("磨い", "動詞", "磨く", "ミガイ"),
+            MorphToken("て", "助詞", "て", "テ"),
+            MorphToken("寝る", "動詞", "寝る", "ネル"),
+        ],
+    }
+
+    def mock_tok(text: str):
+        return by_span.get(text, [])
+
+    assert _is_morph_match("読んでいる", "読む", "よむ", mock_tok)
+    assert _is_morph_match("書いてある", "書く", "かく", mock_tok)
+    assert _is_morph_match("してしまう", "する", "する", mock_tok)
+    assert _is_morph_match("食べてみる", "食べる", "たべる", mock_tok)
+    assert _is_morph_match("持ってくる", "持つ", "もつ", mock_tok)
+    assert _is_morph_match("しておく", "する", "する", mock_tok)
+    assert _is_morph_match("読んでる", "読む", "よむ", mock_tok)
+    assert not _is_morph_match("磨いて寝る", "磨く", "みがく", mock_tok)
+
+
+def test_existing_bold_anchor_accepts_uncontracted_progressive_span():
+    # The anchor consumer shares the same auxiliary-tail definition: an
+    # already-bolded 磨いていた ports intact instead of being rejected
+    # as a foreign span (note 1746128230158).
+    target = rec(
+        1746128230158,
+        {
+            "Expression": "磨く",
+            "reading": "みがく",
+            "furigana": "磨[みが]く",
+            "cloze-body": "",
+            "Sentence": "歯を<b>磨いていた</b>んです",
+        },
+    )
+
+    def mock_tok(text: str):
+        if text == "磨いていた":
+            return [
+                MorphToken("磨い", "動詞", "磨く", "ミガイ"),
+                MorphToken("て", "助詞", "て", "テ"),
+                MorphToken("い", "動詞", "いる", "イ"),
+                MorphToken("た", "助動詞", "た", "タ"),
+            ]
+        return []
+
+    parent_sentence = "歯を磨いていたんです。歯ぐらい誰だって磨くでしょ"
+    assert _existing_bold_anchor(target, parent_sentence, mock_tok) == "磨いていた"
+
+
+def test_bold_repair_places_full_uncontracted_progressive_surface():
+    # Tier 5 consumes the whole auxiliary tail: 読んでいる bolds entire,
+    # not the stem alone (本を<b>読ん</b>でいる before the unification).
+    target = rec(
+        1,
+        {
+            "Expression": "読む",
+            "reading": "よむ",
+            "Sentence": "本を読んでいる。",
+        },
+    )
+
+    def mock_tok(text: str):
+        return [
+            MorphToken("本", "名詞", "本", "ホン"),
+            MorphToken("を", "助詞", "を", "ヲ"),
+            MorphToken("読ん", "動詞", "読む", "ヨン"),
+            MorphToken("で", "助詞", "で", "デ"),
+            MorphToken("いる", "動詞", "いる", "イル"),
+            MorphToken("。", "記号", "。", "。"),
+        ]
+
+    plan = build_plan([target], CFG, scope_note_ids=[1], morph_tokenizer=mock_tok)
+    writes = [w for w in plan.writes if w.note_id == 1 and w.field == "Sentence"]
+    assert len(writes) == 1
+    assert writes[0].op == OP_BOLD_CLOZE_WORD
+    assert writes[0].new_value == "本を<b>読んでいる</b>。"
+    assert "bold-added-to-inflected-form" in writes[0].badges
+
+
 def _shikato_record(sentence: str) -> NoteRecord:
     # Note 1778943771977 (card 1778943771979): Expression 確と read しかと,
     # but the stored cloze-body runs one kanji into the next verb
@@ -5672,23 +5835,30 @@ def test_bold_repair_covers_nominalized_adjective_span():
 
 
 def test_bold_repair_refuses_ambiguous_multiple_inflections():
-    # 行く in "早く行って、行っておいで。" has 2 occurrences of 行って
+    # 行く occurs as two *distinct* inflected surfaces (行って and
+    # 行った) in "早く行って、行ったおいで。" — several distinct
+    # candidates stay cloze-word-ambiguous (Q-D3). The previous mock
+    # tokenized the same surface 行って two ways (one token, then
+    # 行っ+て), manufacturing distinctness from tokenization spelling;
+    # a repeated *same* surface is not ambiguous and bolds the first
+    # safe occurrence under the Q-D3 owner rule.
     target = rec(
         1,
         {
             "Expression": "行く",
             "reading": "いく",
-            "Sentence": "早く行って、行っておいで。",
+            "Sentence": "早く行って、行ったおいで。",
         },
     )
 
     def mock_tok(text: str):
         return [
             MorphToken("早く", "副詞", "早く", "ハヤク"),
-            MorphToken("行って", "動詞", "行く", "イッテ"),
-            MorphToken("、", "記号", "、", "、"),
             MorphToken("行っ", "動詞", "行く", "イッ"),
             MorphToken("て", "助詞", "て", "テ"),
+            MorphToken("、", "記号", "、", "、"),
+            MorphToken("行っ", "動詞", "行く", "イッ"),
+            MorphToken("た", "助動詞", "た", "タ"),
             MorphToken("おいで", "動詞", "おいで", "オイデ"),
             MorphToken("。", "記号", "。", "。"),
         ]

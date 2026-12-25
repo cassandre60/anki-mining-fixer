@@ -810,6 +810,42 @@ def _shares_kanji(a: str, b: str) -> bool:
     return bool(a_kanji and (a_kanji & b_kanji))
 
 
+#: Lemmas that can only continue the preceding tested word as a grammatical
+#: auxiliary — voice (れる/られる/せる/させる/得る), aspect (いる/ある/おく/
+#: しまう/みる/くる/いく), and the contracted spellings of the aspectuals
+#: (てる = て+いる, でる = て+ある, ちゃう = て+しまう), in both kana and
+#: kanji dictionary forms. One inventory for every morph-tail consumer
+#: (:func:`_morph_tail_is_auxiliary`): acceptance must not depend on which
+#: helper asks, nor on whether MeCab tokenizes a progressive as one
+#: contracted token (てる) or two (て+いる) — the asymmetry behind notes
+#: 1737389630752 (#33, contracted) and 1746128230158 (uncontracted ていた).
+_MORPH_AUXILIARY_TAIL_LEMMAS = frozenset(
+    {
+        "れる",
+        "られる",
+        "せる",
+        "させる",
+        "得る",
+        "いる",
+        "ある",
+        "有る",
+        "おく",
+        "置く",
+        "しまう",
+        "仕舞う",
+        "みる",
+        "見る",
+        "くる",
+        "来る",
+        "いく",
+        "行く",
+        "てる",
+        "でる",
+        "ちゃう",
+    }
+)
+
+
 def _morph_first_token_matches(
     tok: MorphToken, expr: str, reading: str, furigana: str | None = None
 ) -> bool:
@@ -856,15 +892,7 @@ def _is_morph_match(
     try:
         tokens = morph_tokenizer(span_text)
         if tokens and _morph_first_token_matches(tokens[0], expr, reading, furigana):
-            return all(
-                t.pos == "助動詞"
-                or (
-                    t.pos == "動詞"
-                    and t.lemma in ("れる", "られる", "せる", "させる", "得る", "てる")
-                )
-                or (t.pos == "名詞" and t.surface in ("さ", "み", "げ"))
-                for t in tokens[1:]
-            )
+            return all(_morph_tail_is_auxiliary(t) for t in tokens[1:])
     except Exception:
         pass
     return False
@@ -920,16 +948,23 @@ def _cloze_body_overextends(body: str, spellings: Sequence[str]) -> bool:
 
 
 def _morph_tail_is_auxiliary(tok: MorphToken) -> bool:
-    """True when ``tok`` can only continue the tested word (auxiliary tail
-    vocabulary mirroring :func:`_existing_bold_anchor`). Pure.
+    """True when ``tok`` can only continue the tested word grammatically.
+
+    The single auxiliary-tail definition every morphological consumer
+    shares — whole-span recognition (:func:`_is_morph_match`), Tier-5
+    surface consumption, existing-bold and expansion anchoring, and the
+    cloze-body over-extension guard — so a form accepted at one site is
+    accepted at all of them: any 助動詞 inflection, the conjunctive
+    て/で particle linking the stem to its auxiliary, a voice/aspect
+    auxiliary verb (:data:`_MORPH_AUXILIARY_TAIL_LEMMAS`, contracted and
+    uncontracted spellings alike), or a nominalizer suffix (さ/み/げ).
+    A following content token (the 引 of しかと引, a new lexical verb)
+    is not auxiliary and still fails. Pure.
     """
     return (
         tok.pos == "助動詞"
         or (tok.pos == "助詞" and tok.surface in ("て", "で"))
-        or (
-            tok.pos == "動詞"
-            and tok.lemma in ("れる", "られる", "せる", "させる", "得る", "でる", "てる")
-        )
+        or (tok.pos == "動詞" and tok.lemma in _MORPH_AUXILIARY_TAIL_LEMMAS)
         or (tok.pos == "名詞" and tok.surface in ("さ", "み", "げ"))
     )
 
@@ -1421,14 +1456,7 @@ def _bold_repair_for(
                     next_idx = idx + 1
                     while next_idx < len(tokens):
                         ntok = tokens[next_idx]
-                        if (
-                            ntok.pos == "助動詞"
-                            or (
-                                ntok.pos == "動詞"
-                                and ntok.lemma in ("れる", "られる", "せる", "させる", "得る")
-                            )
-                            or (ntok.pos == "名詞" and ntok.surface in ("さ", "み", "げ"))
-                        ):
+                        if _morph_tail_is_auxiliary(ntok):
                             full_surface += ntok.surface
                             next_idx += 1
                         else:
@@ -2426,16 +2454,7 @@ def _existing_bold_anchor(
                 tokens = ()
             if tokens and tokens[0].pos in ("動詞", "形容詞", "名詞", "副詞", "連体詞"):
                 tok = tokens[0]
-                rest_ok = all(
-                    t.pos == "助動詞"
-                    or (t.pos == "助詞" and t.surface in ("て", "で"))
-                    or (
-                        t.pos == "動詞"
-                        and t.lemma in ("れる", "られる", "せる", "させる", "得る", "でる", "てる")
-                    )
-                    or (t.pos == "名詞" and t.surface in ("さ", "み", "げ"))
-                    for t in tokens[1:]
-                )
+                rest_ok = all(_morph_tail_is_auxiliary(t) for t in tokens[1:])
                 if rest_ok:
                     target_reading = kana_fold(norm_reading(reading))
                     if len(target_reading) < 2 and furigana:
@@ -2538,14 +2557,7 @@ def _expansion_anchor(
                 j = i + 1
                 while j < len(tokens):
                     ntok = tokens[j]
-                    if (
-                        ntok.pos == "助動詞"
-                        or (
-                            ntok.pos == "動詞"
-                            and ntok.lemma in ("れる", "られる", "せる", "させる", "得る")
-                        )
-                        or (ntok.pos == "名詞" and ntok.surface in ("さ", "み", "げ"))
-                    ):
+                    if _morph_tail_is_auxiliary(ntok):
                         full += ntok.surface
                         j += 1
                     else:

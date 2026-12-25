@@ -1105,6 +1105,25 @@ below, never as silent scope creep inside a coding session.
   sibling `醜悪` scene neighbour, and the second plan writes nothing. No
   collection edit; restart Anki after merge/pull to pick up the change.
 
+- **T75 — One morphological auxiliary tail, judged by the front it renders
+  (owner report 2026-12-25, card 1746128230158; Q-D3 + Q-A12).** The Reviewer
+  button appeared on the question side for 磨く because `磨いていた` — the
+  correct, already-bold inflected tested word — was judged foreign: MeCab
+  tokenizes it 磨い+て+い+た, and the auxiliary-tail lists had fragmented
+  across five consumers (only the contracted てる patch from #33 had
+  landed, in two of them). `_morph_tail_is_auxiliary` is now the single
+  definition (inflection, conjunctive て/で, voice/aspect auxiliaries in
+  contracted and uncontracted spellings, nominalizers) shared by
+  `_is_morph_match`, Tier-5 placement, `_existing_bold_anchor`,
+  `_expansion_anchor` and the over-extension guard; a content-verb tail
+  still fails. `reviewer_status` accepts the same morph verdict when the
+  entry point supplies the planner's tokenizer, so the front gate and the
+  planner cannot disagree about "already on the tested word" (without a
+  tokenizer the gate stays conservative). Verified read-only on the live
+  card: the false `bold_cloze_word` row is gone (Definition trim remains),
+  status is answer-side `NEEDS` with `front=False`. Restart Anki after
+  merge/pull to pick up the change.
+
 ## Backlog
 
 - **B7 — Bulk fix by dimensions** (the product direction; design in
