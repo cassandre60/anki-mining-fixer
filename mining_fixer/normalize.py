@@ -1725,11 +1725,10 @@ def extract_formatted_slice(
 
 def _slice_alignment_view(
     source_text: str,
-) -> tuple[list[tuple[str, int, int]], list[int], str] | None:
+) -> tuple[list[tuple[str, int, int]], list[int], str]:
     """Normalized entries, non-marker indices, and marker-stripped key."""
     entries = _normalized_entries(_raw_spans_for_sentence(source_text), source_text)
-    if entries is None:
-        return None
+    assert entries is not None
     key = "".join(char for char, _, _ in entries)
     marker_mask = [False] * len(key)
     for match in _KEY_SPEAKER_TAG_RE.finditer(key):
@@ -1791,12 +1790,8 @@ def port_overlapping_slice(
     if rules:
         donor_clean, _applied = repair_sentence(donor_clean, tuple(rules))
         target_clean, _applied = repair_sentence(target_clean, tuple(rules))
-    donor_view = _slice_alignment_view(donor_clean)
-    target_view = _slice_alignment_view(target_clean)
-    if donor_view is None or target_view is None:
-        return None
-    donor_entries, donor_keep, donor_key = donor_view
-    target_entries, target_keep, target_key = target_view
+    donor_entries, donor_keep, donor_key = _slice_alignment_view(donor_clean)
+    target_entries, target_keep, target_key = _slice_alignment_view(target_clean)
     floor = max(min_chars, 1)
     max_len = min(len(target_key), len(donor_key)) - 1
     if max_len < floor:

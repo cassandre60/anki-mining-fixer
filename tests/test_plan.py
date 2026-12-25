@@ -7481,6 +7481,107 @@ def test_slice_formatting_partial_overlap_guards_stale_ruby():
     assert not any(write.field == FURIGANA_FIELD for write in rows)
 
 
+def test_slice_formatting_marker_only_guard_and_overlap_probe_edges():
+    from mining_fixer.plan import _overlap_probe_matches
+
+    audio = "[sound:probe.mp3]"
+
+    def card(nid, sentence, mod=0):
+        return rec(
+            nid,
+            {
+                "Expression": "語",
+                "reading": "ご",
+                "furigana": "語[ご]",
+                "Sentence": sentence,
+                "Sentence Audio": audio,
+                "Picture": '<img src="p.jpg">',
+                "Source": "Ep1 (1m00s)",
+            },
+            mod=mod,
+        )
+
+    candidate = card(100, "（鈴井）一。<br>二。", mod=10)
+    marker_only_dirty = card(200, "🔊（鬼）一<br>。<br>二。", mod=10)
+    word_extension = card(300, "前。<br>一。<br>二。", mod=20)
+    params = {
+        "window_ms": 10**12,
+        "min_len": 1,
+        "repair_rules": (),
+        "strip_inline_enabled": False,
+        "preferred_source_ids": frozenset(),
+        "neighbour_set": frozenset(),
+        "key_cache": {},
+        "layout_cache": {},
+    }
+    # A sole marker-only dirtier parent is dropped; a word-extension parent is kept.
+    assert not _shared_audio_matches(candidate, {"probe.mp3": [marker_only_dirty]}, **params)
+    kept = _shared_audio_matches(candidate, {"probe.mp3": [word_extension]}, **params)
+    assert [m.parent.note_id for m in kept] == [300]
+    match = kept[0]
+    assert match.exact_equal is False
+    assert match.boundary_ok is True
+    assert match.layout_differs is False
+    # With a competing non-marker parent the deferred one stays as a candidate.
+    both = _shared_audio_matches(
+        candidate, {"probe.mp3": [marker_only_dirty, word_extension]}, **params
+    )
+    assert sorted(m.parent.note_id for m in both) == [200, 300]
+
+    # Probe discovery works when key length equals probe_len and via suffix only.
+    equal_len_index = SceneParentIndex.from_parents({900: rec(900, {"Sentence": "あいうえおか"})})
+    equal_len_target = rec(1, {"Sentence": "あいうえお"})
+    assert [
+        m.parent.note_id
+        for m in _overlap_probe_matches(
+            equal_len_target, equal_len_index, window_ms=10**12, min_len=5, repair_rules=()
+        )
+    ] == [900]
+    suffix_index = SceneParentIndex.from_parents({901: rec(901, {"Sentence": "んきくけこさ"})})
+    suffix_target = rec(2, {"Sentence": "あいうえおかきくけこさ"})
+    assert [
+        m.parent.note_id
+        for m in _overlap_probe_matches(
+            suffix_target, suffix_index, window_ms=10**12, min_len=5, repair_rules=()
+        )
+    ] == [901]
+
+
+def test_slice_layout_partial_overlap_expand_scope_suffix_and_containment():
+    def audio_card(nid, sentence, audio):
+        return rec(
+            nid,
+            {
+                "Expression": "語",
+                "reading": "ご",
+                "furigana": "語[ご]",
+                "Sentence": sentence,
+                "Sentence Audio": f"[sound:{audio}]",
+                "Picture": '<img src="p.jpg">',
+                "Source": "Ep1 (1m00s)",
+            },
+        )
+
+    selected = audio_card(1000, "まさか<br>パンクを消すとは。<br>社畜だよ。", "sel.mp3")
+    dirty_suffix_target = audio_card(
+        2000, "前置き。<br>まさか<br>パンクを<br>消すとは。", "target.mp3"
+    )
+    cfg = _slice_cfg(min_sentence_len=6)
+    expanded = expand_scope_with_neighbours(
+        [selected, dirty_suffix_target], cfg, [selected.note_id]
+    )
+    assert dirty_suffix_target.note_id in expanded
+
+    # A candidate that merely contains the selected key is not a mutual overlap.
+    contains_selected = audio_card(
+        3000, "まさか<br>パンクを消すとは。<br>社畜だよ。<br>後置き。", "other.mp3"
+    )
+    expanded_contain = expand_scope_with_neighbours(
+        [selected, contains_selected], cfg, [selected.note_id]
+    )
+    assert contains_selected.note_id not in expanded_contain
+
+
 def test_selecting_cleaner_donor_expands_scope_to_shorter_audio_neighbours():
     target = _slice_target()
     sibling = _slice_sibling()

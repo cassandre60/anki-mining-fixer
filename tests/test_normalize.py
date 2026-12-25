@@ -1174,6 +1174,23 @@ def test_slice_formatting_port_overlapping_slice_replaces_only_shared_section():
     assert reverse_slice == "まさか<br>パンクを消すとは。"
 
 
+def test_slice_formatting_overlap_boundary_edges():
+    from mining_fixer.normalize import _overlap_boundary_ok
+
+    assert _overlap_boundary_ok("あいう", 0, 3)
+    assert _overlap_boundary_ok(".あい", 1, 3)
+    assert _overlap_boundary_ok("あ.い", 1, 3)
+    assert _overlap_boundary_ok("あ.い", 0, 1)
+    assert _overlap_boundary_ok("あ.い", 0, 2)
+    assert not _overlap_boundary_ok("あいう", 1, 2)
+    # A valid overlap of exactly min_chars is accepted (not rejected at the floor).
+    exact = port_overlapping_slice("前。あ.い", "あ.いう", min_chars=3)
+    assert exact is not None
+    # Either span boundary alone is not enough: the donor edge must be safe too.
+    assert port_overlapping_slice("かあいうえお", "あいうえお。か") is None
+    assert port_overlapping_slice("あいうえおか", "か。あいうえお") is None
+
+
 def test_slice_formatting_port_overlapping_slice_refuses_ambiguity_and_containment():
     assert port_overlapping_slice("あいうえお", "かきくけこ") is None
     assert port_overlapping_slice("あいうえお", "あいうえお") is None

@@ -346,8 +346,8 @@ def _shared_audio_matches(
                     if strip_slice_speaker_markers(c_key) == strip_slice_speaker_markers(
                         p_key
                     ) and layout_strictly_cleaner(
-                        candidate.get("Sentence") or "",
-                        parent.get("Sentence") or "",
+                        candidate.get("Sentence"),
+                        parent.get("Sentence"),
                         repair_rules,
                     ):
                         # The parent only adds speaker markers while its layout
@@ -2727,8 +2727,6 @@ def _overlap_probe_matches(
     matches: list[SceneMatch] = []
     seen: set[int] = set()
     for probe in probes:
-        if len(probe) < MIN_FRAGMENT_CHARS:
-            continue
         synthetic = replace(target, fields={**target.fields, "Sentence": probe})
         for match in index.find(
             synthetic,
@@ -4011,9 +4009,7 @@ def expand_scope_with_neighbours(
                     and r_key in sel_stripped_key
                 )
                 overlap_probe = (
-                    len(r_key) >= overlap_probe_len
-                    and len(sel_stripped_key) >= overlap_probe_len
-                    and r_key not in sel_stripped_key
+                    r_key not in sel_stripped_key
                     and sel_stripped_key not in r_key
                     and (
                         r_key[:overlap_probe_len] in sel_stripped_key
