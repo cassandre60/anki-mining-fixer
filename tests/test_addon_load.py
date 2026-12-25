@@ -211,6 +211,65 @@ def test_reference_action_runs_on_the_notes_selected_when_the_menu_opened(
     assert captured["browser"] is browser
 
 
+def test_reference_selection_prompts_and_previews_with_resolved_note(loaded_addon, monkeypatch):
+    utils = sys.modules["aqt.utils"]
+    collection_io = importlib.import_module("mining_fixer.collection_io")
+
+    seen: dict[str, object] = {}
+    prompts: list[str] = []
+
+    def get_text(prompt, parent=None):
+        prompts.append(prompt)
+        return ("1744750540721", 1)
+
+    def resolve(col, entered):
+        seen["entered"] = entered
+        return 42
+
+    captured: dict[str, object] = {}
+
+    def fake_preview(ids=None, browser=None, reference_note_ids=None):
+        captured.update(ids=ids, browser=browser, reference_note_ids=reference_note_ids)
+
+    monkeypatch.setattr(utils, "getText", get_text, raising=False)
+    monkeypatch.setattr(collection_io, "resolve_card_or_note_id", resolve)
+    monkeypatch.setattr(loaded_addon, "_run_preview", fake_preview)
+
+    loaded_addon._on_reference_selection([5, 6], browser="B")
+
+    assert len(prompts) == 1
+    assert seen["entered"] == 1744750540721
+    assert captured == {"ids": [5, 6], "browser": "B", "reference_note_ids": (42,)}
+
+
+def test_reference_selection_warns_on_unknown_id(loaded_addon, monkeypatch):
+    utils = sys.modules["aqt.utils"]
+    collection_io = importlib.import_module("mining_fixer.collection_io")
+    warnings: list[str] = []
+    previewed: list[object] = []
+
+    monkeypatch.setattr(utils, "getText", lambda prompt, parent=None: ("999", 1), raising=False)
+    monkeypatch.setattr(
+        utils,
+        "showWarning",
+        lambda text, parent=None: warnings.append(str(text)),
+    )
+    monkeypatch.setattr(collection_io, "resolve_card_or_note_id", lambda col, entered: None)
+    monkeypatch.setattr(
+        loaded_addon,
+        "_run_preview",
+        lambda ids=None, browser=None, reference_note_ids=None: previewed.append(
+            reference_note_ids
+        ),
+    )
+
+    loaded_addon._on_reference_selection([1], browser=None)
+
+    assert len(warnings) == 1
+    assert "999" in warnings[0]
+    assert previewed == []
+
+
 def test_browser_context_menu_is_silent_without_a_selection(loaded_addon):
     hook = sys.modules["aqt"].gui_hooks.browser_will_show_context_menu
     menu = _Menu()

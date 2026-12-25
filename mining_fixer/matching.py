@@ -230,41 +230,24 @@ class SceneParentIndex:
             idx = bisect.bisect_left(self.parent_ids, rid)
             if idx < len(self.parent_ids) and self.parent_ids[idx] == rid:
                 forced.append(idx)
-        if lo >= hi and not forced:
-            return []
-
-        indices: Sequence[int] = range(lo, hi) if lo < hi else ()
-        if lo < hi:
-            tri_count = clen - 2
-            offsets: Sequence[int]
-            if tri_count <= 8:
-                offsets = range(tri_count)
-            else:
-                step = max(1, (tri_count - 1) // 7)
-                offsets = (*range(0, tri_count - 1, step)[:7], tri_count - 1)
-
-            best_postings: list[int] | None = None
-            trigram_missing = False
-            for off in offsets:
-                postings = self.trigrams.get(ctext[off : off + 3])
-                if postings is None:
-                    trigram_missing = True
-                    break
-                if best_postings is None or len(postings) < len(best_postings):
-                    best_postings = postings
-            if trigram_missing and not forced:
-                return []
-            if best_postings is not None and not trigram_missing:
-                if len(best_postings) < (hi - lo):
-                    p_lo = bisect.bisect_left(best_postings, lo)
-                    p_hi = bisect.bisect_left(best_postings, hi)
-                    indices = best_postings[p_lo:p_hi]
-                else:
-                    indices = range(lo, hi)
-            else:
-                # A sampled trigram matched no parent at all: no window
-                # parent can contain the fragment; only forced ids remain.
-                indices = ()
+        tri_count = clen - 2
+        step = max(1, tri_count // 7)
+        offsets = (*range(0, tri_count, step)[:7], tri_count - 1)
+        postings_lists: list[list[int]] = []
+        for off in offsets:
+            postings = self.trigrams.get(ctext[off : off + 3])
+            if postings is None:
+                if not forced:
+                    return []
+                postings_lists = []
+                break
+            postings_lists.append(postings)
+        indices: Sequence[int] = ()
+        if postings_lists:
+            best_postings = min(postings_lists, key=len)
+            p_lo = bisect.bisect_left(best_postings, lo)
+            p_hi = bisect.bisect_left(best_postings, hi)
+            indices = best_postings[p_lo:p_hi]
         if forced:
             indices = sorted(set(indices) | set(forced))
 

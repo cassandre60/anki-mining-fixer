@@ -124,6 +124,31 @@ def test_explicit_reference_bypasses_window_only():
     assert not [w for w in refused.writes if w.source_note_id == far_id]
 
 
+def test_explicit_reference_beats_disagreeing_window_parent():
+    far_id = PARENT_ID - 619 * DAY_MS
+    ref = rec(far_id, dict(PARENT.fields), tags=("asbplayer", "yomitan"))
+    rival = rec(
+        CHILD_ID - 1_000,
+        {
+            **PARENT.fields,
+            "Sentence Audio": " [sound:rival_scene.webm] ",
+            "Picture": '<img src="rival.jpeg">',
+        },
+        tags=("asbplayer", "yomitan"),
+    )
+    plan = build_plan(
+        [ref, rival, CHILD],
+        CFG,
+        scope_note_ids=[CHILD_ID],
+        reference_note_ids=[far_id],
+    )
+    rows = [w for w in plan.writes if w.note_id == CHILD_ID and w.source_note_id == far_id]
+    assert rows
+    assert all(w.default_checked for w in rows)
+    assert all("explicit-reference" in w.badges for w in rows)
+    assert all("divergent-parents" not in w.badges for w in rows)
+
+
 def test_never_overwrite_invariant():
     # A fill only ever writes into an empty field (QUALITY Q-D1).
     plan = build_plan([PARENT, CHILD], CFG, scope_note_ids=[CHILD_ID])
@@ -909,6 +934,25 @@ def test_receiving_from_a_far_sibling_is_trusted_as_exact_text():
     assert sent[0].default_checked
     assert "far-from-source" not in sent[0].badges
     assert "interior-span" not in sent[0].badges
+
+
+def test_shared_audio_match_at_exact_window_boundary_is_kept():
+    window_ms = 259_200_000
+    parent_rec = _port_rec(1741289433540 - window_ms, "至難", _PORT_B, 1000)
+    candidate = _port_rec(1741289433540, "たどり着く", "試験会場へたどり着くのは至難の業さ", 1000)
+    matches = _shared_audio_matches(
+        candidate,
+        {"scene_2m31s.mp3": [parent_rec]},
+        window_ms=window_ms,
+        min_len=6,
+        repair_rules=(),
+        strip_inline_enabled=False,
+        preferred_source_ids=frozenset(),
+        neighbour_set=frozenset(),
+        key_cache={},
+        layout_cache={},
+    )
+    assert [m.parent.note_id for m in matches] == [parent_rec.note_id]
 
 
 def test_shared_audio_receiving_requires_a_selected_candidate_with_known_mod():

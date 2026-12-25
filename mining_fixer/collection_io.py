@@ -670,7 +670,9 @@ def plan_preview(
     """
     deck_name = str(cfg.get("deck_name") or "")
     note_type_name = str(cfg.get("note_type_name") or "")
-    reference_ids = tuple(dict.fromkeys(int(nid) for nid in (reference_note_ids or ())))
+    reference_ids: tuple[int, ...] = ()
+    if reference_note_ids:
+        reference_ids = tuple(dict.fromkeys(int(nid) for nid in reference_note_ids))
     if records is None:
         if progress is not None:
             progress("Reading deck", 0, 1)
@@ -700,8 +702,7 @@ def plan_preview(
         if reference_ids:
             # Named references ride along whatever their age or deck band:
             # one targeted read by id, never a wider scan.
-            present_refs = {r.note_id for r in records}
-            absent_refs = [nid for nid in reference_ids if nid not in present_refs]
+            absent_refs = sorted(set(reference_ids).difference(r.note_id for r in records))
             if absent_refs:
                 records.extend(records_by_ids(col, absent_refs, progress=progress))
         if progress is not None:
@@ -809,11 +810,9 @@ def plan_preview(
     if reference_ids:
         # A named reference is a source, never a target the expansions pull
         # in — unless the user also selected it outright.
-        selected_set = set(selection_scope)
-        neighbours = [nid for nid in neighbours if nid not in reference_ids or nid in selected_set]
-        word_duplicates = [
-            nid for nid in word_duplicates if nid not in reference_ids or nid in selected_set
-        ]
+        sticky_references = set(reference_ids) - set(selection_scope)
+        neighbours = [nid for nid in neighbours if nid not in sticky_references]
+        word_duplicates = [nid for nid in word_duplicates if nid not in sticky_references]
     scope = list(selection_scope)
     for note_id in (*neighbours, *word_duplicates):
         if note_id not in scope:
@@ -830,7 +829,7 @@ def plan_preview(
         word_duplicate_note_ids=word_duplicates,
         sources=sources,
         progress=progress,
-        reference_note_ids=reference_ids or None,
+        reference_note_ids=reference_ids,
     )
     return Preview(
         plan=plan,

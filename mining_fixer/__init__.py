@@ -200,7 +200,7 @@ def _on_browser_context_menu(browser, menu) -> None:
         reference_action = menu.addAction(REFERENCE_LABEL)
         if reference_action is not None:
             reference_action.triggered.connect(
-                lambda _checked=False: _on_reference_selection(selected, browser)
+                lambda _checked: _on_reference_selection(selected, browser)
             )
     except Exception:
         print(f"Mining Fixer: could not add the Browser action\n{traceback.format_exc()}")
