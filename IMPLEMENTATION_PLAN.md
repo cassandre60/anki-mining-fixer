@@ -1533,8 +1533,10 @@ below, never as silent scope creep inside a coding session.
   locate the core under width folding, and wrap the sentence's own characters
   at the first occurrence outside markup (Q-D3 first-safe rule unchanged).
   Pinned in `tests/test_plan.py`
-  (`test_bold_repair_cloze_body_with_trailing_ellipsis`,
-  `test_bold_repair_cloze_body_with_trailing_period`,
+  (`test_bold_repair_folded_cloze_body_with_trailing_ellipsis`,
+  `test_bold_repair_folded_cloze_body_with_trailing_period`,
+  `test_bold_repair_folded_cloze_body_at_sentence_start`,
+  `test_bold_repair_folded_cloze_body_skips_markup_occurrence_for_safe_one`,
   `test_bold_repair_folded_cloze_body_inside_markup_only_is_refused`).
 
 ## Working agreements (from experience)

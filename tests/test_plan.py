@@ -1872,7 +1872,7 @@ def test_bold_repair_exact_tier():
     assert strip_renderable(bold[0].new_value) == strip_renderable(bold[0].old_value)
 
 
-def test_bold_repair_cloze_body_with_trailing_ellipsis():
+def test_bold_repair_folded_cloze_body_with_trailing_ellipsis():
     # Note 1787246517317: the stored cloze-body carries the sentence's trailing
     # `…`, which render-folding maps to `...` — the folded candidate never
     # occurs verbatim in the raw Sentence although the word does. Tier 1 must
@@ -1930,7 +1930,7 @@ def test_bold_repair_folded_cloze_body_skips_markup_occurrence_for_safe_one():
     assert write.new_value == '<span title="押し殺して…"><b>押し殺して</b>…</span>'
 
 
-def test_bold_repair_cloze_body_with_trailing_period():
+def test_bold_repair_folded_cloze_body_with_trailing_period():
     # Same folding gap for `。` -> `.`: a cloze-body ending at the sentence
     # terminator must still anchor Tier 1.
     target = rec(
