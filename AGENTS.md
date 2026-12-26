@@ -256,9 +256,11 @@ other's files, git index, or branches:
 5. **Clean-checkout expectations.** A new worktree does not contain
    gitignored artefacts (`.venv/`, `dist/`, `mining_fixer/meta.json`,
    `mining_fixer/user_files/`). Do not copy `meta.json` or `user_files/` into
-   a worktree; run the fast gates (`ruff check . && ruff format --check . &&
-   pyright` and `python3 -m pytest`) inside your worktree using a shared
-   read-only dev venv or a temporary `.venv` that you clean up if needed.
+   a worktree; run the fast static gates (`ruff check . && ruff format
+   --check . && pyright`) inside your worktree using a shared read-only dev
+   venv or a temporary `.venv` that you clean up if needed. Tests, the
+   mutation gate and the scene audit run in GitHub Actions CI only (rule 3);
+   never run pytest locally.
 6. **Clean up after merge.** Once a worktree's branch is merged, remove the
    worktree (`git worktree remove <path>` or `tools.oc.worktree_remove`) and
    delete the merged branch.
