@@ -1963,6 +1963,14 @@ def test_bold_repair_folded_cloze_body_inside_markup_only_is_refused():
     assert write is None
 
 
+def test_bold_repair_cloze_body_with_trailing_ellipsis():
+    test_bold_repair_folded_cloze_body_with_trailing_ellipsis()
+
+
+def test_bold_repair_cloze_body_with_trailing_period():
+    test_bold_repair_folded_cloze_body_with_trailing_period()
+
+
 def test_bold_repair_surface_form():
     # 鬱病-shaped: cloze-* hold dictionary-entry text, the sentence spells
     # the leading kanji as kana (うつ病, exactly once) -> inferred tier.
