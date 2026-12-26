@@ -684,9 +684,9 @@ first, with the reason.
     report 2026-12-16: fixing note 1744829889727 left same-word note
     1750435145095, whose `Definition` was a shell, untouched until a second
     Apply targeted it — the cross-run cascade Q-A2 forbids). The expansion
-    is computed from the selection itself (never from the added cards),
-    named in the scope label, and badges every row of the added card
-    `word-duplicate`;
+    is computed over the growing target set until it is closed under both
+    expansions (Q-C12), named in the scope label, and badges every row of
+    the added card `word-duplicate`;
   - the only switch is the GUI setting `batch_copy_definition` (Settings →
     Fixing, default on). A stale `Definition` entry in a legacy
     `never_copy_fields` list is ignored, so an old user config can never
@@ -951,16 +951,29 @@ first, with the reason.
   `plan.expand_scope_with_definition_duplicates` (Q-D18), which adds the
   selection's same-note-type duplicates whose plain `Definition` is raw-empty
   or an empty-glossary shell and for which a donor can be named. That
-  expansion is computed from the selection itself (never from the added
-  cards), is independent of `fix_neighbours`, and runs in the Browser/deck
+  expansion alternates with the neighbour expansion over the growing
+  target set until the set is closed under both (see Q-C12), is independent
+  of `fix_neighbours`, and runs in the Browser/deck
   preview **and** the Reviewer probe alike (owner decision 2026-12-16;
   the reviewer reads word-mates through the bounded fetch, Q-P1 item 8). `optout_tag` cards are never added (Q-C5). Propagated
   notes are named in the scope label ("N neighbour(s) added from the same
   subtitle line" / "N same-word duplicate(s) added to fill an empty
   Definition") and every one of their rows carries the `scene-neighbour` or
-  `word-duplicate` badge, so nothing arrives unexplained (Q-C4). Later passes
-  of one Apply re-plan the *same* scope with both expansions off: the target
-  set never drifts after the preview was shown.
+  `word-duplicate` badge, so nothing arrives unexplained (Q-C4). For an
+  explicit selection (Reviewer card, Browser selection, batch scope) the
+  two expansions alternate over the growing target set until it is closed
+  under both (`collection_io._expand_scope_closure`): a duplicate pulled
+  in from outside the scene window brings its own same-line neighbours,
+  and a neighbour brings its fillable duplicates, so re-probing the
+  preview from any member expands to a subset of the previewed scope.
+  Without the closure, fixing twin A left twin B's neighbour for a second
+  run when B was reviewed next — the Fix button reappeared minutes after
+  Fixed ✓ (owner report 2026-12-26, card 1729105678019: neighbour
+  1729105755553's `Notes` fillable only once B held the donor value).
+  The newest-notes preview (no explicit selection) keeps the one-step
+  expansions of the selection itself. Later passes of one Apply re-plan
+  the *same* (closed) scope with both expansions off: the target set
+  never drifts after the preview was shown.
 - **Q-C13 — Batch preview detects; solving fires only on agree (owner
   decision 2026-12-14).** Opening the batch dialog runs
   `plan.detect_issues` over the selected notes' own fields only — pure,
@@ -992,8 +1005,11 @@ first, with the reason.
   (owner report 2026-12-23, card 1742216763802 said "no issues detected"
   while that candidate was already in the bounded window). The preview
   also names the same-line neighbour cards solving will plan for,
-  computed at preview time by the same scope expansion over the bounded
-  window around the selection (pure record logic, no solving): pressing
+  computed at preview time by the neighbour expansion over the bounded
+  window around the selection (pure record logic, no solving; the
+  duplicate expansion and the Q-C12 closure run at solve time over the
+  wider bounded read, so a far duplicate's neighbours are named by the
+  solve-time scope label rather than here): pressing
   Fix must never be blind to which other cards it may write (owner
   report 2026-12-15, cards 1743779085442/1743779171814). Opted-out notes are
   counted, never flagged. Measured: whole-deck detection is a ~1s pure
@@ -1048,7 +1064,10 @@ first, with the reason.
   **zero rows** — not "the same rows are already applied", but *no new work of
   any kind*. Two consequences, both release gates:
   - **no cross-run cascade:** if fixing card A in this run would make card B
-    fixable, B is fixed in the **same** run;
+    fixable, B is fixed in the **same** run — including across scope
+    expansions: an explicit selection's preview scope is closed under both
+    expansions (Q-C12), so re-probing from any member of the closed scope
+    (the next twin due in review) finds no new target and no residual row;
   - **complete ordering inside the plan:** a step that another depends on
     (arrow/line cleanup before bold, a sentence before its ruby, a
     completion's audio and its text) happens in this run, never the next.

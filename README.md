@@ -229,7 +229,10 @@ installed; for a manual install, copy any installed add-on's and set
   The selection also pulls in its **same-word duplicates whose plain
   `Definition` is blank** when a duplicate can fill them — selecting any card
   of a word fixes its broken duplicate in the same run. Those notes are named
-  in the header and their rows are badged `word-duplicate`.
+  in the header and their rows are badged `word-duplicate`. Cards pulled in
+  either way bring their own neighbours and duplicates with them, so one run
+  covers the whole connected group — meeting any of those cards later in
+  review shows no second button for the same work.
 - **In the Browser: select notes → right-click → "Mining Fixer: fix selection
   using reference card…"** — asks you to enter a **Card ID**, **Note ID**, or
   the reference's **Expression** (its first field, e.g. `気軽`), then opens

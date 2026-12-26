@@ -39,6 +39,7 @@ MODULE_TESTS = {
     "mining_fixer/collection_io.py": [
         "tests/test_background_plan.py",
         "tests/test_apply_fixpoint.py",
+        "tests/test_preview_scope.py",
     ],
     "mining_fixer/batch_dialog.py": ["tests/test_addon_load.py"],
     "mining_fixer/preview_dialog.py": ["tests/test_addon_load.py"],
