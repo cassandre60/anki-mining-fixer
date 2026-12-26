@@ -201,23 +201,64 @@ def sentence_layout_key(text: str) -> str:
     return s.strip()
 
 
+_KANA_KANJI_HINT_RE = re.compile(
+    r"[\u3041-\u3096\u30a1-\u30fa\u3400-\u4dbf\u4e00-\u9fff\u3005\u3006]"
+)
+_SCENE_INSERTION_TAG_RUN_RE = re.compile(r"^(?:(?:\([^()]{1,16}\)|\[[^\[\]]{1,16}\])[ \t]*)+$")
+_SCENE_INSERTION_WORD_RE = re.compile(
+    r"[\u3041-\u3096\u30a1-\u30fa\u3400-\u4dbf\u4e00-\u9fff\u3005\u3006A-Za-z]"
+)
+
+
+def _scene_insertion_is_plausible(inserted: str) -> bool:
+    """True when an inserted key span can be a speaker tag or missed line.
+
+    A same-audio sibling may legitimately add a speaker tag (``(夢子)``,
+    possibly Latin) or a missed line (kana/kanji content). Arbitrary inserted
+    symbols or digits (a corrupted ``²`` NFKC-folds to ``2``) are not scene
+    content and must not make the sibling look like the fuller clip. Pure.
+    """
+    text = inserted.strip()
+    if not text:
+        return False
+    if _KANA_KANJI_HINT_RE.search(text):
+        return True
+    return bool(
+        _SCENE_INSERTION_TAG_RUN_RE.fullmatch(text) and _SCENE_INSERTION_WORD_RE.search(text)
+    )
+
+
 def is_ordered_subsequence(short: str, long: str) -> bool:
-    """True when every char of ``short`` appears in ``long`` in order.
+    """True when ``long`` only adds plausible scene content to ``short``.
 
     Used only on siblings that already share a non-word ``Sentence Audio``
     file, so inserting speaker tags or missing lines in the middle of a
     block (e.g. ``（鈴井）``) still counts as preserving all of ``short``
-    while conflicting edits are refused. Requires at least one contiguous
-    3-char match when ``len(short) >= 4`` (and exact containment for
-    shorter strings) so scattered single-character coincidences are rejected.
-    Pure.
+    while conflicting edits are refused. Every inserted span must be a
+    speaker/source tag or carry kana/kanji content: a stray symbol or digit
+    (``²`` folds to ``2`` under NFKC) is junk, not a missed line, and must
+    never let a corrupted sibling overwrite a clean card. Requires at least
+    one contiguous 3-char match when ``len(short) >= 4`` (and exact
+    containment for shorter strings) so scattered single-character
+    coincidences are rejected. Pure.
     """
     if not short or len(short) >= len(long):
         return False
     if len(short) < 4:
         return short in long
-    it = iter(long)
-    if not all(ch in it for ch in short):
+    short_pos = 0
+    inserted: list[str] = []
+    for char in long:
+        if short_pos < len(short) and char == short[short_pos]:
+            if inserted and not _scene_insertion_is_plausible("".join(inserted)):
+                return False
+            inserted.clear()
+            short_pos += 1
+        else:
+            inserted.append(char)
+    if short_pos != len(short):
+        return False
+    if inserted and not _scene_insertion_is_plausible("".join(inserted)):
         return False
     return (
         difflib.SequenceMatcher(None, short, long, autojunk=False)

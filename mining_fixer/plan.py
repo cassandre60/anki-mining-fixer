@@ -96,7 +96,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 29
+PLAN_VERSION = 30
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -275,8 +275,9 @@ def _shared_audio_matches(
 
     Covers three shapes (QUALITY Q-D16 / Q-A2):
     1. Contiguous containment (``cand in parent`` — e.g. 飲食 / Issue #10).
-    2. Ordered-subsequence extension (speaker tags or missed lines inserted
-       in the middle of the sentence — e.g. 泳ぐ -> 沼, 泳ぐ -> 増える).
+    2. Ordered-subsequence extension (speaker tags or kana/kanji missed lines
+       inserted in the middle of the sentence — e.g. 泳ぐ -> 沼, 泳ぐ ->
+       増える; lone junk symbols/digits are refused).
     3. Identical normalized text with differing line breaks/layout when a
        selected source card is being ported to an added ``scene-neighbour``
        (e.g. 泳ぐ -> 疲れる).

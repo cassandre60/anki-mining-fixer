@@ -297,7 +297,12 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   (`test_a_stale_fragment_ruby_is_regenerated_when_the_engine_is_available`)
   and demoted otherwise (`test_stale_furigana_blocks_default_checked`), and
   the completion stops once the card owns its audio
-  (`test_a_completed_sentence_is_never_expanded_again`). The 正道 replay
+  (`test_a_completed_sentence_is_never_expanded_again`), and a same-audio
+  sibling with a stray `²` inserted mid-sentence does not overwrite the clean
+  card (`test_corrupted_same_audio_sibling_with_junk_symbol_never_overwrites_clean_card`;
+  `normalize.is_ordered_subsequence` also rejects lone symbol/digit insertions
+  in `test_is_ordered_subsequence_detects_middle_insertions_and_rejects_conflicts`).
+  The 正道 replay
   (the real two-line fragment against 出来's nine-line scene) is kept in
   the suite's `_ZHENGDAO_CHILD` values.
 - **The empty-definition cleanup** is pinned in `tests/test_normalize.py`

@@ -49,9 +49,12 @@ MODULE_TESTS = {
 
 
 FOCUS_EXPRESSIONS = {
-    "mining_fixer/normalize.py": "slice_formatting or extract_formatted or layout_cleanliness",
+    "mining_fixer/normalize.py": (
+        "slice_formatting or extract_formatted or layout_cleanliness or ordered_subsequence"
+    ),
     "mining_fixer/plan.py": (
-        "slice_formatting or selecting_cleaner or slice_layout or folded_cloze_body"
+        "slice_formatting or selecting_cleaner or slice_layout or folded_cloze_body or "
+        "corrupted_same_audio"
     ),
     "mining_fixer/report.py": "",
 }
