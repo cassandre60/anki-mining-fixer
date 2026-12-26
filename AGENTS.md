@@ -123,6 +123,19 @@ enriched siblings. Two halves:
   GitHub CI installs and runs it.
 - Repo layout: pure core + add-on shell in `mining_fixer/`, tests in
   `tests/` (a `conftest.py` puts the repo root on `sys.path`).
+- **Fast path for reading one card read-only (Anki schema trap).** The current
+  Anki schema stores note types in `notetypes` / `fields` / `templates`
+  tables whose name columns use `COLLATE unicase`, and `col.models` /
+  `col.decks` are no longer JSON blobs. Plain stdlib `sqlite3` fails on those
+  tables (`no query solution` in Python, `no such collation sequence: unicase`
+  in the CLI), and `json.loads(col.models)` raises. For a one-card lookup, open
+  `collection.anki2` with `sqlite3 file:...?mode=ro&immutable=1`, read
+  `notes.flds`/`notes.tags` by note id, split `flds` on `\x1f`, and map to
+  field names using the note type's configured `field_order` (the repo's
+  `tests/fixtures/real_cards.json.gz` has it, or use anki-core `Collection`).
+  Check `notes.mid` matches the note type first; do not query `fields` with
+  stdlib sqlite3. Prefer shipped headless tools (`scripts/unfixed_report.py`,
+  `--profile-dir` → `--work-dir`) when they already answer the question.
 - CI installs only `ruff`/`pytest`/`pyright` — **no Anki, no PyQt6** — so
   `pyright` there sees Qt names as `Unknown`. Code must type-check without
   stubs: a Qt attribute declared `QLabel | None` is not narrowed by
@@ -249,4 +262,22 @@ other's files, git index, or branches:
 6. **Clean up after merge.** Once a worktree's branch is merged, remove the
    worktree (`git worktree remove <path>` or `tools.oc.worktree_remove`) and
    delete the merged branch.
+
+## 9. End-of-session suggestions
+
+Before closing a finished workstream, leave suggestions for making the next
+run faster and better. This is open-ended with total liberty: ideas, missing
+tests, doc or `AGENTS.md` corrections, tooling, cleanup, traps that cost time
+this session, anything else that would help.
+
+- **Verified low-risk improvements** (a fact learned this session, a command
+  that wasted time, a doc/`AGENTS.md` clarification) may be made directly in
+  the same or a small follow-up docs commit — docs change with behaviour and
+  experience.
+- **Ideas needing owner judgement** (spec/test/gate changes, larger design or
+  workflow changes) are not implemented unasked: append a short
+  `Session suggestions` block to the final response saying what, why, and any
+  evidence, and let the owner decide.
+- Do not use suggestions to weaken gates, hide test failures, rewrite specs, or
+  bypass the Hard rules (1–10) above.
 
