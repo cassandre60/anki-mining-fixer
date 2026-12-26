@@ -662,6 +662,69 @@ def japanese_support_morph_tokenizer(col) -> Callable[[str], Sequence[MorphToken
     return tokenize
 
 
+def _expand_scope_closure(
+    records,
+    cfg: dict,
+    selection_scope: list[int],
+    *,
+    expand_neighbours: bool,
+    expand_definition_duplicates: bool,
+    sources: PreparedSources | None,
+    progress=None,
+    exclude: AbstractSet[int] = frozenset(),
+) -> tuple[list[int], list[int], list[int]]:
+    """Grow a selection to its closure under both scope expansions.
+
+    Alternates neighbour and same-word-duplicate expansion over the growing
+    target set until a round adds nothing, so a duplicate pulled in from
+    outside the scene window brings its own same-line neighbours with it
+    (and a neighbour brings its fillable duplicates). The result is a
+    fixpoint of the two expansions: re-probing the preview from any member
+    of the closed scope expands to a subset of it, which is what makes
+    one Apply the whole fix across roots (QUALITY Q-C12, Q-A2; card
+    1729105678019, 2026-12-26). Both expansions only ever add records that
+    are already in the snapshot, and each round either adds at least one
+    new id or stops, so the loop terminates over any finite snapshot.
+    ``exclude`` ids (named references the user did not select) are never
+    targets and never roots. Provenance follows the first expansion that
+    added a card: neighbours win over duplicates, matching the chip's
+    counting in ``reviewer_status``.
+    """
+    scope = list(selection_scope)
+    in_scope = set(scope)
+    neighbour_ids: set[int] = set()
+    duplicate_ids: set[int] = set()
+    do_neighbours = expand_neighbours and bool(cfg.get("fix_neighbours", True))
+    while True:
+        grew = False
+        if do_neighbours:
+            expanded = expand_scope_with_neighbours(
+                records, cfg, scope, sources=sources, progress=progress
+            )
+            for nid in expanded:
+                if nid not in in_scope and nid not in exclude:
+                    scope.append(nid)
+                    in_scope.add(nid)
+                    neighbour_ids.add(nid)
+                    grew = True
+        if expand_definition_duplicates:
+            expanded = expand_scope_with_definition_duplicates(
+                records, cfg, scope, sources=sources, progress=progress
+            )
+            for nid in expanded:
+                if nid not in in_scope and nid not in exclude:
+                    scope.append(nid)
+                    in_scope.add(nid)
+                    if nid not in neighbour_ids:
+                        duplicate_ids.add(nid)
+                    grew = True
+        if not grew:
+            break
+    neighbours = [nid for nid in scope if nid in neighbour_ids]
+    word_duplicates = [nid for nid in scope if nid in duplicate_ids]
+    return scope, neighbours, word_duplicates
+
+
 def plan_preview(
     col,
     cfg: dict,
@@ -701,10 +764,17 @@ def plan_preview(
     (``plan.expand_scope_with_definition_duplicates``, QUALITY Q-D18). That
     is why selecting any card of the word fixes its broken duplicate in the
     same Apply; the added cards are badged ``word-duplicate`` and named in the
-    scope label. Both expansions are computed from the selection itself, so
-    they never chain into a second-order cascade. Later passes of one Apply
-    re-plan the *same* scope with both switched off, so the target set never
-    drifts while the user is applying.
+    scope label. For an explicit selection the two expansions alternate
+    over the growing target set until it is closed under both
+    (:func:`_expand_scope_closure`, QUALITY Q-C12): a duplicate pulled in
+    from outside the scene window brings its own same-line neighbours, and
+    a neighbour brings its fillable duplicates, so re-probing the preview
+    from any member expands to a subset of the previewed scope (Q-A2;
+    card 1729105678019, 2026-12-26). The newest-notes preview (no explicit
+    selection) keeps the one-step expansions of the selection itself.
+    Later passes of one Apply re-plan the *same* (closed) scope with both
+    expansions switched off, so the target set never drifts while the user
+    is applying.
 
     ``reference_note_ids`` names explicit reference notes (the Browser's
     "fix selection using reference card" entry): each is loaded by id
@@ -842,35 +912,60 @@ def plan_preview(
         sources = PreparedSources.build(records, cfg, checker.exists, progress=progress)
 
     selection_scope = list(scope)
-    neighbours: list[int] = []
-    word_duplicates: list[int] = []
-    if expand_neighbours and bool(cfg.get("fix_neighbours", True)):
-        expanded = expand_scope_with_neighbours(
-            records, cfg, selection_scope, sources=sources, progress=progress
+    # A named reference is a source, never a target the expansions pull in —
+    # unless the user also selected it outright.
+    sticky_references = set(reference_ids) - set(selection_scope)
+    if scope_note_ids is not None:
+        # An explicit selection (Reviewer card, Browser selection, batch
+        # scope) grows to its expansion closure: neighbours of added
+        # duplicates and duplicates of added neighbours are targets too,
+        # until a round adds nothing (QUALITY Q-C12, Q-A2). Without the
+        # closure, fixing twin A would leave twin B's neighbour for a second
+        # run when B itself is reviewed next (card 1729105678019,
+        # 2026-12-26). The newest-N preview (no explicit selection) keeps
+        # the one-step expansions: it is a sampling preview, not a fix
+        # promise for an arbitrary later root.
+        scope, neighbours, word_duplicates = _expand_scope_closure(
+            records,
+            cfg,
+            selection_scope,
+            expand_neighbours=expand_neighbours,
+            expand_definition_duplicates=expand_definition_duplicates,
+            sources=sources,
+            progress=progress,
+            exclude=sticky_references,
         )
-        neighbours = [nid for nid in expanded if nid not in selection_scope]
-        if neighbours:
-            scope_label += f" · {len(neighbours)} neighbour(s) added from the same subtitle line"
-    if expand_definition_duplicates:
-        expanded = expand_scope_with_definition_duplicates(
-            records, cfg, selection_scope, sources=sources, progress=progress
-        )
-        word_duplicates = [nid for nid in expanded if nid not in selection_scope]
-        if word_duplicates:
-            scope_label += (
-                f" · {len(word_duplicates)} same-word duplicate(s) added"
-                " to fill an empty Definition"
+    else:
+        neighbours = []
+        word_duplicates = []
+        if expand_neighbours and bool(cfg.get("fix_neighbours", True)):
+            expanded = expand_scope_with_neighbours(
+                records, cfg, selection_scope, sources=sources, progress=progress
             )
-    if reference_ids:
-        # A named reference is a source, never a target the expansions pull
-        # in — unless the user also selected it outright.
-        sticky_references = set(reference_ids) - set(selection_scope)
-        neighbours = [nid for nid in neighbours if nid not in sticky_references]
-        word_duplicates = [nid for nid in word_duplicates if nid not in sticky_references]
-    scope = list(selection_scope)
-    for note_id in (*neighbours, *word_duplicates):
-        if note_id not in scope:
-            scope.append(note_id)
+            neighbours = [
+                nid
+                for nid in expanded
+                if nid not in selection_scope and nid not in sticky_references
+            ]
+        if expand_definition_duplicates:
+            expanded = expand_scope_with_definition_duplicates(
+                records, cfg, selection_scope, sources=sources, progress=progress
+            )
+            word_duplicates = [
+                nid
+                for nid in expanded
+                if nid not in selection_scope and nid not in sticky_references
+            ]
+        scope = list(selection_scope)
+        for note_id in (*neighbours, *word_duplicates):
+            if note_id not in scope:
+                scope.append(note_id)
+    if neighbours:
+        scope_label += f" · {len(neighbours)} neighbour(s) added from the same subtitle line"
+    if word_duplicates:
+        scope_label += (
+            f" · {len(word_duplicates)} same-word duplicate(s) added to fill an empty Definition"
+        )
 
     plan = build_plan(
         records,

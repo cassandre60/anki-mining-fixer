@@ -88,11 +88,17 @@ empty plain `Definition`** that the duplicate rule can fill
 (`plan.expand_scope_with_definition_duplicates`, Q-D18); those ids go to
 `build_plan(..., word_duplicate_note_ids=...)` for the `word-duplicate` badge
 and are named in the scope label. That is what makes selecting any duplicate
-of a word fix its broken sibling in the same Apply. Both expansions are
-computed from the selection itself, never from each other, and the Reviewer
-path passes `expand_definition_duplicates=False` so a review click stays on
-its own card and scene. Later passes of one Apply re-plan the same scope with
-both expansions off, so the target set never drifts after the preview (Q-C4).
+of a word fix its broken sibling in the same Apply. For an explicit
+selection the two expansions alternate over the growing target set until
+it is closed under both (`collection_io._expand_scope_closure`, Q-C12):
+a duplicate pulled in from outside the scene window brings its own
+same-line neighbours, and a neighbour brings its fillable duplicates, so
+the Reviewer — which probes and fixes through the same `plan_preview` —
+cannot show the button again for a member of a scope it just fixed. The
+newest-notes preview (no explicit selection) keeps the one-step
+expansions. Later passes of one Apply re-plan the same (closed) scope
+with both expansions off, so the target set never drifts after the
+preview (Q-C4).
 
 **Reviewer control.** The answer side of a configured card gets a small
 control injected at render time (`gui_hooks.card_will_show`, kind

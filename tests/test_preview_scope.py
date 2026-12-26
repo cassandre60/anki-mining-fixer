@@ -17,8 +17,9 @@ import pytest
 from test_golden_scene import CFG as SCENE_CFG
 from test_golden_scene import CHILD, PARENT
 
+from mining_fixer.batch import default_ops, select
 from mining_fixer.matching import DAY_MS, NoteRecord
-from mining_fixer.plan import PreparedSources
+from mining_fixer.plan import PreparedSources, build_plan
 
 DEFINITION = (
     "人と人を結ぶ、人力を超えた不思議な力。"
@@ -260,3 +261,282 @@ def test_plan_preview_honours_expand_definition_duplicates_off(controller):
     assert preview.scope == (donor.note_id,)
     assert "same-word duplicate" not in preview.scope_label
     assert not [w for w in preview.plan.writes if w.note_id == target.note_id]
+
+
+# --- expansion closure (QUALITY Q-C12, Q-A2) --------------------------------
+#
+# Shape from card 1729105678019 (2026-12-26): twins A/B share a word and a
+# scene but were mined 44 days apart, so B joins an A-rooted preview only as
+# a same-word duplicate. B's own same-line neighbours C (empty Notes) and D
+# (the Notes donor) sit near B, outside A's window. The closure must pull
+# them into the same preview; otherwise meeting B next shows the Fix button
+# again for C — a second run with work, which Q-A2 forbids.
+
+_CLOSURE_PLAIN = (
+    "（茂）兄ちゃん！今日も町に行くの？<br>（花子）私も行く！<br>（母）ダメよ<br>"
+    "今日は荷車を引いていけないから乗せてもらって休んだりできないのよ"
+)
+_CLOSURE_RUBY = (
+    "（ 茂[しげる]） 兄[にい]ちゃん！ 今日[きょう]も 町[まち]に 行[い]くの？<br>"
+    "（ 花子[はなこ]） 私[わたし]も 行[い]く！<br>（ 母[はは]）ダメよ<br>"
+    " 今日[きょう]は 荷車[にぐるま]を 引[い]いていけないから"
+    " 乗[の]せてもらって 休[やす]んだりできないのよ"
+)
+_CLOSURE_NOTES = "荷[に]物[もつ] : noun, luggage<br><div>引[ひ]く -て : to pull</div>"
+_CLOSURE_GLOSS = "<div>五十音図マ行第五段の仮名。両唇鼻音の有声子音。</div>"
+
+_A_ID = 1_700_000_000_000
+_B_ID = _A_ID + 44 * DAY_MS
+_D_ID = _B_ID + 300_000
+_C_ID = _B_ID + 600_000
+
+
+def _closure_card(note_id, *, expression, reading, furigana, definition, notes, sentence):
+    return NoteRecord(
+        note_id=note_id,
+        notetype_id=1,
+        fields={
+            "Expression": expression,
+            "reading": reading,
+            "furigana": furigana,
+            "Definition": definition,
+            "Extended definition": "",
+            "Sentence": sentence,
+            "Sentence (furigana)": _CLOSURE_RUBY,
+            "Sentence Audio": "[sound:scene.mp3]",
+            "Picture": '<img src="p.webp">',
+            "Source": "Show S01E01 (1m34s)",
+            "Translation": "",
+            "Notes": notes,
+            "context": "",
+            "Kanji Notes": "",
+            "Word Audio": f"[sound:w_{note_id}.mp3]",
+            "Pitch Accent": "",
+            "Frequency": "",
+            "cloze-prefix": "",
+            "cloze-body": "",
+            "cloze-suffix": "",
+        },
+        tags=frozenset({"yomitan"}),
+    )
+
+
+def _closure_records() -> list[NoteRecord]:
+    sent_mo = _CLOSURE_PLAIN.replace("私も行く", "私<b>も</b>行く")
+    sent_dame = _CLOSURE_PLAIN.replace("（母）ダメよ", "（母）<b>ダメ</b>よ")
+    sent_niguruma = _CLOSURE_PLAIN.replace("今日は荷車を", "今日は<b>荷車</b>を")
+    return [
+        _closure_card(
+            _A_ID,
+            expression="も",
+            reading="も",
+            furigana="も",
+            definition=_CLOSURE_GLOSS,
+            notes="",
+            sentence=sent_mo,
+        ),
+        _closure_card(
+            _B_ID,
+            expression="も",
+            reading="も",
+            furigana="も",
+            definition="",
+            notes="",
+            sentence=sent_mo,
+        ),
+        _closure_card(
+            _D_ID,
+            expression="荷車",
+            reading="にぐるま",
+            furigana="荷車[にぐるま]",
+            definition="<div>車の一種で荷を載せる車。</div>",
+            notes=_CLOSURE_NOTES,
+            sentence=sent_niguruma,
+        ),
+        _closure_card(
+            _C_ID,
+            expression="駄目",
+            reading="だめ",
+            furigana="ダメ",
+            definition="<div>役に立たないこと。</div>",
+            notes="",
+            sentence=sent_dame,
+        ),
+    ]
+
+
+def _closure_cfg(**overrides) -> dict:
+    cfg = {
+        **SCENE_CFG,
+        "deck_name": "Mining",
+        "note_type_name": "Mining",
+        "fix_neighbours": True,
+        "scene_optin_fields": ["Notes"],
+        "notes_autocheck": True,
+        "batch_copy_definition": True,
+        "batch_regenerate_furigana": False,
+        "applied_tag": "auto-filled",
+    }
+    cfg.update(overrides)
+    return cfg
+
+
+def _apply_rows(records, rows):
+    by_id = {r.note_id: r for r in records}
+    for write in rows:
+        record = by_id[write.note_id]
+        if write.field == "tags":
+            by_id[write.note_id] = replace(record, tags=frozenset(write.new_value.split()))
+        else:
+            fields = dict(record.fields)
+            fields[write.field] = write.new_value
+            by_id[write.note_id] = replace(record, fields=fields)
+    return list(by_id.values())
+
+
+def _fixpoint_over_scope(records, cfg, scope):
+    current = list(records)
+    for _ in range(4):
+        plan = build_plan(current, cfg, scope_note_ids=list(scope))
+        rows = select(plan, default_ops(cfg)).rows
+        if not rows:
+            return current
+        current = _apply_rows(current, rows)
+    return current
+
+
+def test_neighbour_of_a_word_duplicate_joins_the_same_apply_and_converges(controller):
+    ci = controller
+    cfg = _closure_cfg()
+    records = _closure_records()
+
+    preview = ci.plan_preview(_Collection(), cfg, scope_note_ids=[_A_ID], records=records)
+
+    assert preview.error is None
+    assert preview.word_duplicates == (_B_ID,)
+    assert preview.neighbours == (_D_ID, _C_ID)
+    assert preview.scope == (_A_ID, _B_ID, _D_ID, _C_ID)
+    writes = {(w.note_id, w.field): w for w in preview.plan.writes}
+    assert writes[(_B_ID, "Definition")].new_value == _CLOSURE_GLOSS
+    assert writes[(_B_ID, "Notes")].new_value == _CLOSURE_NOTES
+    assert writes[(_C_ID, "Notes")].new_value == _CLOSURE_NOTES
+    assert "scene-neighbour" in writes[(_C_ID, "Notes")].badges
+
+    # Confluence (Q-A2 across roots): after this Apply reaches its fixpoint,
+    # re-probing from the duplicate or from its neighbour finds no new
+    # targets and no selected rows — the button cannot reappear.
+    fixed = _fixpoint_over_scope(records, cfg, preview.scope)
+    for root in (_B_ID, _C_ID):
+        probe = ci.plan_preview(_Collection(), cfg, scope_note_ids=[root], records=fixed)
+        assert probe.error is None
+        assert set(probe.scope) <= set(preview.scope)
+        assert select(probe.plan, default_ops(cfg)).rows == ()
+
+
+def test_duplicate_of_a_neighbour_joins_the_same_apply(controller):
+    ci = controller
+    cfg = _closure_cfg()
+    neighbour_id = _A_ID + 600_000
+    duplicate_id = _A_ID + 44 * DAY_MS
+    sent_mo = _CLOSURE_PLAIN.replace("私も行く", "私<b>も</b>行く")
+    sent_niguruma = _CLOSURE_PLAIN.replace("今日は荷車を", "今日は<b>荷車</b>を")
+    gloss = "<div>車の一種で荷を載せる車。</div>"
+    records = [
+        _closure_card(
+            _A_ID,
+            expression="も",
+            reading="も",
+            furigana="も",
+            definition=_CLOSURE_GLOSS,
+            notes="",
+            sentence=sent_mo,
+        ),
+        _closure_card(
+            neighbour_id,
+            expression="荷車",
+            reading="にぐるま",
+            furigana="荷車[にぐるま]",
+            definition=gloss,
+            notes=_CLOSURE_NOTES,
+            sentence=sent_niguruma,
+        ),
+        _closure_card(
+            duplicate_id,
+            expression="荷車",
+            reading="にぐるま",
+            furigana="荷車[にぐるま]",
+            definition="",
+            notes=_CLOSURE_NOTES,
+            sentence=sent_niguruma,
+        ),
+    ]
+
+    preview = ci.plan_preview(_Collection(), cfg, scope_note_ids=[_A_ID], records=records)
+
+    assert preview.error is None
+    assert preview.neighbours == (neighbour_id,)
+    assert preview.word_duplicates == (duplicate_id,)
+    rows = [w for w in preview.plan.writes if w.note_id == duplicate_id]
+    assert [(w.field, w.new_value) for w in rows] == [("Definition", gloss)]
+    assert "word-duplicate" in rows[0].badges
+
+
+def test_scope_closure_never_promotes_a_named_reference(controller):
+    ci = controller
+    cfg = _closure_cfg()
+    records = _closure_records()
+    reference_id = _B_ID + 900_000
+    sent_hayai = _CLOSURE_PLAIN.replace("速く歩けない", "<b>速く</b>歩けない")
+    reference = _closure_card(
+        reference_id,
+        expression="速い",
+        reading="はやい",
+        furigana="速い[はやい]",
+        definition="<div>速さが大きいこと。</div>",
+        notes=_CLOSURE_NOTES,
+        sentence=sent_hayai,
+    )
+
+    preview = ci.plan_preview(
+        _Collection(),
+        cfg,
+        scope_note_ids=[_A_ID],
+        records=[*records, reference],
+        reference_note_ids=[reference_id],
+    )
+
+    assert preview.error is None
+    assert preview.reference_note_ids == (reference_id,)
+    assert reference_id not in preview.scope
+    assert reference_id not in preview.neighbours
+    assert reference_id not in preview.word_duplicates
+    assert _C_ID in preview.scope
+    assert not [w for w in preview.plan.writes if w.note_id == reference_id]
+
+
+def test_scope_closure_respects_the_expansion_switches(controller):
+    ci = controller
+    records = _closure_records()
+
+    no_duplicates = ci.plan_preview(
+        _Collection(),
+        _closure_cfg(),
+        scope_note_ids=[_A_ID],
+        records=records,
+        expand_definition_duplicates=False,
+    )
+    assert no_duplicates.error is None
+    assert no_duplicates.scope == (_A_ID,)
+    assert no_duplicates.neighbours == ()
+    assert no_duplicates.word_duplicates == ()
+
+    no_neighbours = ci.plan_preview(
+        _Collection(),
+        _closure_cfg(fix_neighbours=False),
+        scope_note_ids=[_A_ID],
+        records=records,
+    )
+    assert no_neighbours.error is None
+    assert no_neighbours.scope == (_A_ID, _B_ID)
+    assert no_neighbours.neighbours == ()
+    assert no_neighbours.word_duplicates == (_B_ID,)

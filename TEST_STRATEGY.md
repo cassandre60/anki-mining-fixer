@@ -372,7 +372,12 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   `scripts/scene_audit.py` class **F**, which mirrors that loop: apply the
   selection to a fixpoint, re-plan it, and **fail if any row remains**. The
   same property is pinned per card in `tests/test_real_cards.py` (second run =
-  no-op) and in the property tests (re-running a plan is a no-op); the audit
+  no-op), across scope roots from the closed preview scope in
+  `tests/test_preview_scope.py` (re-probe from any scope member after the
+  fixpoint: no new targets, no selected rows — the class-F fixed-scope
+  residual cannot see a neighbour-of-a-duplicate cascade, because its
+  scope is every fixture record and the expansions never run), and in the
+  property tests (re-running a plan is a no-op); the audit
   extends it from a fixed fixture to a whole selection, because a cross-run
   cascade only appears *across* cards. Measured 0 rows on the newest 300
   (2026-11-17). Never weaken it — but do not trust it alone: Q-A10 showed a
@@ -513,7 +518,17 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   `test_propagated_rows_carry_the_scene_neighbour_badge` pins the badge on
   every propagated row and its absence on the selected card. The scene key
   ignores the annotation (`本町(ほんちゅう)` matches `本町`), which is what
-  lets an annotated parent be found at all.
+  lets an annotated parent be found at all. The expansion **closure** over
+  an explicit selection is pinned in `tests/test_preview_scope.py`:
+  `test_neighbour_of_a_word_duplicate_joins_the_same_apply_and_converges`
+  (the card-1729105678019 shape — apply from twin A to a fixpoint, then
+  re-probe from the duplicate and from its neighbour: no new targets, no
+  selected rows), `test_duplicate_of_a_neighbour_joins_the_same_apply`,
+  `test_scope_closure_never_promotes_a_named_reference` and
+  `test_scope_closure_respects_the_expansion_switches`; the first three
+  fail on the pre-closure planner. Class F alone cannot see this shape
+  (its scope is every fixture record, expansions never run), which is why
+  the confluence check lives at the `plan_preview` layer.
 - **Explicit reference card** (QUALITY Q-C2/Q-C6/Q-C7) is pinned in
   `tests/test_matching.py` (`include_ids` finds a 619-day-out parent on both
   the linear and indexed paths, and refuses a non-containing one) and

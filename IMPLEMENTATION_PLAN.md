@@ -1150,6 +1150,27 @@ below, never as silent scope creep inside a coding session.
   bolding `有益`) and regenerates ruby; second plan writes nothing. QUALITY
   Q-D16 and TEST_STRATEGY amended; pinned by the new normalize/plan slice
   tests. No collection edit; restart Anki after merge/pull to pick it up.
+- **T77 — Expansion closure: one Apply covers the whole connected group
+  (owner report 2026-12-26, card 1729105678019).** Fixing twin A (same word
+  and scene as B, mined 44 days earlier) wrote B as a same-word duplicate,
+  but B's own same-line neighbour still held a fillable `Notes` gap — so
+  meeting B minutes later showed the Fix button again. Root cause: both
+  scope expansions were computed from the selection only and never chained,
+  while the duplicate expansion jumps the scene window. For an explicit
+  selection (Reviewer, Browser, batch) `plan_preview` now alternates the
+  neighbour and duplicate expansions over the growing target set until it
+  is closed under both (`collection_io._expand_scope_closure`, QUALITY
+  Q-C12/Q-A2): a duplicate brings its neighbours, a neighbour brings its
+  fillable duplicates, and re-probing from any member expands to a subset
+  of the previewed scope. The newest-notes preview keeps the one-step
+  expansions. No `PLAN_VERSION` change (scope only, no new writes).
+  Pinned in `tests/test_preview_scope.py` (neighbour-of-duplicate
+  confluence, duplicate-of-neighbour, reference never promoted through the
+  closure, expansion switches respected; the first three fail pre-fix).
+  QUALITY Q-A2/Q-C12/Q-D18, ARCHITECTURE, TEST_STRATEGY and README amended.
+  Verified read-only on the live card: the re-probe that showed
+  "Fix 1 neighbour" is the residual the closure now plans in the same run.
+  No collection edit; restart Anki after merge/pull to pick it up.
 
 ## Backlog
 
