@@ -1872,6 +1872,105 @@ def test_bold_repair_exact_tier():
     assert strip_renderable(bold[0].new_value) == strip_renderable(bold[0].old_value)
 
 
+def test_bold_repair_folded_cloze_body_with_trailing_ellipsis():
+    # Note 1787246517317: the stored cloze-body carries the sentence's trailing
+    # `…`, which render-folding maps to `...` — the folded candidate never
+    # occurs verbatim in the raw Sentence although the word does. Tier 1 must
+    # locate the delimiter-trimmed core under folding and bold it (without
+    # swallowing the ellipsis), or no bold row exists and the reviewer front
+    # button never shows.
+    target = rec(
+        1787246517317,
+        {
+            "Expression": "押し殺す",
+            "reading": "おしころす",
+            "cloze-body": "押し殺して…",
+            "Sentence": "ずっと自分を押し殺して…<br>次",
+        },
+    )
+    write, _reason, _detail = _bold_repair_for(target, (), morph_tokenizer=None)
+    assert write is not None
+    assert write.new_value == "ずっと自分を<b>押し殺して</b>…<br>次"
+    assert "bold-added-to-cloze-word" in write.badges
+    assert write.default_checked
+    assert strip_renderable(write.new_value) == strip_renderable(write.old_value)
+
+
+def test_bold_repair_folded_cloze_body_at_sentence_start():
+    # The folded fallback must accept an occurrence at index 0, not only after
+    # a prefix (the loop condition is inclusive).
+    target = rec(
+        14,
+        {
+            "Expression": "押し殺す",
+            "reading": "おしころす",
+            "cloze-body": "押し殺して…",
+            "Sentence": "押し殺して…次",
+        },
+    )
+    write, _reason, _detail = _bold_repair_for(target, (), morph_tokenizer=None)
+    assert write is not None
+    assert write.new_value == "<b>押し殺して</b>…次"
+
+
+def test_bold_repair_folded_cloze_body_skips_markup_occurrence_for_safe_one():
+    # An occurrence inside a tag attribute is not an anchor: the fallback must
+    # keep scanning and bold the first safe occurrence after it.
+    target = rec(
+        15,
+        {
+            "Expression": "押し殺す",
+            "reading": "おしころす",
+            "cloze-body": "押し殺して…",
+            "Sentence": '<span title="押し殺して…">押し殺して…</span>',
+        },
+    )
+    write, _reason, _detail = _bold_repair_for(target, (), morph_tokenizer=None)
+    assert write is not None
+    assert write.new_value == '<span title="押し殺して…"><b>押し殺して</b>…</span>'
+
+
+def test_bold_repair_folded_cloze_body_with_trailing_period():
+    # Same folding gap for `。` -> `.`: a cloze-body ending at the sentence
+    # terminator must still anchor Tier 1.
+    target = rec(
+        12,
+        {
+            "Expression": "押し殺す",
+            "reading": "おしころす",
+            "cloze-body": "押し殺して。",
+            "Sentence": "彼は押し殺して。次",
+        },
+    )
+    write, _reason, _detail = _bold_repair_for(target, (), morph_tokenizer=None)
+    assert write is not None
+    assert write.new_value == "彼は<b>押し殺して</b>。次"
+
+
+def test_bold_repair_folded_cloze_body_inside_markup_only_is_refused():
+    # The folded fallback keeps the markup anchor guard: a candidate occurring
+    # only inside a tag attribute leaves the card alone.
+    target = rec(
+        13,
+        {
+            "Expression": "押し殺す",
+            "reading": "おしころす",
+            "cloze-body": "押し殺して…",
+            "Sentence": '<span title="押し殺して…">本文です</span>',
+        },
+    )
+    write, _reason, _detail = _bold_repair_for(target, (), morph_tokenizer=None)
+    assert write is None
+
+
+def test_bold_repair_cloze_body_with_trailing_ellipsis():
+    test_bold_repair_folded_cloze_body_with_trailing_ellipsis()
+
+
+def test_bold_repair_cloze_body_with_trailing_period():
+    test_bold_repair_folded_cloze_body_with_trailing_period()
+
+
 def test_bold_repair_surface_form():
     # 鬱病-shaped: cloze-* hold dictionary-entry text, the sentence spells
     # the leading kanji as kana (うつ病, exactly once) -> inferred tier.

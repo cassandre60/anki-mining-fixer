@@ -1523,6 +1523,22 @@ below, never as silent scope creep inside a coding session.
   `tests/test_addon_load.py` for Card/Note-ID and Expression resolution,
   ambiguity refusal and the exact first-field check.
 
+- **T76 — Bold Tier 1 locates a render-folded cloze-body (2026-12-26).** Card
+  1787246517320 (note 1787246517317, 押し殺す) showed no front button although
+  its Sentence had no bold: the stored cloze-body carries the trailing `…`,
+  which render-folding maps to `...`, so the folded Tier-1 candidate never
+  occurred verbatim in the raw Sentence and no `bold_cloze_word` row was
+  planned (`cloze-word-not-in-sentence`). Tier 1 now falls back to
+  `plan._wrap_first_folded_occurrence`: delimiter-trim the candidate's edges,
+  locate the core under width folding, and wrap the sentence's own characters
+  at the first occurrence outside markup (Q-D3 first-safe rule unchanged).
+  Pinned in `tests/test_plan.py`
+  (`test_bold_repair_folded_cloze_body_with_trailing_ellipsis`,
+  `test_bold_repair_folded_cloze_body_with_trailing_period`,
+  `test_bold_repair_folded_cloze_body_at_sentence_start`,
+  `test_bold_repair_folded_cloze_body_skips_markup_occurrence_for_safe_one`,
+  `test_bold_repair_folded_cloze_body_inside_markup_only_is_refused`).
+
 ## Working agreements (from experience)
 
 - One user request = one workstream: finish, verify on a copy, commit, push,
