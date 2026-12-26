@@ -1058,7 +1058,14 @@ def test_is_ordered_subsequence_detects_middle_insertions_and_rejects_conflicts(
     clean = "この家の構造をよく知りあの時間に誰にも怪しまれずに家じゅうを歩き回れた人物はただ1人"
     assert not is_ordered_subsequence(clean, clean.replace("はただ", "は2ただ"))
     assert not is_ordered_subsequence(clean, clean.replace("はただ", "は。ただ"))
-    # A Latin speaker tag is still a plausible structural insertion.
+    # Other boundary shapes cover each insertion-plausibility branch: a bare
+    # Latin run or punctuation-only tag is junk, whitespace is not content,
+    # while a kana insertion (middle or trailing) and a Latin speaker tag pass.
+    assert not is_ordered_subsequence("abcdef", "abc def")
+    assert not is_ordered_subsequence("abcdef", "abcxyzdef")
+    assert not is_ordered_subsequence("abcdef", "abc(?)def")
+    assert is_ordered_subsequence("abcdef", "abc前def")
+    assert is_ordered_subsequence("abcdef", "abcdef前")
     assert is_ordered_subsequence("試験会場へ行く", "試験会場へ(So dark)行く")
 
 
