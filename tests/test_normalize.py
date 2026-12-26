@@ -1053,6 +1053,13 @@ def test_is_ordered_subsequence_detects_middle_insertions_and_rejects_conflicts(
     assert not is_ordered_subsequence(conflict, full)
     # Scattered single characters across unrelated text are rejected.
     assert not is_ordered_subsequence("あいうえ", "あxxxいyyyうzzzえ")
+    # A stray symbol/digit or punctuation-only insertion is junk, not a missed
+    # line: a corrupted same-audio sibling must not look like the fuller clip.
+    clean = "この家の構造をよく知りあの時間に誰にも怪しまれずに家じゅうを歩き回れた人物はただ1人"
+    assert not is_ordered_subsequence(clean, clean.replace("はただ", "は2ただ"))
+    assert not is_ordered_subsequence(clean, clean.replace("はただ", "は。ただ"))
+    # A Latin speaker tag is still a plausible structural insertion.
+    assert is_ordered_subsequence("試験会場へ行く", "試験会場へ(So dark)行く")
 
 
 _TATARO_RULES = ("strip-arrows", "strip-nbsp", "normalize-parens")

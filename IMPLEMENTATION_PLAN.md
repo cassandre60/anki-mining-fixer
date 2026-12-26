@@ -1539,6 +1539,19 @@ below, never as silent scope creep inside a coding session.
   `test_bold_repair_folded_cloze_body_skips_markup_occurrence_for_safe_one`,
   `test_bold_repair_folded_cloze_body_inside_markup_only_is_refused`).
 
+- **T78 — Ordered-subsequence scene extension refuses stray junk symbols
+  (owner report 2026-12-26, card 1731778667959, `PLAN_VERSION` 29→30).** A
+  same-audio sibling carrying a stray `²` mid-sentence looked like the fuller
+  clip: `norm_sentence_match` NFKC-folds `²` to `2`, so the clean card's key
+  was an ordered subsequence of the corrupted sibling's key, and expansion
+  copied the `²` into `Sentence` and `Sentence (furigana)`. Every inserted span
+  in `normalize.is_ordered_subsequence` must now be a speaker/source tag or
+  carry kana/kanji content; lone symbols/digits and punctuation-only insertions
+  are rejected. Pinned by
+  `test_corrupted_same_audio_sibling_with_junk_symbol_never_overwrites_clean_card`
+  and the insertion-guard assertions in
+  `test_is_ordered_subsequence_detects_middle_insertions_and_rejects_conflicts`.
+
 ## Working agreements (from experience)
 
 - One user request = one workstream: finish, verify on a copy, commit, push,

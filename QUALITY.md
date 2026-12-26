@@ -449,8 +449,11 @@ first, with the reason.
   target in order — including mid-sentence speaker tags or missed lines
   (`normalize.is_ordered_subsequence`, with repairable subtitle noise like
   tail arrows stripped before comparing so uncleaned siblings never look
-  richer) — extends that target with bold retargeted (preserving a valid
-  single existing bolded conjugation in `Sentence`, e.g. `増えて`); when
+  richer; every inserted span must be a speaker/source tag or carry
+  kana/kanji content, so a lone stray symbol or digit such as `²` is never
+  treated as a missed line) — extends that target with bold retargeted
+  (preserving a valid single existing bolded conjugation in `Sentence`,
+  e.g. `増えて`); when
   normalized text already matches and only line breaks/formatting differ
   (`normalize.sentence_layout_key`), the explicitly selected source ports its
   layout onto its added `scene-neighbour`s (`ports-scene-formatting`),

@@ -957,6 +957,36 @@ def test_shared_audio_match_at_exact_window_boundary_is_kept():
     assert [m.parent.note_id for m in matches] == [parent_rec.note_id]
 
 
+def test_corrupted_same_audio_sibling_with_junk_symbol_never_overwrites_clean_card():
+    # Owner report 2026-12-26 (card 1731778667959): a sibling with a stray ``²``
+    # inserted mid-sentence was treated as the fuller clip because the clean
+    # card's matching key is an ordered subsequence of it (``²`` NFKC-folds to
+    # ``2``). The expansion then copied the junk character (and ruby) onto the
+    # clean card. A lone symbol/digit insertion is not scene content.
+    clean = _PORT_A.replace("至難", "<b>至難</b>")
+    corrupted = clean.replace("（キリコ）", "（キリコ）²")
+    target = _port_rec(1741289433540, "至難", clean, 1000)
+    sibling = _port_rec(1741289345000, "至難", corrupted, 1000)
+    params = {
+        "window_ms": 259_200_000,
+        "min_len": 6,
+        "repair_rules": (),
+        "strip_inline_enabled": False,
+        "preferred_source_ids": frozenset(),
+        "neighbour_set": frozenset(),
+        "key_cache": {},
+        "layout_cache": {},
+    }
+    assert not _shared_audio_matches(target, {"scene_2m31s.mp3": [sibling]}, **params)
+    plan = build_plan([target, sibling], CFG, scope_note_ids=[target.note_id])
+    assert not [
+        w
+        for w in plan.writes
+        if w.note_id == target.note_id and w.field in ("Sentence", "Sentence (furigana)")
+    ]
+    assert all("²" not in w.new_value for w in plan.writes)
+
+
 def test_shared_audio_receiving_requires_a_selected_candidate_with_known_mod():
     sibling = _port_rec(1741289345000, "至難", _PORT_A.replace("至難", "<b>至難</b>"), 3000)
     parents = {"scene_2m31s.mp3": [sibling]}
