@@ -562,6 +562,43 @@ def _wrap_first_occurrence(sentence: str, word: str) -> str | None:
     return None
 
 
+def _wrap_first_folded_occurrence(sentence: str, word: str) -> str | None:
+    """``word`` wrapped in ``<b>`` at its first safe occurrence under folding.
+
+    The Tier-1 candidate is render-folded (``strip_renderable`` maps ``…`` to
+    ``...`` and ``。`` to ``.``), so a cloze-body carrying terminal punctuation
+    never occurs verbatim in the raw sentence although the word does (note
+    1787246517317: body ``押し殺して…``). Trim delimiter punctuation from the
+    candidate's edges, locate the core in the width-folded sentence
+    (:func:`_width_span_map`), and wrap the sentence's own characters at the
+    first occurrence outside HTML markup — the same first-safe rule as
+    :func:`_wrap_first_occurrence` (Q-D3). Pure.
+    """
+    core = word.strip()
+    lead = _HTML_ENTITIES_LEAD_RE.match(core)
+    if lead:
+        core = core[lead.end() :]
+    trail = _HTML_ENTITIES_TRAIL_RE.search(core)
+    if trail:
+        core = core[: trail.start()]
+    if not core:
+        return None
+    folded, spans = _width_span_map(sentence)
+    target = _fold(core)
+    if not target:
+        return None
+    start = folded.find(target)
+    while start >= 0:
+        orig_start, orig_end = spans[start][0], spans[start + len(target) - 1][1]
+        if sentence.rfind("<", 0, orig_start) <= sentence.rfind(">", 0, orig_start):
+            return (
+                f"{sentence[:orig_start]}<b>{sentence[orig_start:orig_end]}</b>"
+                f"{sentence[orig_end:]}"
+            )
+        start = folded.find(target, start + 1)
+    return None
+
+
 def _repair_destroys_anchor(before: str, after: str, words: Sequence[str]) -> bool:
     """True when a rewrite removes an occurrence of a tested-word spelling.
 
@@ -1322,6 +1359,23 @@ def _bold_repair_for(
                 "cloze-word-not-in-sentence",
                 f"cloze word '{trusted_body}' has no anchor outside HTML markup",
             )
+        # The render-folded candidate (`…` -> `...`, `。` -> `.`) may not occur
+        # verbatim although the word does: locate its delimiter-trimmed core
+        # under width folding instead of giving up on Tier 1.
+        folded_value = _wrap_first_folded_occurrence(sentence, trusted_body)
+        if folded_value is not None and strip_renderable(folded_value) == strip_renderable(
+            sentence
+        ):
+            write = PlannedWrite(
+                note_id=target.note_id,
+                field="Sentence",
+                op=OP_BOLD_CLOZE_WORD,
+                old_value=raw_sentence,
+                new_value=folded_value,
+                default_checked=True,
+                badges=("bold-added-to-cloze-word", *noise_rules),
+            )
+            return write, None, None
 
     # Tiers 2–3 speak for the Expression and must never bold a clause.
     if not expr:
