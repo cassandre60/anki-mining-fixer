@@ -540,3 +540,154 @@ def test_scope_closure_respects_the_expansion_switches(controller):
     assert no_neighbours.scope == (_A_ID, _B_ID)
     assert no_neighbours.neighbours == ()
     assert no_neighbours.word_duplicates == (_B_ID,)
+
+    flag_off = ci.plan_preview(
+        _Collection(),
+        _closure_cfg(),
+        scope_note_ids=[_A_ID],
+        records=records,
+        expand_neighbours=False,
+    )
+    assert flag_off.error is None
+    assert flag_off.scope == (_A_ID, _B_ID)
+    assert flag_off.neighbours == ()
+    assert flag_off.word_duplicates == (_B_ID,)
+
+    # No `fix_neighbours` key at all: the documented default is on.
+    cfg = _closure_cfg()
+    del cfg["fix_neighbours"]
+    default_on = ci.plan_preview(_Collection(), cfg, scope_note_ids=[_A_ID], records=records)
+    assert default_on.error is None
+    assert default_on.neighbours == (_D_ID, _C_ID)
+    assert _C_ID in default_on.scope
+
+
+def test_neighbour_of_a_neighbour_of_a_duplicate_joins_the_same_apply(controller):
+    # Three-hop shape: A -duplicate-> B -neighbour-> C -neighbour-> E, where
+    # E sits outside B's window but inside C's. Round 2 of the closure adds
+    # only C (no duplicate joins that round), so the loop must run a third
+    # round to reach E — a closure that stops after a neighbour-only round
+    # would leave E (and its probe) for a second run.
+    ci = controller
+    cfg = _closure_cfg()
+    c_id = _B_ID + 2 * DAY_MS
+    e_id = _B_ID + 4 * DAY_MS
+    sent_mo = _CLOSURE_PLAIN.replace("私も行く", "私<b>も</b>行く")
+    sent_niguruma = _CLOSURE_PLAIN.replace("今日は荷車を", "今日は<b>荷車</b>を")
+    sent_hayai = _CLOSURE_PLAIN.replace("速く歩けない", "<b>速く</b>歩けない")
+    records = [
+        _closure_card(
+            _A_ID,
+            expression="も",
+            reading="も",
+            furigana="も",
+            definition=_CLOSURE_GLOSS,
+            notes="",
+            sentence=sent_mo,
+        ),
+        _closure_card(
+            _B_ID,
+            expression="も",
+            reading="も",
+            furigana="も",
+            definition="",
+            notes="",
+            sentence=sent_mo,
+        ),
+        _closure_card(
+            c_id,
+            expression="荷車",
+            reading="にぐるま",
+            furigana="荷車[にぐるま]",
+            definition="<div>車の一種で荷を載せる車。</div>",
+            notes="",
+            sentence=sent_niguruma,
+        ),
+        _closure_card(
+            e_id,
+            expression="速い",
+            reading="はやい",
+            furigana="速い[はやい]",
+            definition="<div>速さが大きいこと。</div>",
+            notes="",
+            sentence=sent_hayai,
+        ),
+    ]
+
+    preview = ci.plan_preview(_Collection(), cfg, scope_note_ids=[_A_ID], records=records)
+
+    assert preview.error is None
+    assert preview.word_duplicates == (_B_ID,)
+    assert preview.neighbours == (c_id, e_id)
+    assert preview.scope == (_A_ID, _B_ID, c_id, e_id)
+
+
+def test_newest_preview_keeps_one_step_expansions(controller):
+    # The newest-notes preview (no explicit selection) keeps the one-step
+    # expansions: neighbours and duplicates of the newest selection only,
+    # `fix_neighbours` defaulting on, the expand flag and named references
+    # still honoured on this branch.
+    ci = controller
+    newest_id = _A_ID + 600_000
+    neighbour_id = _A_ID
+    duplicate_id = _A_ID - 44 * DAY_MS
+    sent_mo = _CLOSURE_PLAIN.replace("私も行く", "私<b>も</b>行く")
+    sent_niguruma = _CLOSURE_PLAIN.replace("今日は荷車を", "今日は<b>荷車</b>を")
+    records = [
+        _closure_card(
+            duplicate_id,
+            expression="も",
+            reading="も",
+            furigana="も",
+            definition="",
+            notes="",
+            sentence=sent_mo,
+        ),
+        _closure_card(
+            neighbour_id,
+            expression="荷車",
+            reading="にぐるま",
+            furigana="荷車[にぐるま]",
+            definition="<div>車の一種で荷を載せる車。</div>",
+            notes="",
+            sentence=sent_niguruma,
+        ),
+        _closure_card(
+            newest_id,
+            expression="も",
+            reading="も",
+            furigana="も",
+            definition=_CLOSURE_GLOSS,
+            notes="",
+            sentence=sent_mo,
+        ),
+    ]
+    cfg = _closure_cfg(preview_last_n=1)
+    del cfg["fix_neighbours"]
+
+    preview = ci.plan_preview(_Collection(), cfg, records=records)
+    assert preview.error is None
+    assert preview.neighbours == (neighbour_id,)
+    assert preview.word_duplicates == (duplicate_id,)
+    assert preview.scope == (newest_id, neighbour_id, duplicate_id)
+
+    flag_off = ci.plan_preview(_Collection(), cfg, records=records, expand_neighbours=False)
+    assert flag_off.error is None
+    assert flag_off.neighbours == ()
+    assert flag_off.scope == (newest_id, duplicate_id)
+
+    ref_neighbour = ci.plan_preview(
+        _Collection(), cfg, records=records, reference_note_ids=[neighbour_id]
+    )
+    assert ref_neighbour.error is None
+    assert ref_neighbour.neighbours == ()
+    assert ref_neighbour.word_duplicates == (duplicate_id,)
+    assert neighbour_id not in ref_neighbour.scope
+
+    ref_duplicate = ci.plan_preview(
+        _Collection(), cfg, records=records, reference_note_ids=[duplicate_id]
+    )
+    assert ref_duplicate.error is None
+    assert ref_duplicate.neighbours == (neighbour_id,)
+    assert ref_duplicate.word_duplicates == ()
+    assert duplicate_id not in ref_duplicate.scope
