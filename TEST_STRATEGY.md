@@ -18,9 +18,9 @@ and moves outward only when it needs more of the real world.
 
 | Ring | What | Where it runs | Cost |
 |---|---|---|---|
-| **Ring 0 — pure units** (`tests/test_normalize.py`, `test_fieldconfig.py`, `test_matching.py`, `test_plan.py`, `test_plan_invariants.py`, `test_applier.py`, `test_batch.py`, `test_report_summary.py`, `test_replan.py`, `test_reviewer_status.py`, `test_settings_model.py`, `test_invariants.py`, `test_layer_boundary.py`) | Every pure function against plain values: normalization keys, field semantics, parent ranking, plan guards and badges, the apply/undo decision matrix, the batch policy (tiers, group and note atomicity, review shortlist), the report and glance rendering (human labels, capped lists, each glance line paired with its note id), the interactive re-plan queue (coalescing, caching, stale results), the Reviewer control's status mapping (hidden unless actionable, fixed feedback, neighbour counts, locked/left/error internal states), the settings registry (packaged-key coverage, kind support, coercion, validation, JSON merge), HTML escaping and bridge-message parsing, **property-based invariants** over generated plans (every write's precondition holds, apply→undo restores exactly, re-running is a no-op, an edited field aborts its note) and over `build_plan` itself (determinism, untouched inputs, row old-value/badge/scope/tag-superset laws, and a bounded Q-A2 fixpoint over generated single records and scene pairs in `tests/test_plan_invariants.py`), and the AST-enforced layer boundary. No Anki, no Qt, no collection, no network. The pinned issue-#10 `test_expansion_inherits_hand_corrected_sentence_when_cloze_body_empty` (hand-corrected sibling; empty `cloze-*`; checked `Sentence` + ruby; `bold-retargeted-to-expression`; Q-A2 fixpoint) and shared-audio speaker/layout porting (`test_selected_card_ports_formatting_and_speakers_to_same_audio_neighbours`, `test_selected_card_receives_formatting_from_newer_same_audio_sibling`, `test_both_selected_cards_port_formatting_from_the_newer_one`, `test_selected_card_receiving_is_refused_when_newer_siblings_disagree`, `test_selected_card_receiving_requires_a_strictly_newer_source`, `test_receiving_source_beats_older_layout_majority_carrying_a_payload`, `test_receiving_picks_the_newest_of_two_newer_siblings_sharing_a_layout`, `test_receiving_from_a_far_sibling_is_trusted_as_exact_text`, `test_shared_audio_receiving_requires_a_selected_candidate_with_known_mod`, `test_selected_card_receiving_from_an_older_sibling_ships_checked`, `test_selected_card_receiving_refuses_two_older_layouts`, `test_receiving_is_a_no_op_when_newer_sibling_shares_the_candidate_layout`, `test_equal_mod_receiving_stays_divergent_against_a_payload_majority`, `test_receiving_port_is_stable_across_fixpoint_passes`, `test_earliest_created_sibling_anchors_layout_against_an_outlier`, `test_earliest_created_card_never_receives_layout_in_reverse`, conflicting-edit refusal, `mod` guard, arrow-noise guard, divergent unselected layout guard) live in `tests/test_plan.py`. | Local + CI | ms–2 s |
-| **Ring 1 — golden acceptance** (`tests/test_golden_scene.py`) | The pipeline must reproduce the author's real manual fix (診察, from scene 至急) **byte-for-byte on all five fields** plus the tag union, from a frozen fixture (`tests/fixtures/golden_scene.json`). This is the anchor: if it moves, behaviour moved. | Local + CI | ms |
-| **Ring 2 — add-on contracts** (`tests/test_addon_load.py`, `test_background_plan.py`, `test_preview_model.py`, `test_open_note_in_browser.py`) | Imports the package *the way Anki does* (folder name → package, stubbed `aqt`), asserting the Tools entries are added once, the banner reports the packaged version, a missing main window does not raise, the settings action fires its opener, and the Browser context-menu action appears **only** when notes are selected (ids captured when the menu opened). Also pins the background planning adapter (`QueryOp` wiring, record-snapshot copy, synchronous fallback) and the Browser-opening adapter behind a batch glance-row click (`open_note_in_browser`: `DialogManager.open` with a note-id search and first-card selection, nothing written, failures return `None`), and, where real PyQt6 is installed, the preview table model's check state, manual overrides and filtering, and the Reviewer control wiring: the card filter/bridge/question/answer hooks are registered, the control is rendered for `reviewAnswer` and only for a front-broken card on `reviewQuestion` of the configured note type, a back-only or neighbour-only cached status stays off the question, hidden for clean/locked cards (nothing inserted), the answer hook requests the status, visible for a cached needs status (floating bottom-right, no layout space), kept visible after a fix on the side that was clicked, the question redraw passes both sides to `_showQuestion`, and only a bridge message naming the current card is routed. Catches "add-on failed to load", menu-wiring and re-plan regressions. | Local + CI (the PyQt6 model test skips without Anki) | ms |
+| **Ring 0 — pure units** (`tests/test_normalize.py`, `test_fieldconfig.py`, `test_matching.py`, `test_plan.py`, `test_plan_invariants.py`, `test_applier.py`, `test_batch.py`, `test_report_summary.py`, `test_replan.py`, `test_reviewer_status.py`, `test_settings_model.py`, `test_invariants.py`, `test_layer_boundary.py`) | Every pure function against plain values: normalization keys, field semantics, parent ranking, plan guards and badges, the apply/undo decision matrix, the batch policy (tiers, group and note atomicity, review shortlist), the report and glance rendering (human labels, capped lists, each glance line paired with its note id), the interactive re-plan queue (coalescing, caching, stale results), the Reviewer control's status mapping (hidden unless actionable, fixed feedback, neighbour counts, locked/left/error internal states), the settings registry (packaged-key coverage, kind support, coercion, validation, JSON merge), HTML escaping and bridge-message parsing, **property-based invariants** over generated plans (every write's precondition holds, apply→undo restores exactly, re-running is a no-op, an edited field aborts its note) and over `build_plan` itself (determinism, untouched inputs, row old-value/badge/scope/tag-superset laws, and a bounded Q-A2 fixpoint over generated single records and scene pairs in `tests/test_plan_invariants.py`), and the AST-enforced layer boundary. No Anki, no Qt, no collection, no network. The pinned issue-#10 `test_expansion_inherits_hand_corrected_sentence_when_cloze_body_empty` (hand-corrected sibling; empty `cloze-*`; checked `Sentence` + ruby; `bold-retargeted-to-expression`; Q-A2 fixpoint) and shared-audio speaker/layout porting (`test_selected_card_ports_formatting_and_speakers_to_same_audio_neighbours`, `test_selected_card_receives_formatting_from_newer_same_audio_sibling`, `test_both_selected_cards_port_formatting_from_the_newer_one`, `test_selected_card_receiving_is_refused_when_newer_siblings_disagree`, `test_selected_card_receiving_requires_a_strictly_newer_source`, `test_receiving_source_beats_older_layout_majority_carrying_a_payload`, `test_receiving_picks_the_newest_of_two_newer_siblings_sharing_a_layout`, `test_receiving_from_a_far_sibling_is_trusted_as_exact_text`, `test_shared_audio_receiving_requires_a_selected_candidate_with_known_mod`, `test_selected_card_receiving_from_an_older_sibling_ships_checked`, `test_selected_card_receiving_refuses_two_older_layouts`, `test_receiving_is_a_no_op_when_newer_sibling_shares_the_candidate_layout`, `test_equal_mod_receiving_stays_divergent_against_a_payload_majority`, `test_receiving_port_is_stable_across_fixpoint_passes`, `test_earliest_created_sibling_anchors_layout_against_an_outlier`, `test_earliest_created_card_never_receives_layout_in_reverse`, conflicting-edit refusal, `mod` guard, arrow-noise guard, divergent unselected layout guard) live in `tests/test_plan.py`. | CI | ms–2 s |
+| **Ring 1 — golden acceptance** (`tests/test_golden_scene.py`) | The pipeline must reproduce the author's real manual fix (診察, from scene 至急) **byte-for-byte on all five fields** plus the tag union, from a frozen fixture (`tests/fixtures/golden_scene.json`). This is the anchor: if it moves, behaviour moved. | CI | ms |
+| **Ring 2 — add-on contracts** (`tests/test_addon_load.py`, `test_background_plan.py`, `test_preview_model.py`, `test_open_note_in_browser.py`) | Imports the package *the way Anki does* (folder name → package, stubbed `aqt`), asserting the Tools entries are added once, the banner reports the packaged version, a missing main window does not raise, the settings action fires its opener, and the Browser context-menu action appears **only** when notes are selected (ids captured when the menu opened). Also pins the background planning adapter (`QueryOp` wiring, record-snapshot copy, synchronous fallback) and the Browser-opening adapter behind a batch glance-row click (`open_note_in_browser`: `DialogManager.open` with a note-id search and first-card selection, nothing written, failures return `None`), and, where real PyQt6 is installed, the preview table model's check state, manual overrides and filtering, and the Reviewer control wiring: the card filter/bridge/question/answer hooks are registered, the control is rendered for `reviewAnswer` and only for a front-broken card on `reviewQuestion` of the configured note type, a back-only or neighbour-only cached status stays off the question, hidden for clean/locked cards (nothing inserted), the answer hook requests the status, visible for a cached needs status (floating bottom-right, no layout space), kept visible after a fix on the side that was clicked, the question redraw passes both sides to `_showQuestion`, and only a bridge message naming the current card is routed. Catches "add-on failed to load", menu-wiring and re-plan regressions. | CI (the PyQt6 model test skips without Anki) | ms |
 | **Ring 3 — real-collection verification** (ad-hoc scripts, not committed as tests) | Apply + undo against a **copy** of the real collection (every checked write lands verbatim, guarded-only notes untouched, undo restores exactly); the audit builder's `--last`/`--note-id` scope and package round-trip; the entry point against the real `aqt` package. A live-GUI pass is manual: apply from the Browser selection, then close the Browser and quit Anki, watching the debug console — Anki's legacy-editor teardown has its own known crash (see `AGENTS.md`), and no headless harness here reproduces the Browser's save/close path reliably. The Reviewer control is the same kind of manual pass: on a collection **copy**, review a clean card and confirm nothing is drawn, then an actionable card and confirm the bottom-right chip appears; click it and confirm the fixed fields stay on the answer with a **Fixed ✓** chip, a second click writes nothing, `Tools → Mining Fixer: undo last run` restores exactly, and no MeCab process accumulates across cards. Also review a front-broken card (missing bold target, fragment sentence) and confirm the chip is on the **question** before the answer is revealed and fixes it in place, while a card whose only work is back-side or neighbour-side shows nothing on the question. Question-side pass confirmed on the author's machine, 2026-12-06. The settings window is another manual pass: open it, toggle the reviewer control and a fixing dimension, save, confirm the next card/run obeys the new values, then restore defaults and cancel to confirm nothing is written until Save. | Author's machine, on demand | seconds–minutes |
 | **Ring 4 — CI gate** (`.github/workflows/tests.yml`) | `ruff check` + `ruff format --check` + `pyright` + the whole suite on every push and PR, with **no Anki installed**. The test-integrity check compares the PR diff against its base and refuses removed test declarations or assertions, new skip/xfail markers, and new suppressions. The diff-scoped mutation gate mutates changed core lines and fails on surviving mutants unless explicitly exempted. The frozen scene audit runs class F (residual must be 0 rows) and class G (no fragment under borrowed audio) over a committed card capture, with no collection or media. Green exit code is the gate. | GitHub Actions | ~15 s–minutes |
 
@@ -63,12 +63,15 @@ by CODEOWNERS. The exemption count is ratcheted by the protected
 `.gates/mutation-ratchet.json` (`max_exemptions`, currently the audited
 equivalent set): the gate fails when the list grows, so adding one requires an
 explicit owner-reviewed baseline update with its justification. The gate reports killed/exempt/invalid
-counts and is not a substitute for the full-suite/hypothesis gates. Run it
-locally with:
+counts and is not a substitute for the full-suite/hypothesis gates. CI runs
+it as:
 
 ```bash
 python3 scripts/check_mutation_gate.py --base origin/main
 ```
+
+Do not run the mutation gate locally on the author's machine (AGENTS.md
+rule 3).
 
 ### Nightly full-file baseline
 
@@ -79,12 +82,12 @@ modules. `report.py` is deliberately excluded: it is presentation/R2, where
 full mutation on human-readable prose is low-value; its exact-string tests
 remain in the normal suite. It is a scheduled/dispatchable T3 job, not a PR
 check. Survivors fail the nightly and are triaged with a test or a protected
-exemption. `plan.py` is excluded until its ~1,000 mutants get a split/parallel
-plan. Run one module locally with:
+exemption. `plan.py` is excluded until its large full-file mutant set gets a
+split/parallel plan. Each CI job runs one module with `--all-lines --paths
+<module> --test-cmd ... --timeout 180`; dispatch it with:
 
 ```bash
-python3 scripts/check_mutation_gate.py --all-lines --paths mining_fixer/applier.py \
-  --test-cmd "python3 -m pytest tests/test_applier.py tests/test_invariants.py tests/test_apply_fixpoint.py -q -x"
+gh workflow run mutation-nightly.yml --ref main
 ```
 
 ## Frozen scene audit (class F/G in CI)
@@ -652,12 +655,13 @@ falls back to a stub, because a stub would not catch a broken Qt name. Both
 environments must be green; the collected count differs because the author's
 machine also collects the Anki-only checks (the dialog modules need a real
 `aqt`). **Test counts are never hard-coded in docs** — they drift with every
-commit. Derive the current count in the environment you are in:
+commit. Derive the current count in CI (or omit it):
 
 ```bash
-python3 -m pytest --collect-only -q   # per-file collected counts
-python3 -m pytest                      # the gate itself
+python3 -m pytest --collect-only -q   # in CI
 ```
+
+Do not run pytest locally on the author's machine (AGENTS.md rule 3).
 
 ## Performance Ratchet (Latency Budget)
 
@@ -753,27 +757,24 @@ faked with a stub that cannot see it.
 ## Running things
 
 ```bash
-ruff check . && ruff format --check . && pyright   # Ring 4 locally, fast
-python3 -m pytest                                  # Rings 0–2
-python3 scripts/check_test_integrity.py --base origin/main  # PR weakening check
-python3 scripts/scene_audit.py --fixture tests/fixtures/real_cards.json.gz --max-passes 6
-gh run watch --exit-status                         # Ring 4, the gate
+ruff check . && ruff format --check . && pyright   # local static gates only
+git push && gh run watch --exit-status             # full suite + gates in CI
 ```
 
-The suite is hermetic and sub-second, so local runs are cheap and allowed —
-unlike a heavyweight workspace suite, it cannot pin the machine. Real-collection
-work (Ring 3) must always copy the collection first:
-
-```bash
-cp "$HOME/.local/share/Anki2/User 1/collection.anki2"* /tmp/opencode/probe/
-ln -s "$HOME/.local/share/Anki2/User 1/collection.media" /tmp/opencode/probe/collection.media
-```
+Local checks are static only; **do not run pytest, the mutation gate or the
+scene audit locally on the author's machine** (AGENTS.md rule 3). All tests,
+mutation gates and audits run in GitHub Actions. Real-collection work (Ring 3)
+uses only a small copy/scratch profile (prefer the shipped headless tools with
+`--profile-dir` → `--work-dir`), never the live profile and never a
+full-collection copy (AGENTS.md rules 1–3).
 
 ## Static guards
 
-- `test_layer_boundary.py` — no `anki`/`aqt`/PyQt import outside the four
-  Qt/Anki-facing modules, relative intra-package imports only (flat module names
-  would collide across add-ons in Anki's shared `sys.path`).
+- `test_layer_boundary.py` — no `anki`/`aqt`/PyQt import outside the five
+  Qt/Anki-facing modules (`__init__.py`, `collection_io.py`,
+  `preview_dialog.py`, `batch_dialog.py`, `settings_dialog.py`), relative
+  intra-package imports only (flat module names would collide across add-ons
+  in Anki's shared `sys.path`).
 - `ruff` — lint (`E,F,I,UP,B,SIM`) plus formatting, line length 100.
 - `pyright` — static type check across `mining_fixer/`, `scripts/` and `tests/`
   (catches Qt/Anki signature mismatches without booting a GUI process).
@@ -803,8 +804,7 @@ the gates are live and `main` requires a PR plus the `suites` status check.
 - `.github/workflows/mutation-nightly.yml`: enforcing nightly full-file
   mutation over `replan`, `applier`, `batch`, `fieldconfig`, `matching`,
   `normalize` and `settings_model`; all seven are baseline clean. `report.py`
-  is excluded as presentation/R2; `plan.py` is excluded pending a split plan
-  (about 1,084 mutants).
+  is excluded as presentation/R2; `plan.py` is excluded pending a split plan.
 - `scripts/scene_audit.py --fixture`: frozen class F/G audit in CI over the
   real-card capture and the golden parent/child fixture.
 - Property fixes landed along the way: `repair_sentence` repeats its rule pass
