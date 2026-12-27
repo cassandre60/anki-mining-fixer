@@ -1212,6 +1212,11 @@ def test_slice_formatting_port_overlapping_slice_refuses_ambiguity_and_containme
     assert port_overlapping_slice("（鬼）あいうえおかき", "あいうえお", min_chars=4) is None
     # Symmetric length-two prefix/suffix matches are ambiguous, never guessed.
     assert port_overlapping_slice("。a。", "a。a", min_chars=2) is None
+    # A strict partial overlap leaves at least one character outside the
+    # overlap on each side: a shorter card ending at the min_chars floor is
+    # not ported as a whole-sentence overlap (the off-by-one +1 mutant would
+    # return a slice here).
+    assert port_overlapping_slice("あいう。えお", "あいう") is None
     # The boundary guard refuses a partial slice cut inside a word.
     assert port_overlapping_slice("まさかあんたが", "あんたがどうか", min_chars=3) is None
     assert port_overlapping_slice("あいうえお", "あいうえお", min_chars=6) is None
@@ -1222,6 +1227,17 @@ def test_slice_formatting_port_overlapping_slice_refuses_ambiguity_and_containme
     assert repaired is not None
     assert "➡" not in repaired[0]
     assert repaired[0].endswith("<br>後。")
+
+
+def test_extract_formatted_ruby_slice_repairs_with_ruby_rules():
+    # The ruby layer keeps the reading engine's token space inside a
+    # speaker tag (Q-D15): repair_sentence must run with for_ruby=True, not
+    # the plain Sentence padding strip.
+    target_key = norm_sentence_match("（鬼）あいう")
+    assert (
+        extract_formatted_ruby_slice("（鬼[おに]）あいう", target_key, ("normalize-parens",))
+        == "（ 鬼[おに]）あいう"
+    )
 
 
 def test_layout_cleanliness_partial_order_dominates_without_cycles():
