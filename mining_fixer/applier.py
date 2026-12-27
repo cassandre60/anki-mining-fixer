@@ -378,13 +378,15 @@ def merge_run_logs(paths: list[Path]) -> None:
             log = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        header = {k: v for k, v in log.items() if k != "records"}
+        if not header:
+            header = {k: v for k, v in log.items() if k != "records"}
         for record in run_log_records(log):
             note_id = record["note_id"]
             entry = merged.get(note_id)
             if entry is None:
                 # The first record of a note is the true "before" of the whole
-                # Apply: its prior values (tags included) win, even when empty.
+                # Apply for fields. A record with no tag write logs empty tag
+                # lists; the first later tag write supplies the real tag prior.
                 merged[note_id] = {
                     "note_id": note_id,
                     "fields": [dict(change) for change in record.get("fields", [])],
@@ -400,8 +402,15 @@ def merge_run_logs(paths: list[Path]) -> None:
                     added = dict(change)
                     entry["fields"].append(added)
                     by_field[added["field"]] = added
-            # The last pass leaves the tags the user ends with.
-            entry["tags_applied"] = list(record.get("tags_applied") or [])
+            # Only a pass that actually wrote tags contributes them: a later
+            # field-only pass logs empty tag lists and must not erase an
+            # earlier tag write. The first tag write supplies the pre-Apply
+            # tags; the last tag write leaves the tags the user ends with.
+            incoming_applied = list(record.get("tags_applied") or [])
+            if incoming_applied:
+                if not entry["tags_applied"]:
+                    entry["tags_prior"] = list(record.get("tags_prior") or [])
+                entry["tags_applied"] = incoming_applied
     merged_log = {**header, "records": [merged[nid] for nid in sorted(merged)]}
     target = paths[-1]
     target.write_text(json.dumps(merged_log, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -450,6 +459,7 @@ def latest_run_log_in(folders: Sequence[Path]) -> tuple[Path, dict] | None:
     logs = sorted(
         path for folder in folders if folder.is_dir() for path in folder.glob("run-*.json")
     )
+    logs.sort(key=lambda path: path.name)
     if not logs:
         return None
     path = logs[-1]
