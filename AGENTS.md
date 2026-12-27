@@ -265,21 +265,26 @@ other's files, git index, or branches:
    worktree (`git worktree remove <path>` or `tools.oc.worktree_remove`) and
    delete the merged branch.
 
-## 9. End-of-session suggestions
+## 9. End-of-session improvements
 
-Before closing a finished workstream, leave suggestions for making the next
-run faster and better. This is open-ended with total liberty: ideas, missing
-tests, doc or `AGENTS.md` corrections, tooling, cleanup, traps that cost time
-this session, anything else that would help.
+Before closing a finished workstream, actively look for improvements that
+would make the next run faster and better — ideas, missing tests, doc or
+`AGENTS.md` corrections, tooling, cleanup, traps that cost time this session,
+anything else that would help. Do not just paraphrase them in the final
+response; triage every suggestion and act on it:
 
 - **Verified low-risk improvements** (a fact learned this session, a command
-  that wasted time, a doc/`AGENTS.md` clarification) may be made directly in
-  the same or a small follow-up docs commit — docs change with behaviour and
-  experience.
+  that wasted time, a doc/`AGENTS.md` clarification) must be implemented
+  directly — in the same or a small follow-up docs commit — unless the owner
+  explicitly declines. Docs change with behaviour and experience.
 - **Ideas needing owner judgement** (spec/test/gate changes, larger design or
-  workflow changes) are not implemented unasked: append a short
-  `Session suggestions` block to the final response saying what, why, and any
-  evidence, and let the owner decide.
+  workflow changes, anything with real cost or trade-offs) must be asked to
+  the user before closing, using OpenCode's `question` tool: present the
+  decision, concrete options and a recommendation with the evidence from this
+  session. Do not defer owner-judgement items to final prose only; once the
+  user answers, implement the chosen option or record the declined decision.
+  If no interactive question tool is available, fall back to a short
+  `Session suggestions` block in the final response.
 - Do not use suggestions to weaken gates, hide test failures, rewrite specs, or
   bypass the Hard rules (1–10) above.
 
