@@ -5764,7 +5764,7 @@ def test_bold_repair_places_full_conditional_ba_surface():
     )
 
     def mock_tok(text: str):
-        if text == "本を読めばいい。":
+        if text in ("本を読めばいい.", "本を読めばいい。"):
             return [
                 MorphToken("本", "名詞", "本", "ホン"),
                 MorphToken("を", "助詞", "を", "ヲ"),
