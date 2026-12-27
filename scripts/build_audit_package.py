@@ -49,11 +49,6 @@ def prepare_work_dir(profile_dir: Path, work_dir: Path) -> Path:
     real_media = profile_dir / "collection.media"
     if real_media.exists() and not media_link.exists():
         os.symlink(real_media.resolve(), media_link)
-    # stale artifacts from previous runs must not survive
-    for name in ("collection.anki2-wal",):
-        p = work_dir / name
-        if p.exists():
-            pass  # keep: copied above only when missing
     return dst
 
 
