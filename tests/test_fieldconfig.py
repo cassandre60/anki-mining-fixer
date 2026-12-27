@@ -142,9 +142,12 @@ def test_yomitan_gloss_boundary_characters_and_short_glosses():
 
 def test_yomitan_gloss_upper_katakana_boundary_is_cjk(monkeypatch):
     # U+30FF is compatibility-normalized by strip_renderable in real text;
-    # pin the inclusive upper boundary directly.
-    monkeypatch.setattr("mining_fixer.fieldconfig.strip_renderable", lambda _text: "\u30ff")
-    assert looks_yomitan_gloss(".yomitan-glossary placeholder")
+    # pin the inclusive upper boundary directly against the same module the
+    # test patches (test_addon_load re-imports the package after collection).
+    from mining_fixer import fieldconfig as fieldconfig_module
+
+    monkeypatch.setattr(fieldconfig_module, "strip_renderable", lambda _text: "\u30ff")
+    assert fieldconfig_module.looks_yomitan_gloss(".yomitan-glossary placeholder")
 
 
 def test_image_files_reads_double_single_and_unquoted_src():

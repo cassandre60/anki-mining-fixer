@@ -3573,7 +3573,7 @@ def test_bold_repair_skips_kana_mix_generation_when_verbatim_already_matches(mon
             "cloze-body": "こう",
         },
     )
-    write, reason, _detail = _bold_repair_for(target, (), morph_tokenizer=lambda _t: [])
+    write, reason, _detail = plan_module._bold_repair_for(target, (), morph_tokenizer=lambda _t: [])
     assert write is None
     assert reason is None
     assert calls == []
