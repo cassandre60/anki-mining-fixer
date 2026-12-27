@@ -1212,13 +1212,24 @@ def _bold_repair_for(
             furi_reading = kana_fold(reading_from_furigana(target.get("furigana")) or "")
             if len(furi_reading) > len(reading):
                 reading = furi_reading
+        span_list = _BOLD_RE.findall(sentence)
+        span_folded = _fold(strip_renderable(span_list[0]).strip()) if len(span_list) == 1 else ""
+        cheap_wanted = {
+            _fold(strip_renderable(cand).strip())
+            for cand in ((expr_raw, reading) if word_like_expr else ())
+            if cand
+        }
+        if len(span_list) == 1 and span_folded in cheap_wanted:
+            # Q-P1: the Expression/reading already recognize the single bold
+            # span; defer both the cloze-body trust check (which generates
+            # kana-mix candidates) and the candidate generation below.
+            return None, None, None
         trusted_body = _trusted_cloze_body(target, morph_tokenizer)
         recognized = [trusted_body] if trusted_body else []
         if word_like_expr:
             recognized.append(expr_raw)
             if reading:
                 recognized.append(reading)
-        span_list = _BOLD_RE.findall(sentence)
         wanted = {_fold(strip_renderable(cand).strip()) for cand in recognized if cand}
         if len(span_list) == 1 and _fold(strip_renderable(span_list[0]).strip()) in wanted:
             # Already exactly one bold, on a verbatim-recognized spelling:

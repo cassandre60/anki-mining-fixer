@@ -8,135 +8,114 @@
   },
   {
     "file": "mining_fixer/matching.py",
-    "line": 225,
-    "original": ">=",
-    "replacement": ">",
-    "reason": "lo == hi is an empty window; continuing still yields an empty index range and no matches"
-  },
-  {
-    "file": "mining_fixer/matching.py",
-    "line": 230,
-    "original": "<=",
-    "replacement": "<",
-    "reason": "tri_count == 8 takes the sampled branch whose step is 1, producing the same 0..7 offsets"
-  },
-  {
-    "file": "mining_fixer/matching.py",
-    "line": 233,
-    "original": "-",
-    "replacement": "+",
-    "reason": "the +1 step numerator still produces valid in-range trigram offsets; the final substring filter gives identical matches"
-  },
-  {
-    "file": "mining_fixer/matching.py",
-    "line": 234,
-    "original": "-",
-    "replacement": "+",
-    "reason": "the first range-stop mutation only adds offsets beyond the first seven and is equivalent; the last-offset mutation is killed by the long-candidate test"
-  },
-  {
-    "file": "mining_fixer/matching.py",
-    "line": 241,
-    "original": "<",
-    "replacement": "<=",
-    "reason": "choosing either posting list of equal length is filtered by the final substring check; identical matches"
-  },
-  {
-    "file": "mining_fixer/matching.py",
-    "line": 246,
-    "original": "<",
-    "replacement": "<=",
-    "reason": "choosing the window range instead of a posting list when lengths tie is filtered by the final substring check; identical matches"
-  },
-  {
-    "file": "mining_fixer/matching.py",
-    "line": 246,
-    "original": "-",
-    "replacement": "+",
-    "reason": "hi+lo is at least hi-lo; the posting list still contains every matching parent in [lo, hi); identical matches"
-  },
-  {
-    "file": "mining_fixer/matching.py",
-    "line": 522,
+    "line": 534,
     "original": "-",
     "replacement": "+",
     "reason": "the -1 sentinel in bit_for is never read for literal segments; valid readings always have a non-negative bit index"
   },
   {
     "file": "mining_fixer/matching.py",
-    "line": 525,
+    "line": 537,
     "original": "True",
     "replacement": "False",
     "reason": "segments and bit_for are constructed with equal length; the strict argument cannot change behavior"
   },
   {
     "file": "mining_fixer/matching.py",
-    "line": 540,
+    "line": 552,
     "original": "and",
     "replacement": "or",
     "reason": "no generated candidate is empty: literals are non-empty and readings are non-empty; the cand guard is defensive"
   },
   {
     "file": "mining_fixer/matching.py",
-    "line": 598,
+    "line": 610,
     "original": "True",
     "replacement": "False",
     "reason": "candidates and norm_values are parallel lists of equal length; the strict argument cannot change behavior"
   },
   {
-    "file": "mining_fixer/plan.py",
-    "line": 2726,
-    "original": "and",
-    "replacement": "or",
-    "reason": "shape 4 admits a layout match only when every strictly newer sibling shares one layout, so widening layout_differs-or-selected can only add parents from that same group or parents in a group that already wins without a shape 4 match; identical writes"
+    "file": "mining_fixer/normalize.py",
+    "line": 546,
+    "original": "!=",
+    "replacement": "==",
+    "reason": "removing an edge <br>/newline never changes strip_renderable (tags strip, edge whitespace collapses away), and when trimmed == text the second comparison is false by identity; both branches return trimmed"
   },
   {
-    "file": "mining_fixer/plan.py",
-    "line": 2727,
-    "original": "and",
-    "replacement": "or",
-    "reason": "in every build_plan-reachable state the candidate is either selected (in preferred and not a neighbour) or an added neighbour (in neither), so the two membership conjuncts have the same truth value; the neither-selected-nor-neighbour state disables shape 3/4 match creation upstream"
+    "file": "mining_fixer/normalize.py",
+    "line": 909,
+    "original": "False",
+    "replacement": "True",
+    "reason": "boundary entries are only read by the trailing <br> cleanup; a text token can never equal <br> (tags are split out) and a later break appends its own boundary entry, so a text token's flag is never consulted"
   },
   {
-    "file": "mining_fixer/plan.py",
-    "line": 2728,
-    "original": "and",
-    "replacement": "or",
-    "reason": "a mod-0 selected candidate never acquires a shape 4 match (creation requires mod > 0) and a neighbour candidate is already excluded by the preferred conjunct; identical receiving set"
+    "file": "mining_fixer/normalize.py",
+    "line": 1132,
+    "original": "or",
+    "replacement": "and",
+    "reason": "the branch runs only for a falsy sentence, which under the str contract is ''; '' or '' and '' and '' both return ''"
   },
   {
-    "file": "mining_fixer/plan.py",
-    "line": 2728,
+    "file": "mining_fixer/normalize.py",
+    "line": 1259,
     "original": ">",
     "replacement": ">=",
-    "reason": "mod >= 0 admits only mod-0 candidates, which never carry a shape 4 layout match (see the and/or entry on this line); identical receiving set"
+    "reason": "when first_ci == 0 the extra prefix slice is empty and the following if prefix guard skips appending it; identical spans"
   },
   {
-    "file": "mining_fixer/plan.py",
-    "line": 2729,
-    "original": "and",
-    "replacement": "or",
-    "reason": "by operator precedence the mutant admits any ranked parent edited after the candidate; such a parent either shares the unique newer layout (same group) or its differing layout already suppressed the shape 4 match upstream, leaving its group to win or lose exactly as before"
-  },
-  {
-    "file": "mining_fixer/plan.py",
-    "line": 2729,
-    "original": ">",
-    "replacement": ">=",
-    "reason": "a receiving parent with mod equal to the candidate's is never created upstream (shape 4 requires strictly newer), and shape 3 parents of neighbour candidates are already excluded by the preferred conjunct"
-  },
-  {
-    "file": "mining_fixer/plan.py",
-    "line": 2773,
-    "original": ">",
-    "replacement": ">=",
-    "reason": "with a single agreement group the write is never divergent (divergence also requires len(groups) > 1) and the corroborated badge likewise requires more than one group; setting corroborated earlier changes nothing observable"
-  },
-  {
-    "file": "mining_fixer/plan.py",
-    "line": 382,
+    "file": "mining_fixer/normalize.py",
+    "line": 1266,
     "original": "<",
     "replacement": "<=",
-    "reason": "sibling_layouts excludes the candidate itself, so a sibling note_id never equals candidate.note_id; <= is identical to <"
+    "reason": "when last_ci reaches the span's last index the slice last_ci+1: is empty and the following if suffix guard skips appending it; identical spans"
+  },
+  {
+    "file": "mining_fixer/normalize.py",
+    "line": 1266,
+    "original": "-",
+    "replacement": "+",
+    "reason": "widening len-1 to len+1 only enters the branch when suffix is empty; the if suffix guard still prevents appending it; identical spans"
+  },
+  {
+    "file": "mining_fixer/plan.py",
+    "line": 3161,
+    "original": "and",
+    "replacement": "or",
+    "reason": "layout_differs parents from a shape-3 match are already in preferred_source_ids, so widening the union to layout_differs-or-selected adds no source id; identical boost set"
+  },
+  {
+    "file": "mining_fixer/plan.py",
+    "line": 3162,
+    "original": "and",
+    "replacement": "or",
+    "reason": "in every build_plan-reachable state the candidate is either selected (preferred and not a neighbour) or an added neighbour (neither), so the two membership conjuncts agree; the neither state creates no layout_differs matches"
+  },
+  {
+    "file": "mining_fixer/plan.py",
+    "line": 3163,
+    "original": "and",
+    "replacement": "or",
+    "reason": "shape 4 matches require candidate.mod > 0 and a neighbour candidate's shape-3 layout_differs parent is already preferred; the widened union is unchanged"
+  },
+  {
+    "file": "mining_fixer/plan.py",
+    "line": 3163,
+    "original": ">",
+    "replacement": ">=",
+    "reason": "mod >= 0 only adds mod-0 candidates; shape-4 creation requires mod > 0, so no layout_differs shape-4 match exists for them and the receiving set is unchanged"
+  },
+  {
+    "file": "mining_fixer/plan.py",
+    "line": 3207,
+    "original": ">",
+    "replacement": ">=",
+    "reason": "with a single agreement group the write is never divergent (divergence requires len(groups) > 1) and the corroborated badge also requires more than one group; setting corroborated earlier changes nothing observable"
+  },
+  {
+    "file": "mining_fixer/plan.py",
+    "line": 411,
+    "original": "<",
+    "replacement": "<=",
+    "reason": "earliest comes from sibling_layouts, where _shared_audio_matches skips parent.note_id == candidate.note_id, so a sibling note id can never equal candidate.note_id; <= is identical to <"
   }
 ]

@@ -795,10 +795,11 @@ the gates are live and `main` requires a PR plus the `suites` status check.
   assertions, skip markers and code suppressions (E402 on import lines is
   allowed as the sys.path bootstrap).
 - `scripts/check_mutation_gate.py`: diff-scoped mutation gate plus
-  `--all-lines` nightly mode; `.gates/mutation-exemptions.json` has 12
-  protected equivalent entries (matching index tie/offset cases) and
-  `.gates/mutation-ratchet.json` is set to match. Do not grow exemptions
-  without an explicit owner-reviewed ratchet update and a written reason.
+  `--all-lines` nightly mode; `.gates/mutation-exemptions.json` records the
+  protected equivalent-mutant set (matching index tie/offset, normalize
+  boundary guards, and planner layout/boost invariants) within the
+  `.gates/mutation-ratchet.json` limit. Do not grow exemptions without an
+  explicit owner-reviewed ratchet update and a written reason.
 - `.github/workflows/mutation-nightly.yml`: enforcing nightly full-file
   mutation over `replan`, `applier`, `batch`, `fieldconfig`, `matching`,
   `normalize` and `settings_model`; all seven are baseline clean. `report.py`

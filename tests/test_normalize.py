@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from mining_fixer.normalize import (
     REPAIR_RULES,
+    MorphToken,
     contains_speaker_tag,
     detect_inline_readings,
     extract_formatted_ruby_slice,
     extract_formatted_slice,
     furigana_base,
     furigana_base_matches,
+    furigana_format_matches,
     gloss_adds_content_beyond,
     gloss_content_tokens,
     is_empty_glossary_shell,
@@ -33,6 +35,17 @@ from mining_fixer.normalize import (
     trim_definition_line_breaks,
     word_key,
 )
+
+
+def test_morph_token_is_frozen():
+    import dataclasses
+
+    import pytest
+
+    token = MorphToken("表層", "名詞", "lemma", "よみ")
+    for name in ("surface", "reading"):
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            setattr(token, name, "別")
 
 
 def test_sound_tags_and_images_removed():
@@ -196,6 +209,21 @@ def test_repair_flatten_drops_layout_whitespace_between_blocks():
     new, applied = repair_sentence(text, ALL_RULES)
     assert applied == ("flatten-div-blocks",)
     assert new == "前<br>後"
+
+
+def test_repair_flatten_keeps_existing_trailing_breaks_and_literal_angle_text():
+    # Existing <br> tokens are not synthesized block-boundary markers, so
+    # the trailing-break cleanup leaves them in place.
+    assert repair_sentence("<div>あ</div><br>", ("flatten-div-blocks",)) == (
+        "あ<br><br>",
+        ("flatten-div-blocks",),
+    )
+    # A literal > in text ends a non-tag token; it still counts as visible
+    # text before the next block opens.
+    assert repair_sentence("<div>x><div>あ</div>", ("flatten-div-blocks",)) == (
+        "x><br>あ",
+        ("flatten-div-blocks",),
+    )
 
 
 def test_repair_strips_line_tail_arrows():
@@ -715,6 +743,27 @@ def test_normalize_parens_with_rule_off():
     assert repair_sentence(text, ()) == (text, ())
 
 
+def test_speaker_paren_helpers_default_to_plain_sentence_mode():
+    from mining_fixer.normalize import (
+        _SPEAKER_TAG_RE,
+        _normalize_parens,
+        _speaker_tag_to_fullwidth,
+    )
+
+    match = _SPEAKER_TAG_RE.match("(常磐[ときわ])")
+    assert match is not None
+    assert _speaker_tag_to_fullwidth(match) == "（常磐[ときわ]）"
+    assert _normalize_parens("(常磐[ときわ])行く") == "（常磐[ときわ]）行く"
+
+
+def test_repair_sentence_defaults_to_plain_parens_not_ruby_spacing():
+    text = "(常磐[ときわ])行く"
+    assert repair_sentence(text, ALL_RULES) == (
+        "（常磐[ときわ]）行く",
+        ("normalize-parens",),
+    )
+
+
 # --- furigana_base_matches (bulk-fix dimension 3) ----------------------------
 
 
@@ -742,6 +791,24 @@ def test_furigana_base_rejects_a_mangled_generation():
     assert not furigana_base_matches("", "見出し")
 
 
+def test_furigana_format_matches_tracks_break_layout_not_spacing_or_readings():
+    assert furigana_format_matches(
+        "あしたの 見出[みだ]しは<br>こうニャ！", "あしたの見出しは<br>こうニャ！"
+    )
+    assert not furigana_format_matches(
+        "あしたの 見出[みだ]しは<br>こうニャ！", "あしたの見出しはこうニャ！"
+    )
+    assert not furigana_format_matches(
+        "あしたの 見出[みだ]しは こうニャ！", "あしたの見出しは<br>こうニャ！"
+    )
+
+
+def test_furigana_format_matches_strips_markup_entities_and_media_fragments():
+    assert furigana_format_matches("<b>漢[かん]字</b>", "漢字")
+    assert furigana_format_matches("漢[かん]字&amp;", "漢字&")
+    assert furigana_format_matches("漢[かん]字[sound:a[b]]", "漢字")
+
+
 # --- is_empty_glossary_shell (empty-definition cleanup) ----------------------
 
 JUNK_SHELL = '<div style="text-align: left;" class="yomitan-glossary"><ol></ol></div>'
@@ -764,6 +831,11 @@ def test_empty_glossary_shell_never_matches_real_content():
     # An already-empty value is nothing to clean.
     assert not is_empty_glossary_shell("")
     assert not is_empty_glossary_shell("   ")
+
+
+def test_empty_glossary_shell_never_clears_markup_holding_media_attributes():
+    assert not is_empty_glossary_shell('<div data-media="[sound:a.webm]"></div>')
+    assert not is_empty_glossary_shell('<div data-media="[anki:ref]"></div>')
 
 
 # --- trim_definition_line_breaks (definition edge cleanup) -------------------
@@ -914,6 +986,12 @@ def test_detect_inline_readings_multiple_annotations():
     assert [a["occurrence"] for a in anns] == [1, 2]
 
 
+def test_detect_inline_readings_tracks_repeated_base_after_a_prefix():
+    cleaned, anns = detect_inline_readings("あ本町(ほんちょう)本町(ほんちゅう)")
+    assert cleaned == "あ本町本町"
+    assert [a["occurrence"] for a in anns] == [1, 2]
+
+
 def test_detect_inline_readings_katakana_payload_normalized():
     sentence = "本町(ホンチュウ)通り"
     cleaned, anns = detect_inline_readings(sentence)
@@ -954,6 +1032,29 @@ def test_override_furigana_reading_returns_none_when_base_missing():
     anns = [{"base": "本町", "reading": "ほんちゅう", "occurrence": 1}]
     result = override_furigana_reading(generated, cleaned, anns)
     assert result is None
+
+
+def test_override_furigana_reading_rejects_empty_inputs_and_missing_base_alignment():
+    anns = [{"base": "本町", "reading": "ほんちょう", "occurrence": 1}]
+    assert override_furigana_reading("本町[ほんちょう]", "本町", []) is None
+    assert override_furigana_reading("", "本町", anns) is None
+    assert override_furigana_reading("本町[ほんちょう]", "", anns) is None
+    # A generated value that does not contain the base never gets a reading.
+    assert override_furigana_reading("あいう", "あ本町", anns) is None
+
+
+def test_override_furigana_reading_rejects_malformed_empty_bracket_prefix():
+    anns = [{"base": "漢", "reading": "かん", "occurrence": 1}]
+    assert override_furigana_reading("[]漢[かん]", "漢", anns) is None
+
+
+def test_override_furigana_reading_targets_repeated_occurrence_and_span_suffix():
+    second = [{"base": "本町", "reading": "ほんちょう", "occurrence": 2}]
+    assert (
+        override_furigana_reading("本町と本町", "本町と本町", second) == "本町と 本町[ほんちょう]"
+    )
+    first = [{"base": "本町", "reading": "ほんちゅう", "occurrence": 1}]
+    assert override_furigana_reading("本町通り", "本町通り", first) == "本町[ほんちゅう]通り"
 
 
 def test_override_furigana_reading_validates_base_match():
@@ -1017,6 +1118,28 @@ def test_detect_inline_readings_refuses_a_single_kanji_run():
     assert detect_inline_readings(sentence) == (sentence, [])
 
 
+def test_kana_payload_bounds_and_accepted_ranges():
+    from mining_fixer.normalize import _is_kana_payload, _kana_payload_ok
+
+    assert _is_kana_payload("あ")
+    assert _is_kana_payload("\u3040")
+    assert _is_kana_payload("\u309f")
+    assert _is_kana_payload("ア")
+    assert _is_kana_payload("\u30a0")
+    assert _is_kana_payload("\u30ff")
+    assert _is_kana_payload("ー・ゝゞヽヾ")
+    assert not _is_kana_payload("")
+    assert not _is_kana_payload("漢")
+    assert _kana_payload_ok("かな", 5)
+    assert not _kana_payload_ok("か", 5)
+    assert not _kana_payload_ok("", 5)
+    assert not _kana_payload_ok("かな", 1)
+    assert _kana_payload_ok("かなかな", 2)
+    # The three-kana-per-kanji bound is inclusive.
+    assert _kana_payload_ok("かなかなかな", 2)
+    assert not _kana_payload_ok("かなかなかなか", 2)
+
+
 def test_strip_furigana_annotation_space_bug1():
     # Japanese Support pads token boundaries; strip padding inside [ ] readings.
     assert strip_furigana_annotation_space("[ TV]") == "[TV]"
@@ -1067,6 +1190,14 @@ def test_is_ordered_subsequence_detects_middle_insertions_and_rejects_conflicts(
     assert is_ordered_subsequence("abcdef", "abc前def")
     assert is_ordered_subsequence("abcdef", "abcdef前")
     assert is_ordered_subsequence("試験会場へ行く", "試験会場へ(So dark)行く")
+    # Short strings take exact containment; from four characters on, an
+    # insertion is allowed only when a contiguous three-character match
+    # remains. A trailing junk insertion is checked after the walk, and long
+    # repeated runs must not be treated as difflib junk.
+    assert is_ordered_subsequence("あい", "あいう")
+    assert is_ordered_subsequence("あいうえ", "あいうかえ")
+    assert not is_ordered_subsequence("abcdef", "abcdef-")
+    assert is_ordered_subsequence("ああああ", "か" + "あ" * 200)
 
 
 _TATARO_RULES = ("strip-arrows", "strip-nbsp", "normalize-parens")
@@ -1212,6 +1343,11 @@ def test_slice_formatting_port_overlapping_slice_refuses_ambiguity_and_containme
     assert port_overlapping_slice("（鬼）あいうえおかき", "あいうえお", min_chars=4) is None
     # Symmetric length-two prefix/suffix matches are ambiguous, never guessed.
     assert port_overlapping_slice("。a。", "a。a", min_chars=2) is None
+    # A strict partial overlap leaves at least one character outside the
+    # overlap on each side: a shorter card ending at the min_chars floor is
+    # not ported as a whole-sentence overlap (the off-by-one +1 mutant would
+    # return a slice here).
+    assert port_overlapping_slice("あいう。えお", "あいう") is None
     # The boundary guard refuses a partial slice cut inside a word.
     assert port_overlapping_slice("まさかあんたが", "あんたがどうか", min_chars=3) is None
     assert port_overlapping_slice("あいうえお", "あいうえお", min_chars=6) is None
@@ -1222,6 +1358,17 @@ def test_slice_formatting_port_overlapping_slice_refuses_ambiguity_and_containme
     assert repaired is not None
     assert "➡" not in repaired[0]
     assert repaired[0].endswith("<br>後。")
+
+
+def test_extract_formatted_ruby_slice_repairs_with_ruby_rules():
+    # The ruby layer keeps the reading engine's token space inside a
+    # speaker tag (Q-D15): repair_sentence must run with for_ruby=True, not
+    # the plain Sentence padding strip.
+    target_key = norm_sentence_match("（鬼）あいう")
+    assert (
+        extract_formatted_ruby_slice("（鬼[おに]）あいう", target_key, ("normalize-parens",))
+        == "（ 鬼[おに]）あいう"
+    )
 
 
 def test_layout_cleanliness_partial_order_dominates_without_cycles():

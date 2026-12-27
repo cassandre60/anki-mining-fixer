@@ -54,7 +54,7 @@ FOCUS_EXPRESSIONS = {
     ),
     "mining_fixer/plan.py": (
         "slice_formatting or selecting_cleaner or slice_layout or folded_cloze_body or "
-        "corrupted_same_audio or morph_auxiliary_tail or conditional_ba"
+        "corrupted_same_audio or bold_repair or morph_auxiliary_tail or conditional_ba"
     ),
     "mining_fixer/report.py": "",
 }
