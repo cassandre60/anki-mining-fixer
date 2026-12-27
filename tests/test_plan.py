@@ -5672,6 +5672,10 @@ def test_morph_auxiliary_tail_accepts_uncontracted_and_aspectual_forms():
             MorphToken("て", "助詞", "て", "テ"),
             MorphToken("寝る", "動詞", "寝る", "ネル"),
         ],
+        "思うと": [
+            MorphToken("思う", "動詞", "思う", "オモウ"),
+            MorphToken("と", "助詞", "と", "ト"),
+        ],
     }
 
     def mock_tok(text: str):
@@ -5690,6 +5694,8 @@ def test_morph_auxiliary_tail_accepts_uncontracted_and_aspectual_forms():
     assert _is_morph_match("行かなければ", "行く", "いく", mock_tok)
     assert _is_morph_match("高ければ", "高い", "たかい", mock_tok)
     assert not _is_morph_match("磨いて寝る", "磨く", "みがく", mock_tok)
+    # Non-auxiliary particle (quoting/conditional と) is NOT consumed into the span.
+    assert not _is_morph_match("思うと", "思う", "おもう", mock_tok)
 
 
 def test_existing_bold_anchor_accepts_uncontracted_progressive_span():
