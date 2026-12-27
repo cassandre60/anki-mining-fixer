@@ -5580,6 +5580,40 @@ def test_bold_repair_already_correct_on_uncontracted_progressive_is_noop():
     assert not any("no bold in Sentence" in w for w in plan.warnings)
 
 
+def test_bold_repair_already_correct_on_conditional_ba_is_noop():
+    # Owner report 2026-12-27: Expression 思う was hand-bolded in its
+    # conditional form <b>思えば</b>, and the sentence also contains an
+    # unbolded とも思う later. The bundled MeCab tokenizes 思えば as
+    # 思え(動詞, lemma 思う) + ば(助詞); ば was not an auxiliary tail, so
+    # the correct bold was judged foreign and moved onto the later 思う.
+    target = rec(
+        1,
+        {
+            "Expression": "思う",
+            "reading": "おもう",
+            "furigana": "思[おも]う",
+            "cloze-body": "",
+            "Sentence": "今 <b>思えば</b>しかたなかったことかな とも思う",
+        },
+    )
+
+    def mock_tok(text: str):
+        # Faithful to the observed Japanese Support bundled-MeCab output.
+        if text == "思えば":
+            return [
+                MorphToken("思え", "動詞", "思う", "オモエ"),
+                MorphToken("ば", "助詞", "ば", "バ"),
+            ]
+        return []
+
+    plan = build_plan([target], CFG, scope_note_ids=[target.note_id], morph_tokenizer=mock_tok)
+    sentence_writes = [
+        w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence"
+    ]
+    assert not sentence_writes, sentence_writes
+    assert not any("no bold in Sentence" in w for w in plan.warnings)
+
+
 def test_morph_auxiliary_tail_accepts_uncontracted_and_aspectual_forms():
     # One auxiliary-tail definition for every morph consumer: the
     # uncontracted progressive/resultative (て+いる, て+ある) and the
@@ -5620,6 +5654,19 @@ def test_morph_auxiliary_tail_accepts_uncontracted_and_aspectual_forms():
             MorphToken("読ん", "動詞", "読む", "ヨン"),
             MorphToken("でる", "動詞", "でる", "デル"),
         ],
+        "思えば": [
+            MorphToken("思え", "動詞", "思う", "オモエ"),
+            MorphToken("ば", "助詞", "ば", "バ"),
+        ],
+        "行かなければ": [
+            MorphToken("行か", "動詞", "行く", "イカ"),
+            MorphToken("なけれ", "助動詞", "ない", "ナケレ"),
+            MorphToken("ば", "助詞", "ば", "バ"),
+        ],
+        "高ければ": [
+            MorphToken("高けれ", "形容詞", "高い", "タカケレ"),
+            MorphToken("ば", "助詞", "ば", "バ"),
+        ],
         "磨いて寝る": [
             MorphToken("磨い", "動詞", "磨く", "ミガイ"),
             MorphToken("て", "助詞", "て", "テ"),
@@ -5637,6 +5684,11 @@ def test_morph_auxiliary_tail_accepts_uncontracted_and_aspectual_forms():
     assert _is_morph_match("持ってくる", "持つ", "もつ", mock_tok)
     assert _is_morph_match("しておく", "する", "する", mock_tok)
     assert _is_morph_match("読んでる", "読む", "よむ", mock_tok)
+    # Conditional ば is MeCab-split off the stem as 助詞 (思え+ば); it is
+    # part of the inflected form, not a following content word.
+    assert _is_morph_match("思えば", "思う", "おもう", mock_tok)
+    assert _is_morph_match("行かなければ", "行く", "いく", mock_tok)
+    assert _is_morph_match("高ければ", "高い", "たかい", mock_tok)
     assert not _is_morph_match("磨いて寝る", "磨く", "みがく", mock_tok)
 
 
@@ -5697,6 +5749,48 @@ def test_bold_repair_places_full_uncontracted_progressive_surface():
     assert writes[0].op == OP_BOLD_CLOZE_WORD
     assert writes[0].new_value == "本を<b>読んでいる</b>。"
     assert "bold-added-to-inflected-form" in writes[0].badges
+
+
+def test_bold_repair_places_full_conditional_ba_surface():
+    # Tier 5 consumes the conditional ば tail too: 読めば bolds entire,
+    # not the bare stem alone (本を<b>読め</b>ばいい before the fix).
+    target = rec(
+        1,
+        {
+            "Expression": "読む",
+            "reading": "よむ",
+            "Sentence": "本を読めばいい。",
+        },
+    )
+
+    def mock_tok(text: str):
+        if text == "本を読めばいい。":
+            return [
+                MorphToken("本", "名詞", "本", "ホン"),
+                MorphToken("を", "助詞", "を", "ヲ"),
+                MorphToken("読め", "動詞", "読む", "ヨメ"),
+                MorphToken("ば", "助詞", "ば", "バ"),
+                MorphToken("いい", "形容詞", "いい", "イイ"),
+                MorphToken("。", "記号", "。", "。"),
+            ]
+        if text == "読めば":
+            return [
+                MorphToken("読め", "動詞", "読む", "ヨメ"),
+                MorphToken("ば", "助詞", "ば", "バ"),
+            ]
+        return []
+
+    plan = build_plan([target], CFG, scope_note_ids=[1], morph_tokenizer=mock_tok)
+    writes = [w for w in plan.writes if w.note_id == 1 and w.field == "Sentence"]
+    assert len(writes) == 1
+    assert writes[0].op == OP_BOLD_CLOZE_WORD
+    assert writes[0].new_value == "本を<b>読めば</b>いい。"
+    assert "bold-added-to-inflected-form" in writes[0].badges
+
+    # Fixpoint (Q-A2): second pass writes nothing.
+    target_pass2 = rec(1, {**target.fields, "Sentence": writes[0].new_value})
+    plan2 = build_plan([target_pass2], CFG, scope_note_ids=[1], morph_tokenizer=mock_tok)
+    assert not [w for w in plan2.writes if w.note_id == 1 and w.field == "Sentence"]
 
 
 def _shikato_record(sentence: str) -> NoteRecord:

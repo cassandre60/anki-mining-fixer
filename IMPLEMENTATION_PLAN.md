@@ -1552,6 +1552,21 @@ below, never as silent scope creep inside a coding session.
   and the insertion-guard assertions in
   `test_is_ordered_subsequence_detects_middle_insertions_and_rejects_conflicts`.
 
+- **T79 — Conditional `ば` recognized in the morphological auxiliary tail
+  (owner report 2026-12-27, `PLAN_VERSION` 30→31).** Hand-bolding
+  `<b>思えば</b>` on a card for `思う` (`今 <b>思えば</b>しかたなかったことかな とも思う`)
+  was judged foreign and moved onto the later verbatim `思う`: MeCab splits
+  the conditional `ば` off the verb/adjective/auxiliary stem as `助詞`
+  (`思え` + `ば`), which `_morph_tail_is_auxiliary` excluded while already
+  allowing conjunctive `て`/`で`. Adding `ば` to that closed particle list
+  covers recognition, Tier-5 placement (`<b>読めば</b>` whole instead of
+  `<b>読め</b>ば`), anchoring, the over-extension guard and the Reviewer
+  front gate in one edit. Pinned by
+  `test_bold_repair_already_correct_on_conditional_ba_is_noop`,
+  `test_bold_repair_places_full_conditional_ba_surface`, and the `ば` cases in
+  `test_morph_auxiliary_tail_accepts_uncontracted_and_aspectual_forms` in
+  `tests/test_plan.py`.
+
 ## Working agreements (from experience)
 
 - One user request = one workstream: finish, verify on a copy, commit, push,

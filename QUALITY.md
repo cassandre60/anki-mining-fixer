@@ -55,7 +55,8 @@ first, with the reason.
   identified via morphological analysis (淀む → <b>よどん</b>, 日差し →
   <b>日射し</b>, 読む → <b>読め</b>; badge `bold-added-to-inflected-form`,
   config key `batch_bold_inflected`). The auxiliary tail after the tested
-  stem is one closed inventory — inflection, conjunctive て/で, voice and
+  stem is one closed inventory — inflection, conjunctive て/で, conditional ば
+  (MeCab splits `思えば` as `思え`+`ば` with `ば` tagged `助詞`), voice and
   aspect auxiliaries — defined once (`_morph_tail_is_auxiliary`) and shared
   by recognition, Tier-5 placement, anchoring and the over-extension guard,
   contracted and uncontracted spellings alike (てる/でる = て+いる/て+ある;

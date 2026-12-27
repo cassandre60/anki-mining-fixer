@@ -96,7 +96,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 30
+PLAN_VERSION = 31
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -1014,15 +1014,17 @@ def _morph_tail_is_auxiliary(tok: MorphToken) -> bool:
     surface consumption, existing-bold and expansion anchoring, and the
     cloze-body over-extension guard — so a form accepted at one site is
     accepted at all of them: any 助動詞 inflection, the conjunctive
-    て/で particle linking the stem to its auxiliary, a voice/aspect
-    auxiliary verb (:data:`_MORPH_AUXILIARY_TAIL_LEMMAS`, contracted and
-    uncontracted spellings alike), or a nominalizer suffix (さ/み/げ).
-    A following content token (the 引 of しかと引, a new lexical verb)
-    is not auxiliary and still fails. Pure.
+    て/で particle linking the stem to its auxiliary, the conditional
+    ば (MeCab splits it off the stem as 助詞: 思え+ば for 思う, なけれ+ば
+    in 行かなければ), a voice/aspect auxiliary verb
+    (:data:`_MORPH_AUXILIARY_TAIL_LEMMAS`, contracted and uncontracted
+    spellings alike), or a nominalizer suffix (さ/み/げ). A following
+    content token (the 引 of しかと引, a new lexical verb) is not
+    auxiliary and still fails. Pure.
     """
     return (
         tok.pos == "助動詞"
-        or (tok.pos == "助詞" and tok.surface in ("て", "で"))
+        or (tok.pos == "助詞" and tok.surface in ("て", "で", "ば"))
         or (tok.pos == "動詞" and tok.lemma in _MORPH_AUXILIARY_TAIL_LEMMAS)
         or (tok.pos == "名詞" and tok.surface in ("さ", "み", "げ"))
     )
