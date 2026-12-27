@@ -1229,7 +1229,7 @@ def _bold_repair_for(
             if reading:
                 recognized.append(reading)
         wanted = {_fold(strip_renderable(cand).strip()) for cand in recognized if cand}
-        if len(span_list) == 1 and span_folded in wanted:
+        if len(span_list) == 1 and _fold(strip_renderable(span_list[0]).strip()) in wanted:
             # Already exactly one bold, on a verbatim-recognized spelling:
             # done without generating the kana-mix / mixed-form candidates
             # (Q-P1 — they are only needed when the cheap spellings miss).
