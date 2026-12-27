@@ -699,6 +699,149 @@ def test_merge_run_logs_keeps_header_three_pass_order_and_literal_unicode(tmp_pa
     assert record["tags_applied"] == ["t", "u"]
 
 
+def test_merge_run_logs_preserves_preexisting_tags_when_a_later_pass_adds_applied_tag(tmp_path):
+    def log(name, **data):
+        path = tmp_path / name
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return path
+
+    first = log(
+        "run-1.json",
+        kind="batch",
+        records=[
+            {
+                "note_id": 1,
+                "fields": [{"field": "Sentence", "prior": "old", "applied": "new"}],
+                "tags_applied": [],
+                "tags_prior": [],
+            }
+        ],
+    )
+    second = log(
+        "run-2.json",
+        kind="finish-tag",
+        records=[
+            {
+                "note_id": 1,
+                "fields": [],
+                "tags_applied": ["auto-filled", "yomitan"],
+                "tags_prior": ["yomitan"],
+            }
+        ],
+    )
+    merge_run_logs([first, second])
+    merged = json.loads(second.read_text(encoding="utf-8"))
+    record = merged["records"][0]
+    assert record["tags_prior"] == ["yomitan"]
+    assert record["tags_applied"] == ["auto-filled", "yomitan"]
+    undo = decide_undo(
+        run_log_records(merged),
+        reader({1: state({"Sentence": "new"}, tags=("yomitan", "auto-filled"))}),
+    )
+    restored = {write.field: write.new_value for write in undo.field_writes}
+    assert restored == {"Sentence": "old"}
+    assert [list(write.new_tags) for write in undo.tags_writes] == [["yomitan"]]
+
+
+def test_merge_run_logs_keeps_an_earlier_tag_union_across_a_later_field_only_pass(tmp_path):
+    def log(name, **data):
+        path = tmp_path / name
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return path
+
+    first = log(
+        "run-1.json",
+        kind="batch",
+        records=[
+            {
+                "note_id": 1,
+                "fields": [{"field": "Sentence", "prior": "old", "applied": "new"}],
+                "tags_applied": ["asbplayer", "yomitan"],
+                "tags_prior": ["yomitan"],
+            }
+        ],
+    )
+    second = log(
+        "run-2.json",
+        kind="batch",
+        records=[
+            {
+                "note_id": 1,
+                "fields": [{"field": "Picture", "prior": "", "applied": "p"}],
+                "tags_applied": [],
+                "tags_prior": [],
+            }
+        ],
+    )
+    merge_run_logs([first, second])
+    merged = json.loads(second.read_text(encoding="utf-8"))
+    record = merged["records"][0]
+    assert record["tags_prior"] == ["yomitan"]
+    assert record["tags_applied"] == ["asbplayer", "yomitan"]
+    undo = decide_undo(
+        run_log_records(merged),
+        reader({1: state({"Sentence": "new", "Picture": "p"}, tags=("asbplayer", "yomitan"))}),
+    )
+    restored = {write.field: write.new_value for write in undo.field_writes}
+    assert restored == {"Sentence": "old", "Picture": ""}
+    assert [list(write.new_tags) for write in undo.tags_writes] == [["yomitan"]]
+
+
+def test_merge_run_logs_keeps_the_first_pass_header(tmp_path):
+    def log(name, **data):
+        path = tmp_path / name
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return path
+
+    first = log(
+        "run-1.json",
+        kind="batch",
+        run=31,
+        deck="Deck",
+        records=[
+            {
+                "note_id": 1,
+                "fields": [{"field": "Sentence", "prior": "old", "applied": "new"}],
+                "tags_applied": [],
+                "tags_prior": [],
+            }
+        ],
+    )
+    second = log(
+        "run-2.json",
+        kind="finish-tag",
+        records=[
+            {
+                "note_id": 1,
+                "fields": [],
+                "tags_applied": ["auto-filled"],
+                "tags_prior": [],
+            }
+        ],
+    )
+    merge_run_logs([first, second])
+    merged = json.loads(second.read_text(encoding="utf-8"))
+    assert merged["kind"] == "batch"
+    assert merged["run"] == 31
+    assert merged["deck"] == "Deck"
+
+
+def test_a_newer_legacy_run_log_beats_an_older_current_log(tmp_path):
+    legacy = tmp_path / "mining_backfill" / "undo"
+    current = tmp_path / "mining_fixer" / "undo"
+    legacy.mkdir(parents=True)
+    current.mkdir(parents=True)
+    (legacy / "run-20261116-222600.json").write_text(json.dumps({"records": []}), encoding="utf-8")
+    (current / "run-20261115-090000-000000.json").write_text(
+        json.dumps({"records": []}), encoding="utf-8"
+    )
+    found = latest_run_log_in([current, legacy])
+    assert found is not None
+    path, log = found
+    assert path.parent == legacy
+    assert log == {"records": []}
+
+
 def test_merge_run_logs_leaves_a_single_or_corrupt_log_untouched(tmp_path):
     corrupt = tmp_path / "run-only.json"
     corrupt.write_text("{not json", encoding="utf-8")
