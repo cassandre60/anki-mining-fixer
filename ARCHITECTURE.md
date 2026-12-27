@@ -114,15 +114,17 @@ back-only, cosmetic, neighbour-only or listening front stays answer-side.
 `reviewer_status.Status.front` is that gate, and `status_from_plan` sets it
 from the card's own selected rows and record. Its status is the same plan,
 not a tag read: `__init__._request_status` runs
-`collection_io.plan_preview_in_background` for the current note on Anki's
-background task manager and maps `batch.select`
-through `reviewer_status.status_from_plan`. One full-deck `NoteRecord`
-snapshot (`collection_io.deck_records`, exposed as `Preview.source_records`)
-is read at most once per collection epoch and reused for later cards
-(`records=...`); it is keyed by deck + note type and dropped in
-`_bump_status_epoch` on content writes and deck-membership changes, not on a
-rating, so a card outside the configured deck is still added per card and
-neighbour/source semantics are unchanged (Q-P1). The control is **hidden
+`collection_io.plan_reviewer_in_background` for the current note on Anki's
+background task manager and maps `batch.select` through
+`reviewer_status.status_from_plan`. The probe uses the bounded read
+(`collection_io.plan_reviewer_preview` → `_bounded_scope_records`):
+`deck_records_between` over ±2 `window_days` bands capped at
+`MAX_WINDOW_MS`, plus targeted word-mate fetches (≤300 expressions), never a
+full-deck read or whole-deck plan; a card outside the configured deck is
+still added by `plan_preview` and neighbour/source semantics are unchanged
+(Q-P1). The status cache and cached `Preview` live for the current collection
+epoch and are dropped in `_bump_status_epoch` on content writes and
+deck-membership changes, not on a rating. The control is **hidden
 unless actionable** — it is shown only when the plan selects rows for the
 card or its same-line neighbours, while fixing, and as the post-click
 `Fixed ✓` on the side where the click happened;

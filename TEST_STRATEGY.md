@@ -361,11 +361,11 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
 - **Real-card regression suite** (`tests/test_real_cards.py`, owner
   requirement 2026-11-16: "we need a robust regression testing suite").
   Frozen field values captured read-only from the author's collection
-  (`tests/fixtures/real_cards.json.gz`; 19 distinct cards across nine
+  (`tests/fixtures/real_cards.json.gz`; 31 distinct cards across ten
   labelled classes: arrows-in-ruby, divergent fragments, empty definition
   shells, enriched parents, clause expressions, stray angle brackets,
-  mis-mined sentence recovery, two-bolds/stale ruby, and a Latin-bearing
-  scene parent). It asserts the properties the author
+  mis-mined sentence recovery, two-bolds/stale ruby, a Latin-bearing
+  scene parent, and word-recovery guards). It asserts the properties the author
   actually cares about — a second run is a no-op, no subtitle arrow
   survives in either sentence field, a definition never keeps a junk shell,
   a clause is never bolded, junk data is reported not guessed. It exists
@@ -682,7 +682,7 @@ Do not run pytest locally on the author's machine (AGENTS.md rule 3).
     probe and the click fast path use `plan_reviewer_in_background`, never
     the whole-deck `plan_preview_in_background` (issue #32).
   - `tests/test_background_plan.py::test_deck_records_between_queries_the_note_id_range`,
-    `::test_reviewer_preview_reads_only_the_scene_window` and
+    `::test_reviewer_preview_reads_bounded_bands_and_word_mates` and
     `::test_reviewer_background_plan_wires_the_bounded_operation` assert the
     bounded SQL range, the ±2-band window (capped at `MAX_WINDOW_MS`), and
     the background wiring.
