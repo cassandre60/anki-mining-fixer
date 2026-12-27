@@ -186,6 +186,43 @@ def test_include_ids_short_candidate_containment():
     assert [hit.parent.note_id for hit in hits] == [par.note_id]
 
 
+def test_short_candidate_guard_rejects_forced_reference_even_in_index():
+    # A candidate below MIN_FRAGMENT_CHARS is too short to identify a scene
+    # even when named as an explicit reference; include_ids never bypasses
+    # the fragment floor in either path.
+    cand = candidate(700 * DAY_MS, "はい")
+    par = parent(700 * DAY_MS - 619 * DAY_MS, "はい そうです。")
+    parents = {par.note_id: par}
+    assert find_scene_parents(cand, parents, window_ms=3 * DAY_MS, include_ids={par.note_id}) == []
+    index = SceneParentIndex.from_parents(parents)
+    assert (
+        find_scene_parents(
+            cand,
+            parents,
+            window_ms=3 * DAY_MS,
+            index=index,
+            include_ids={par.note_id},
+        )
+        == []
+    )
+
+
+def test_min_length_floor_includes_a_parent_exactly_at_min_len():
+    # The floor is inclusive for the parent's normalized sentence in both
+    # the linear scan and the trigram index.
+    from mining_fixer.normalize import norm_sentence_match
+
+    cand = candidate(2_000_000, "診察中")
+    par = parent(2_000_000 - 1_000, "先生は今 診察中ですので")
+    min_len = len(norm_sentence_match(par.get("Sentence")))
+    parents = {par.note_id: par}
+    hits = find_scene_parents(cand, parents, window_ms=DAY_MS, min_len=min_len)
+    assert [hit.parent.note_id for hit in hits] == [par.note_id]
+    index = SceneParentIndex.from_parents(parents)
+    hits = find_scene_parents(cand, parents, window_ms=DAY_MS, min_len=min_len, index=index)
+    assert [hit.parent.note_id for hit in hits] == [par.note_id]
+
+
 def test_min_length_guard():
     cand = candidate(2_000_000, "はい")
     par = parent(2_000_000 - 1_000, "はい そうです。")

@@ -3579,6 +3579,30 @@ def test_bold_repair_skips_kana_mix_generation_when_verbatim_already_matches(mon
     assert calls == []
 
 
+def test_bold_repair_normalizes_multiple_bolds_when_the_first_is_the_tested_word():
+    # A second verbatim early return requires exactly one span: two bold
+    # spans, the first on the tested word and the second foreign, must still
+    # drop the foreign bold rather than return as already correct.
+    target = rec(
+        1,
+        {
+            "Expression": "診察",
+            "reading": "しんさつ",
+            "furigana": "診察[しんさつ]",
+            "Sentence": "<b>診察</b> 先生は今 <b>至急</b>中ですので",
+            "Sentence (furigana)": "",
+            "Sentence Audio": "",
+            "Definition": "examination",
+            "Frequency": "1",
+            "cloze-body": "診察",
+        },
+    )
+    write, reason, _detail = _bold_repair_for(target, ())
+    assert reason is None
+    assert write is not None
+    assert write.new_value == "<b>診察</b> 先生は今 至急中ですので"
+
+
 def test_prepared_sources_caches_inline_readings_for_build_plan():
     # PreparedSources detects inline readings once during the build; the
     # stored (cleaned, annotations) must match a fresh detection exactly.
