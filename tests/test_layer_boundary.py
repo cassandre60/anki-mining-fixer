@@ -2,7 +2,7 @@
 
 The core is deliberately importable with no Anki installed, which is what
 lets the headless audit builder and the test suite run anywhere. Only the
-four Qt/Anki-facing modules may touch Anki; everything else stays pure.
+five Qt/Anki-facing modules may touch Anki; everything else stays pure.
 """
 
 from __future__ import annotations

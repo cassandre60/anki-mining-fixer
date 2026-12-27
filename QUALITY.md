@@ -592,16 +592,17 @@ first, with the reason.
     the parent carries a matching ruby **or** the furigana tier will rebuild
     it in the same plan (`ruby-will-be-regenerated`, Q-D11/Q-D15); otherwise
     it is `stale-fragment-furigana-risk` and ships unchecked;
-  - **convergence:** the completion runs only while the card is still
+  - **convergence:** the audio completion runs only while the card is still
     missing its scene audio. The run fills that audio, so the next run sees
     a card that already owns its scene and leaves its sentence alone. A card
-    that already carries its own `Sentence Audio` is a scene unit in its own
-    right and is never expanded onto a longer neighbour's block (its audio and
-    picture are never overwritten); the cloze anchor must still be placeable
-    (once, or inside the card's own fragment). It still receives all other
-    applicable repairs: subtitle noise cleaning (arrows, div blocks, speaker lines,
-    Q-D10), furigana regeneration (Q-D11), bold repair (Q-D3), word-level fills,
-    and expression spelling repair (Q-D12).
+    whose `Sentence Audio` differs from a longer neighbour's is never expanded
+    onto that neighbour's block (its audio and picture are never overwritten);
+    the shared-audio speaker/layout rules above still apply when siblings share
+    the same clip. The cloze anchor must still be placeable (once, or inside
+    the card's own fragment). It still receives all other applicable repairs:
+    subtitle noise cleaning (arrows, div blocks, speaker lines, Q-D10),
+    furigana regeneration (Q-D11), bold repair (Q-D3), word-level fills, and
+    expression spelling repair (Q-D12).
     The cross-run cascade (a card completed in one pass becoming a scene parent
     for a neighbour) is resolved in the **same Apply** by the fixpoint controller
     (`collection_io.apply_plan_to_fixpoint`, QUALITY Q-A2).

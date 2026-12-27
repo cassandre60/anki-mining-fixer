@@ -25,45 +25,46 @@ and covered by tests, not just intended:
 2. **Only nine approved non-empty writes, each information-preserving.**
    - `Source`: the asbplayer blob URL is replaced with the timestamped
      source — the blob URL is recorded in the run log, so nothing is lost.
-   - `Sentence`: a card missing its scene audio gets the scene's full text,
-     so the words and the clip describe the same speech. Your mined fragment
-     is never lost: the scene matcher requires the sibling's sentence to
-     *contain* it (a word-mined card keeps only the word in `cloze-*`, which
-     is why the whole block was previously refused), and the scene's bold
-     markup is moved to your card's word, never left on the sibling's. The
-     completion runs only while the card is still missing its audio, so a
-     second run is a no-op, and a card that already has its own audio keeps
-     its own sentence.
-   - Bold markup repair (`bold_cloze_word`): when a card's `Sentence` has
-     no bold term at all (its cloze-* hold dictionary-entry text instead
-     of the subtitle span), the tested word is wrapped in `<b>` — but only
-     when one candidate word is identified — verbatim from `cloze-body`,
-     verbatim from the `Expression` itself, or as a reading-derived
-     surface form (鬱病 + うつびょう → うつ病). Markup-only: the rendered
-     text is identical, verified per write. If the chosen word occurs
-     several times, the first safe occurrence is bolded; several
-     *distinct* candidate words are never guessed and are reported
-     instead. Expressions that look like a
-     whole clause (漢字は読めるようになりたいかな) are refused with a
+   - `Sentence`: a card missing its scene audio — or sharing the same audio
+     clip while its sentence is still a fragment of the scene block or differs
+     only in line layout — gets the scene's full text, so the words and the
+     clip describe the same speech. Your mined fragment is never lost: the
+     scene matcher requires the sibling's sentence to *contain* it (a
+     word-mined card keeps only the word in `cloze-*`, which is why the whole
+     block was previously refused), and the scene's bold markup is moved to
+     your card's word, never left on the sibling's. Once the sentence matches
+     the scene the write is a no-op; a card whose audio differs from the
+     candidate parent is never expanded onto the parent's longer block.
+   - Bold markup repair (`bold_cloze_word`): when a card's `Sentence` has a
+     missing, foreign or duplicated bold term, the tested word is wrapped in
+     `<b>` — but only when one candidate word is identified — verbatim from
+     `cloze-body`, verbatim from the `Expression` itself, as a reading-derived
+     surface form (鬱病 + うつびょう → うつ病), from the note's reading, or via
+     offline morphological analysis of inflected forms. Markup-only: the
+     rendered text is identical, verified per write, and the result carries
+     exactly one bold on the tested word. If the chosen word occurs several
+     times, the first safe occurrence is bolded; several *distinct* candidate
+     words are never guessed and are reported instead. Expressions that look
+     like a whole clause (漢字は読めるようになりたいかな) are refused with a
      reason — never bolded — and audio-only listening cards are skipped
      (their front hides the sentence).
-   - Sentence noise repair (`repair_sentence`): a rewrite of the
-     card's own `Sentence` that (1) flattens the nested `<div>` block
-     wrappers a styled `.vtt`/`.srt` leaves behind into plain `<br>` line
-     breaks, (2) removes the subtitle's line-tail continuation arrows
-     (`➡`), (3) joins a short speaker tag like `(荒木)` to its line and
-     (4) removes a subtitle's show-specific reading annotation
-     (`本町(ほんちゅう)` → `本町`) — together with its ruby, never alone
-     (see below).
-     Existing line breaks (`<br>`) and spacing are otherwise kept exactly as
-     mined — they are the sentence's pause structure (owner decision
-     2026-11-15, extended 2026-11-17; the recorded future direction is
-     deriving breaks from the audio, see `BULK_FIX.md`). The flattening
+   - Sentence noise repair (`repair_sentence`): a rewrite of the card's own
+     `Sentence` applying the configured subtitle-noise rules — flattening the
+     nested `<div>` block wrappers a styled `.vtt`/`.srt` leaves behind into
+     plain `<br>` line breaks, removing line-tail continuation arrows (`➡`),
+     joining a short speaker tag like `(荒木)` to its line, normalizing
+     speaker/stage parentheses to full-width `（…）`, stripping stray line
+     bars/dashes (`strip-dash`, `strip-dash-variants`) and non-breaking
+     spaces, and removing a show-specific reading annotation
+     (`本町(ほんちゅう)` → `本町`) together with its ruby, never alone (see
+     below). Existing line breaks (`<br>`) and spacing are otherwise kept
+     exactly as mined — they are the sentence's pause structure (owner
+     decision 2026-11-15, extended 2026-11-17; the recorded future direction
+     is deriving breaks from the audio, see `BULK_FIX.md`). The flattening
      refuses any rewrite that would lose a visible character. Mid-line glyphs
-     like the math
-     arrow in `f:X→Y` are never touched, a card whose `Sentence` is already
-     queued for expansion or bold is skipped, and the repair must not
-     change how often the tested word occurs. On by default
+     like the math arrow in `f:X→Y` are never touched, a card whose `Sentence`
+     is already queued for expansion or bold is skipped, and the repair must
+     not change how often the tested word occurs. On by default
      (`batch_repair_sentence` is the escape hatch to switch it off;
      `sentence_repair_rules` selects the rules).
    - Furigana regeneration (`regenerate_furigana`): a rebuild of
@@ -183,9 +184,11 @@ divergence needs manual review. Only sentence/scene properties are completed
 sibling studies a different word, so its `Kanji Notes` are that word's
 kanji, not this card's.
 
-**Word backfill** — notes are grouped by `(Expression, reading)` (with a
-`furigana`-derived reading fallback when `reading` is blank). There is
-deliberately no reading-only matching: 氏/詩/師/死 all read し. Empty
+**Word backfill** — notes are grouped by `(Expression, reading)` through
+`normalize.word_key`: a well-formed `furigana` field is the reading oracle and
+wins over a contradictory stored `reading`, while the stored `reading` is the
+fallback when furigana is absent or unusable. There is deliberately no
+reading-only matching: 氏/詩/師/死 all read し. Empty
 word-level fields (`Pitch Accent`, `Frequency`, `Word Audio`, `furigana`,
 `reading`) are filled from the highest-provenance / highest-consensus sibling;
 `Extended definition` is unique per card and never copied. A blank plain
@@ -434,14 +437,19 @@ After auditing: delete the audit deck and the cloned note type.
 ## Development
 
 ```
-python3 -m pytest         # Anki-only checks self-skip without Anki; the collected count is environment-dependent — derive it, never hard-code it (see TEST_STRATEGY.md)
-ruff check . && ruff format --check .
+ruff check . && ruff format --check . && pyright   # local static gates
+git push && gh run watch --exit-status             # full suite + gates in CI
 ```
+
+The full suite runs in GitHub Actions CI; do not run pytest, the mutation gate
+or the scene audit locally on the author's machine (AGENTS.md rule 3). Test
+counts are environment-dependent — derive them at read time in CI or omit
+them (see TEST_STRATEGY.md).
 
 The golden test (`tests/test_golden_scene.py`) reproduces a real manual fix
 from the author's collection **byte-for-byte on all five fields** — media,
 source, furigana, and the sentence with the bold retargeted to the card's
-own word. The core (`mining_fixer/` minus the four Qt/Anki-facing modules)
+own word. The core (`mining_fixer/` minus the five Qt/Anki-facing modules)
 imports no `anki`/`aqt` — enforced by an AST test — so the same code runs
 headless, in tests, and inside Anki. `tests/test_addon_load.py` imports the
 package the way Anki does, with a stubbed `aqt`, which is what catches a
@@ -456,8 +464,9 @@ broken entry point before users see "add-on failed to load".
       recognition via MeCab (Japanese Support add-on's bundled engine).
 - [x] badge explanations, tooltips (badge and check-column guard reasons), and filter bar in the preview dialog.
 - [x] `.ankiaddon` packaging script and tag-triggered release workflow.
-- [x] CI workflow: `ruff` + `pyright` + the full test suite on every push and
-  pull request (`.github/workflows/tests.yml`).
+- [x] CI workflow: `ruff` + format + `pyright` + the full test suite +
+  test-integrity/mutation gates + frozen scene audit on every push and pull
+  request (`.github/workflows/tests.yml`).
 - [ ] rendered front/back HTML per row in the preview, instead of field values.
 - [ ] source-first pipeline: strip a source card's line-tail arrows (line
       breaks stay as mined), regenerate its furigana, then fix the

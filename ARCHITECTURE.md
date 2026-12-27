@@ -15,6 +15,7 @@ mining_fixer/                 the add-on (Anki imports this folder as a package)
 ├── applier.py       pure   Plan + live values → ApplyDecision (writes / skips)
 │                           + write timing, chunking, verification, undo
 ├── batch.py         pure   batch policy: tiers, group/note atomicity, review
+├── replan.py        pure   scope-change re-plan queue: coalesce, cache, stale results
 ├── reviewer_status.py pure Reviewer card control: status mapping + HTML/JS
 ├── settings_model.py pure  settings window: groups, defaults, validation, merge
 ├── collection_io.py  Anki  read the collection, execute a decision, run logs
@@ -183,17 +184,17 @@ targeted word-mate fetches — Q-P1 item 8) instead of the whole deck.
 
 ## Data model
 
-- `NoteRecord` (`matching.py`) — `note_id`, `notetype_id`, `fields`, `tags`.
-  The only currency between layers; built from a collection, the headless
-  `anki` library, or a test fixture.
+- `NoteRecord` (`matching.py`) — `note_id`, `notetype_id`, `fields`, `tags`,
+  `mod`. The only currency between layers; built from a collection, the
+  headless `anki` library, or a test fixture.
 - `PlannedWrite` (`plan.py`) — `note_id`, `field`, `op`, `old_value`,
-  `new_value`, `source_note_id`, `default_checked`, `badges`, `group_id`.
-  A plan is a deterministic, sorted list of these plus `reasons`
+  `new_value`, `source_note_id`, `default_checked`, `badges`, `window_ms`,
+  `group_id`. A plan is a deterministic, sorted list of these plus `reasons`
   (`note_id → why not`) and `warnings` (free-text diagnostics).
 - `NoteState`, `ApplyDecision` (`applier.py`) — the live values read back at
   apply time and the resulting writes/skips.
 
-`PLAN_VERSION` (currently **21**) is bumped whenever the plan's meaning changes;
+`PLAN_VERSION` (currently **31**) is bumped whenever the plan's meaning changes;
 it is recorded in every audit log so old and new plans are distinguishable.
 
 ## The ten ops
@@ -202,7 +203,7 @@ it is recorded in every audit log so old and new plans are distinguishable.
 |---|---|---|
 | `fill` | no | target field is empty (`old_value == ""`) and not in `FIELD_NEVER_COPY` / `never_copy_fields`; the one exception is plain `Definition`, filled only by the duplicate rule (Q-D18), whose only switch is the GUI setting `batch_copy_definition`; a `Translation` fill additionally requires sentence correspondence (Q-D19) |
 | `replace_source` | yes | old value is an asbplayer blob URL; the URL is kept in the run log |
-| `expand_sentence` | yes | the card is missing its `Sentence Audio`; the scene matcher proved its sentence is contained in the new one (so the fragment is kept, Q-D16); the cloze anchor occurs exactly once — or inside the card's own fragment; furigana ships in the same row, is regenerated in the same plan, or the row is unchecked; expansion repair must not remove the tested-word anchor (Q-D3) |
+| `expand_sentence` | yes | the card is missing its `Sentence Audio`, or shares the parent's clip while its sentence is still a fragment (contained or ordered subsequence) or differs only in layout (Q-D16); the scene matcher proved the fragment is preserved in the new sentence (Q-D16); the cloze anchor occurs exactly once — or inside the card's own fragment; furigana ships in the same row, is regenerated in the same plan, or the row is unchecked; expansion repair must not remove the tested-word anchor (Q-D3) |
 | `bold_cloze_word` | yes (markup / noise only) | `strip_renderable(new) == strip_renderable(cleaned_old)`; unique candidate word; a repeated occurrence bolds the first safe occurrence in reading order (Q-D3); exactly one bold in result; `_ensure_bold_survives_final_sentence` re-checks every target's final sentence and holds back (`bold-anchor-lost`) any checked Sentence write that would break it |
 | `repair_sentence` | yes (configured noise only) | only the configured rules change the value; no other `Sentence` write queued; tested-word occurrence count unchanged; an inline reading (`strip-inline-readings`) requires a ruby write that can carry its reading (Q-C10) |
 | `regenerate_furigana` | yes | generated from the post-write sentence; no other `Sentence (furigana)` write queued; ruby base text must equal the sentence (`furigana_base_matches`); an inline-reading override may replace the reading of the annotated span only (Q-C10) |
@@ -223,8 +224,9 @@ overwrite content; a test asserts nothing else ever does.
   silently. `matching.SceneParentIndex` pre-sorts the parent timeline once per
   plan and builds a 3-gram inverted index over normalized parent sentences so
   large-deck plans intersect the rarest 3-gram posting list with `[lo, hi)`
-  instead of re-scanning every parent per target. Ranked by exact match, then
-  tightest containing parent, then smallest id gap; identical outcomes collapse
+  instead of re-scanning every parent per target. Ranked by preferred selected
+  source, then exact match, then tightest containing parent, then smallest id
+  gap, then most fillable fields; identical outcomes collapse
   into agreement groups (`N-siblings-agree`), divergence is left for the user.
   Completion fills only sentence/scene properties (`scene_fill_fields`,
   `scene_replace_fields`); `scene_optin_fields` ships empty because `Notes`,
