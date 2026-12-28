@@ -207,6 +207,44 @@ def test_short_candidate_guard_rejects_forced_reference_even_in_index():
     )
 
 
+def test_sub_floor_tested_word_fragment_matches_only_a_named_reference():
+    # Owner report 2026-12-28 (card 1798458745560 関東, reference 宿り): a
+    # word mined alone has Sentence == the bare tested word (2 chars,
+    # below MIN_FRAGMENT_CHARS). The guard above still refuses it unnamed
+    # and refuses a short fragment that is not the tested word, but when
+    # the whole fragment is cloze-body (or Expression, on a card storing
+    # no cloze-*) and the parent is named, containment decides — on both
+    # paths, and never via a window parent.
+    par = parent(700 * DAY_MS - 619 * DAY_MS, "関東で こんなに降るのは10年ぶりです。")
+    parents = {par.note_id: par}
+    index = SceneParentIndex.from_parents(parents)
+
+    def word_candidate(**extra):
+        fields = {**BASE, "Sentence": "<b>関東</b>", **extra}
+        return rec(700 * DAY_MS, fields)
+
+    by_cloze = word_candidate(**{"cloze-body": "関東"})
+    by_expression = word_candidate(Expression="関東")
+    for cand in (by_cloze, by_expression):
+        assert find_scene_parents(cand, parents, window_ms=3 * DAY_MS) == []
+        assert find_scene_parents(cand, parents, window_ms=3 * DAY_MS, index=index) == []
+        hits = find_scene_parents(cand, parents, window_ms=3 * DAY_MS, include_ids={par.note_id})
+        assert [hit.parent.note_id for hit in hits] == [par.note_id]
+        hits = find_scene_parents(
+            cand, parents, window_ms=3 * DAY_MS, index=index, include_ids={par.note_id}
+        )
+        assert [hit.parent.note_id for hit in hits] == [par.note_id]
+
+    not_the_word = word_candidate(**{"cloze-body": "関西", "Expression": "関西"})
+    assert (
+        find_scene_parents(not_the_word, parents, window_ms=3 * DAY_MS, include_ids={par.note_id})
+        == []
+    )
+    empty = word_candidate(**{"cloze-body": "", "Expression": ""})
+    empty = replace(empty, fields={**empty.fields, "Sentence": ""})
+    assert find_scene_parents(empty, parents, window_ms=3 * DAY_MS, include_ids={par.note_id}) == []
+
+
 def test_min_length_floor_includes_a_parent_exactly_at_min_len():
     # The floor is inclusive for the parent's normalized sentence in both
     # the linear scan and the trigram index.

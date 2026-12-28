@@ -113,6 +113,22 @@ def _normalized(record: NoteRecord, cache: dict[int, str]) -> str:
     return cache[record.note_id]
 
 
+def _is_tested_word_fragment(candidate: NoteRecord, ctext: str) -> bool:
+    """True when the normalized fragment is exactly the tested word.
+
+    The sub-floor waiver (see :func:`find_scene_parents`) applies only to a
+    card mined as the bare word — ``Sentence`` is just ``cloze-body`` (or,
+    on word-mined cards storing no ``cloze-*``, just ``Expression``) — never
+    to a short fragment that merely occurs inside a longer tested word.
+    """
+    if not ctext:
+        return False
+    return ctext in {
+        norm_sentence_match(candidate.get("cloze-body")),
+        norm_sentence_match(candidate.get("Expression")),
+    }
+
+
 def _boundary_ok(candidate_norm: str, parent_norm: str, start: int) -> bool:
     """Span must start at a boundary and end at parent end or boundary.
 
@@ -163,9 +179,11 @@ class SceneParentIndex:
     """Pre-sorted timeline and 3-gram inverted index over audio-bearing parents.
 
     Mathematically equivalent to :func:`find_scene_parents`'s linear window
-    scan: since every accepted candidate fragment has length >=
+    scan: since every window-searched candidate fragment has length >=
     :data:`MIN_FRAGMENT_CHARS` (3), any parent containing ``ctext`` must also
-    contain every 3-character substring of ``ctext``. Intersecting the rarest
+    contain every 3-character substring of ``ctext`` (sub-floor candidates
+    scan explicitly named parents directly, with no trigram lookup).
+    Intersecting the rarest
     sampled 3-gram posting list with the ``[lo, hi)`` timestamp window yields
     the exact same matches in ascending ``note_id`` order while avoiding
     redundant sorting and substring scans across large decks. Pure.
@@ -219,7 +237,7 @@ class SceneParentIndex:
             else norm_sentence_match(candidate.get("Sentence"))
         )
         clen = len(ctext)
-        if clen < MIN_FRAGMENT_CHARS or not self.parent_ids:
+        if not self.parent_ids:
             return []
         lo = bisect.bisect_left(self.parent_ids, candidate.note_id - window_ms)
         hi = bisect.bisect_right(self.parent_ids, candidate.note_id + window_ms)
@@ -230,6 +248,17 @@ class SceneParentIndex:
             idx = bisect.bisect_left(self.parent_ids, rid)
             if idx < len(self.parent_ids) and self.parent_ids[idx] == rid:
                 forced.append(idx)
+        if clen < MIN_FRAGMENT_CHARS:
+            # The fragment floor stops a sub-3-char fragment from identifying
+            # a scene among window parents. When the whole fragment is the
+            # tested word (関東 mined alone: cloze-body/Expression == the
+            # fragment) and the user named the reference, that ambiguity is
+            # already resolved, so the candidate scans the named parents
+            # only — never the window — and containment below still decides.
+            if not ctext or not forced or not _is_tested_word_fragment(candidate, ctext):
+                return []
+            indices: Sequence[int] = sorted(set(forced))
+            return self._matches_at(indices, candidate, ctext, min_len)
         tri_count = clen - 2
         step = max(1, tri_count // 7)
         offsets = (*range(0, tri_count, step)[:7], tri_count - 1)
@@ -250,7 +279,15 @@ class SceneParentIndex:
             indices = best_postings[p_lo:p_hi]
         if forced:
             indices = sorted(set(indices) | set(forced))
+        return self._matches_at(indices, candidate, ctext, min_len)
 
+    def _matches_at(
+        self,
+        indices: Sequence[int],
+        candidate: NoteRecord,
+        ctext: str,
+        min_len: int,
+    ) -> list[SceneMatch]:
         matches: list[SceneMatch] = []
         cand_id = candidate.note_id
         for idx in indices:
@@ -263,7 +300,6 @@ class SceneParentIndex:
             start = ptext.find(ctext)
             if start < 0:
                 continue
-            parent = self.parents[idx]
             matches.append(
                 SceneMatch(
                     parent=parent,
@@ -296,7 +332,10 @@ def find_scene_parents(
     only by re-running with a larger config value. ``include_ids`` names
     explicit reference parents the user pointed at directly: those bypass
     the window (never silently — the caller chose them), while containment
-    and every other guard still decide.
+    and every other guard still decide. A named reference also waives the
+    fragment floor for a sub-floor candidate whose whole fragment is the
+    tested word (``cloze-body``/``Expression``): such a candidate scans the
+    named parents only, never the window.
     """
     if index is not None:
         return index.find(
@@ -309,15 +348,24 @@ def find_scene_parents(
     # 親御 card is a five-character fragment ("親御さんは") and was skipped
     # entirely by the old candidate-side floor.
     if len(ctext) < MIN_FRAGMENT_CHARS:
-        return []
-    ids = sorted(parents_by_id)
-    lo = bisect.bisect_left(ids, candidate.note_id - window_ms)
-    hi = bisect.bisect_right(ids, candidate.note_id + window_ms)
-    wanted = ids[lo:hi]
-    if include_ids:
-        present = set(wanted)
-        extra = sorted(rid for rid in include_ids if rid in parents_by_id and rid not in present)
-        wanted = sorted([*wanted, *extra])
+        # Same waiver as the index path: a sub-floor fragment that is
+        # exactly the tested word is checked against the named card only;
+        # an empty fragment, or one that is not the tested word, never
+        # matches below the floor.
+        if not ctext or not include_ids or not _is_tested_word_fragment(candidate, ctext):
+            return []
+        wanted = sorted(rid for rid in include_ids if rid in parents_by_id)
+    else:
+        ids = sorted(parents_by_id)
+        lo = bisect.bisect_left(ids, candidate.note_id - window_ms)
+        hi = bisect.bisect_right(ids, candidate.note_id + window_ms)
+        wanted = ids[lo:hi]
+        if include_ids:
+            present = set(wanted)
+            extra = sorted(
+                rid for rid in include_ids if rid in parents_by_id and rid not in present
+            )
+            wanted = sorted([*wanted, *extra])
     matches: list[SceneMatch] = []
     cand_id = candidate.note_id
     for nid in wanted:

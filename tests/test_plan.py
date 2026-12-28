@@ -151,6 +151,48 @@ def test_explicit_reference_beats_disagreeing_window_parent():
     assert all("divergent-parents" not in w.badges for w in rows)
 
 
+def test_explicit_reference_fills_a_two_char_word_fragment():
+    # Owner report 2026-12-28 (関東 mined alone from Yomitan search, its
+    # scene sibling 宿り mined 685 days earlier): the child's Sentence is
+    # the bare tested word (2 chars, below MIN_FRAGMENT_CHARS), so no
+    # window parent can ever identify its scene. Naming the far parent as
+    # the reference waives the floor for that parent only: containment
+    # holds (診察 occurs once in it), so the child is completed checked
+    # from the reference — and stays untouched unnamed, even by a parent
+    # inside the window.
+    far_id = PARENT_ID - 619 * DAY_MS
+    far_parent = rec(far_id, dict(PARENT.fields), tags=("asbplayer", "yomitan"))
+    child_fields = {
+        **CHILD.fields,
+        "Sentence": "<b>診察</b>",
+        "cloze-prefix": "",
+        "cloze-suffix": "",
+    }
+    word_child = rec(CHILD_ID, child_fields, tags=("yomitan",))
+
+    plain = build_plan([far_parent, word_child], CFG, scope_note_ids=[CHILD_ID])
+    assert not [w for w in plain.writes if w.source_note_id == far_id]
+    windowed = build_plan([PARENT, word_child], CFG, scope_note_ids=[CHILD_ID])
+    assert not [
+        w for w in windowed.writes if w.field in ("Sentence Audio", "Picture", "Sentence", "Source")
+    ]
+
+    plan = build_plan(
+        [far_parent, word_child],
+        CFG,
+        scope_note_ids=[CHILD_ID],
+        reference_note_ids=[far_id],
+    )
+    rows = [w for w in plan.writes if w.note_id == CHILD_ID and w.source_note_id == far_id]
+    assert {w.field for w in rows} >= {"Sentence Audio", "Picture", "Sentence", "Source"}
+    assert all(w.default_checked for w in rows)
+    assert all("explicit-reference" in w.badges for w in rows)
+    sentence = next(w for w in rows if w.field == "Sentence")
+    assert "<b>診察</b>" in sentence.new_value
+    assert "<b>至急</b>" not in sentence.new_value
+    assert not [w for w in plan.writes if w.note_id == far_id]
+
+
 def test_never_overwrite_invariant():
     # A fill only ever writes into an empty field (QUALITY Q-D1).
     plan = build_plan([PARENT, CHILD], CFG, scope_note_ids=[CHILD_ID])
