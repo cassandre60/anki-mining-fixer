@@ -13,6 +13,7 @@ from mining_fixer.matching import (
     SceneParentIndex,
     _boundary_ok,
     _fillable_and_payload,
+    _is_tested_word_fragment,
     best_word_source,
     find_scene_parents,
     is_word_media,
@@ -243,6 +244,16 @@ def test_sub_floor_tested_word_fragment_matches_only_a_named_reference():
     empty = word_candidate(**{"cloze-body": "", "Expression": ""})
     empty = replace(empty, fields={**empty.fields, "Sentence": ""})
     assert find_scene_parents(empty, parents, window_ms=3 * DAY_MS, include_ids={par.note_id}) == []
+    assert (
+        find_scene_parents(
+            empty, parents, window_ms=3 * DAY_MS, index=index, include_ids={par.note_id}
+        )
+        == []
+    )
+    assert _is_tested_word_fragment(by_cloze, "関東") is True
+    assert _is_tested_word_fragment(by_expression, "関東") is True
+    assert _is_tested_word_fragment(not_the_word, "関東") is False
+    assert _is_tested_word_fragment(by_cloze, "") is False
 
 
 def test_min_length_floor_includes_a_parent_exactly_at_min_len():

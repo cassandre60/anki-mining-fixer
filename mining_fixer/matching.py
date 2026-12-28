@@ -255,7 +255,11 @@ class SceneParentIndex:
             # fragment) and the user named the reference, that ambiguity is
             # already resolved, so the candidate scans the named parents
             # only — never the window — and containment below still decides.
-            if not ctext or not forced or not _is_tested_word_fragment(candidate, ctext):
+            if not ctext:
+                return []
+            if not forced:
+                return []
+            if not _is_tested_word_fragment(candidate, ctext):
                 return []
             indices: Sequence[int] = sorted(set(forced))
             return self._matches_at(indices, candidate, ctext, min_len)
@@ -352,7 +356,11 @@ def find_scene_parents(
         # exactly the tested word is checked against the named card only;
         # an empty fragment, or one that is not the tested word, never
         # matches below the floor.
-        if not ctext or not include_ids or not _is_tested_word_fragment(candidate, ctext):
+        if not ctext:
+            return []
+        if not include_ids:
+            return []
+        if not _is_tested_word_fragment(candidate, ctext):
             return []
         wanted = sorted(rid for rid in include_ids if rid in parents_by_id)
     else:
