@@ -3478,7 +3478,7 @@ def test_regeneration_accepts_literal_bracket_spans_in_the_sentence():
     # generated value is accepted instead of leaving a stale foreign ruby.
     sentence = "妻 [ハウワーゥ ]は、食べ [、良いものを楽しみ ]なさい。"
     target = _regen_card(1, sentence, furigana="まちがった[よみ]")
-    generated = "妻[つま] [ハウワーゥ ]は、 食[た]べ [、良いものを楽しみ]なさい。"
+    generated = "妻[つま] [ハウワーゥ]は、 食[た]べ [、良いものを楽しみ]なさい。"
     plan = build_plan(
         [target],
         REGEN_CFG,
