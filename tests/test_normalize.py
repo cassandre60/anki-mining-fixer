@@ -1169,6 +1169,12 @@ def test_furigana_literal_bracket_spans_are_masked_and_restored():
     assert restore_furigana_literal_brackets(masked, literals) == sentence
     assert mask_furigana_literal_brackets("括弧なし") == ("括弧なし", {})
     assert restore_furigana_literal_brackets("生成", {}) == "生成"
+    # A sentence already carrying a private-use placeholder character must
+    # still round-trip: the masker skips characters already in the sentence.
+    with_pua = "\ue000 妻 [ハウワーゥ ]"
+    masked_pua, literals_pua = mask_furigana_literal_brackets(with_pua)
+    assert "\ue000" in masked_pua
+    assert restore_furigana_literal_brackets(masked_pua, literals_pua) == with_pua
 
 
 def test_furigana_base_matches_with_literal_bracket_spans_preserved():
