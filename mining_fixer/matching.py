@@ -46,6 +46,7 @@ __all__ = [
     "NoteRecord",
     "SceneMatch",
     "SceneParentIndex",
+    "WORD_SCOPED_FIELDS",
     "WordSource",
     "find_scene_parents",
     "is_word_media",
@@ -406,7 +407,12 @@ DEFAULT_SCENE_REPLACE_FIELDS = ("Source", "Sentence")
 # and `Kanji Notes` are per-lookup Yomitan fields tied to the card's own
 # *word* (Kanji Notes is the dictionary entry for that word's kanji), and a
 # scene sibling studies a different word — copying them writes another word's
-# data. The key stays as an escape hatch, but nothing ships opted in.
+# data. The key stays as an escape hatch, but nothing ships opted in —
+# and the payload builder refuses these fields even when a stale config
+# lists them: the owner's dev-install config (meta.json, predating the
+# 2026-12-17 decision) still opted them in, so styling a bare-word card
+# from its scene sibling copied 宿's Kanji Notes onto 関東 (2026-12-28).
+WORD_SCOPED_FIELDS: frozenset[str] = frozenset({"Notes", "context", "Kanji Notes"})
 DEFAULT_SCENE_OPTIN_FIELDS: tuple[str, ...] = ()
 
 
@@ -425,6 +431,8 @@ def _fillable_and_payload(
     payload: list[tuple[str, str]] = []
     count = 0
     for fname in (*fill_fields, *optin_fields):
+        if fname in WORD_SCOPED_FIELDS:
+            continue
         if fname in never_copy or not is_empty(candidate.get(fname)):
             continue
         value = parent.get(fname)
