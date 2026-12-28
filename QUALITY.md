@@ -257,7 +257,15 @@ first, with the reason.
   pads token boundaries) is stripped on output
   (`normalize.strip_furigana_annotation_space`, applied to both
   `regenerate_furigana` output and the `Sentence (furigana)` repair pass);
-  base text, readings and `furigana_base_matches` are unaffected. Unreachable engine (headless, add-on missing) is reported once per
+  base text, readings and `furigana_base_matches` are unaffected. Literal
+  square-bracket spans in the Sentence (`[ハウワーゥ ]`,
+  `[、良いものを楽しみ ]`, `[TEL]`) are masked to engine-safe placeholders
+  before the reading engine and restored verbatim afterwards
+  (`normalize.mask_furigana_literal_brackets` /
+  `restore_furigana_literal_brackets`): MeCab would otherwise annotate kanji
+  inside the span, nesting brackets (`[、 良[よ]い… ]`) and failing the base
+  guard, leaving a stale foreign ruby in place (card 1767467621713).
+  Unreachable engine (headless, add-on missing) is reported once per
   run. The engine is the controller at `reading.mecab` inside the add-on
   package (its `__init__` imports the `reading` submodule; the package has no
   `mecab` attribute — looking only at the package silently disabled the whole

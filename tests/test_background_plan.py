@@ -316,6 +316,29 @@ def test_furigana_generator_does_not_cache_failures(controller, monkeypatch):
     assert attempts == ["あ", "あ"]
 
 
+def test_furigana_generator_masks_literal_brackets_around_engine(controller, monkeypatch):
+    # Real card 1767467621713: the sentence carries literal bracketed
+    # insertions. Japanese Support annotates kanji inside them, nesting
+    # brackets and failing Q-D11, so a stale foreign ruby survived. The
+    # generator must hide those spans from MeCab and restore them verbatim.
+    ci = controller
+    seen: list[str] = []
+
+    class BracketMecab:
+        def reading(self, text):
+            seen.append(text)
+            if "[" in text or "]" in text:
+                return ""  # engine mangles literal spans -> rejected upstream
+            return text
+
+    monkeypatch.setattr(ci, "_japanese_support_mecab", lambda: BracketMecab())
+    generate = ci.japanese_support_furigana_generator(_fake_col())
+    sentence = "あなたの妻 [ハウワーゥ ]は、自由に食べ [、良いものを楽しみ ]なさい。"
+    assert generate(sentence) == sentence
+    assert len(seen) == 1
+    assert "[" not in seen[0] and "]" not in seen[0]
+
+
 def test_morph_tokenizer_is_cached_per_text(controller, monkeypatch):
     # Q-P1: repeated spans/sentences are tokenized once per plan; empty
     # (failure-shaped) results are not cached and retry next call.

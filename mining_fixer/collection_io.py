@@ -42,7 +42,11 @@ from .applier import (
 from .batch import default_ops, select
 from .fieldconfig import MediaExistenceChecker
 from .matching import DAY_MS, MAX_WINDOW_MS, NoteRecord
-from .normalize import MorphToken
+from .normalize import (
+    MorphToken,
+    mask_furigana_literal_brackets,
+    restore_furigana_literal_brackets,
+)
 from .plan import (
     OP_ADD_TAGS,
     DetectionReport,
@@ -508,10 +512,12 @@ def japanese_support_furigana_generator(col):
         if cached is not None:
             return cached
         try:
-            out = mecab.reading(media_strip(sentence or ""))
+            masked, literals = mask_furigana_literal_brackets(media_strip(sentence or ""))
+            out = mecab.reading(masked)
         except Exception:
             return None
         if out:
+            out = restore_furigana_literal_brackets(out, literals)
             cache[sentence] = out
             return out
         return None

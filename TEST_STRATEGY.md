@@ -437,7 +437,15 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   (mid-string inserted hint/aside; bug 無口) with the junk-safe companion
   `test_regeneration_still_removes_punctuation_only_mining_junk_mid_ruby`,
   the latter proving a queued markup-only `bold_cloze_word` / noise
-  `repair_sentence` on `Sentence` does not switch the guard off) and
+  `repair_sentence` on `Sentence` does not switch the guard off),
+  literal bracket spans around the engine pinned by
+  `tests/test_normalize.py::test_furigana_literal_bracket_spans_are_masked_and_restored`
+  and `::test_furigana_base_matches_with_literal_bracket_spans_preserved`,
+  `tests/test_background_plan.py::test_furigana_generator_masks_literal_brackets_around_engine`,
+  and
+  `tests/test_plan.py::test_regeneration_accepts_literal_bracket_spans_in_the_sentence`
+  (card 1767467621713: nested brackets used to reject the regenerated ruby
+  and leave the foreign one in place) and
   `tests/test_batch.py` (the on-by-default
   `batch_regenerate_furigana` tier with its opt-out key). The engine
   itself is never faked into the suite's core paths: it

@@ -3545,6 +3545,24 @@ def test_regeneration_emits_a_checked_write_with_badges():
     assert write.badges == ("furigana-regenerated",)
 
 
+def test_regeneration_accepts_literal_bracket_spans_in_the_sentence():
+    # Literal brackets (translator insertions) stay in the ruby base; the
+    # generated value is accepted instead of leaving a stale foreign ruby.
+    sentence = "妻 [ハウワーゥ ]は、食べ [、良いものを楽しみ ]なさい。"
+    target = _regen_card(1, sentence, furigana="まちがった[よみ]")
+    generated = "妻[つま] [ハウワーゥ]は、 食[た]べ [、良いものを楽しみ]なさい。"
+    plan = build_plan(
+        [target],
+        REGEN_CFG,
+        scope_note_ids=[1],
+        furigana_generator=_generator(generated),
+    )
+    writes = [w for w in plan.writes if w.op == OP_REGENERATE_FURIGANA]
+    assert len(writes) == 1
+    assert writes[0].new_value == generated
+    assert writes[0].default_checked is True
+
+
 def test_regeneration_is_off_by_default():
     target = _regen_card(1, "見出しはこうニャ！", furigana="見出しはこうニャ！")
     plan = build_plan(
