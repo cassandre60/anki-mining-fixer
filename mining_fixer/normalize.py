@@ -341,20 +341,16 @@ def mask_furigana_literal_brackets(sentence: str) -> tuple[str, dict[str, str]]:
     :func:`restore_furigana_literal_brackets`. Pure; no spans returns the
     input unchanged and an empty map.
     """
-    if not sentence or "[" not in sentence or "]" not in sentence:
-        return sentence, {}
     used = set(sentence)
     next_cp = 0xE000
     literals: dict[str, str] = {}
     parts: list[str] = []
     last = 0
     for match in _FURIGANA_BRACKET_RE.finditer(sentence):
-        while next_cp <= 0xF8FF and chr(next_cp) in used:
-            next_cp += 1
-        if next_cp > 0xF8FF:
-            parts.append(sentence[last:])
-            return "".join(parts), literals
         placeholder = chr(next_cp)
+        while placeholder in used:
+            next_cp += 1
+            placeholder = chr(next_cp)
         next_cp += 1
         parts.append(sentence[last : match.start()])
         parts.append(placeholder)
@@ -371,8 +367,6 @@ def restore_furigana_literal_brackets(generated: str, literals: Mapping[str, str
     (the engine mangled it) simply disappears so the Q-D11 base check rejects
     the output instead of writing a corrupted ruby. Pure.
     """
-    if not generated or not literals:
-        return generated
     for placeholder, literal in literals.items():
         generated = generated.replace(placeholder, literal)
     return generated
