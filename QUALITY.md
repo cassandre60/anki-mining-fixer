@@ -823,6 +823,15 @@ first, with the reason.
   only, is badged `explicit-reference` on every row it sources, and still
   owes sentence containment and every other guard — only the distance is
   waived, by the user's own pointing, never by the planner's widening. The
+  fragment floor (`MIN_FRAGMENT_CHARS`) is waived the same way, for the
+  named parent only (owner report 2026-12-28, card 1798458745560: a bare
+  tested word mined alone — `関東`, 2 chars — could never identify its
+  scene, so naming 宿り did nothing): a sub-floor fragment whose whole
+  text is the tested word (`cloze-body`, or `Expression` on a card storing
+  no `cloze-*`) is checked against the named parent(s) only, never against
+  window parents; any other sub-floor fragment (including an empty one)
+  still matches nothing, and containment plus the expansion-anchor guards
+  still decide for that parent. The
   user may name the reference by Card ID, Note ID, or exact first-field
   (`Expression`) text; expression naming is accepted only when exactly one
   note of the configured note type matches, otherwise the match count is

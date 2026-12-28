@@ -1521,7 +1521,16 @@ below, never as silent scope creep inside a coding session.
   (`test_include_ids_bypass_window_but_not_containment`),
   `tests/test_plan.py` (`test_explicit_reference_bypasses_window_only`), and
   `tests/test_addon_load.py` for Card/Note-ID and Expression resolution,
-  ambiguity refusal and the exact first-field check.
+  ambiguity refusal and the exact first-field check. Owner report
+  2026-12-28 (card 1798458745560 関東, reference 宿り): a word mined alone
+  has a 2-char fragment below `MIN_FRAGMENT_CHARS`, so the named reference
+  matched nothing — the floor is now waived for named parents only when
+  the whole fragment is the tested word (sub-floor tested-word fragments
+  scan named parents, never the window; anything else sub-floor, empty
+  included, still matches nothing), pinned in
+  `test_sub_floor_tested_word_fragment_matches_only_a_named_reference`
+  and `test_explicit_reference_fills_a_two_char_word_fragment`, and
+  replay-verified on the two real records (4 checked writes).
 
 - **T76 — Bold Tier 1 locates a render-folded cloze-body (2026-12-26).** Card
   1787246517320 (note 1787246517317, 押し殺す) showed no front button although

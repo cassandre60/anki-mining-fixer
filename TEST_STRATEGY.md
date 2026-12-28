@@ -546,7 +546,19 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   the linear and indexed paths, and refuses a non-containing one) and
   `tests/test_plan.py` (`test_explicit_reference_bypasses_window_only`: no
   scene writes unnamed, checked `explicit-reference` fills named, the
-  reference never a target, a non-containing reference fills nothing).
+  reference never a target, a non-containing reference fills nothing). The
+  sub-floor waiver (owner report 2026-12-28, card 1798458745560) is pinned in
+  `tests/test_matching.py`
+  (`test_sub_floor_tested_word_fragment_matches_only_a_named_reference`: a
+  sub-3-char fragment that is exactly the tested word matches no unnamed
+  parent — window or far — and matches a containing named parent on both
+  paths, via cloze-body or Expression; a sub-floor fragment that is not
+  the tested word, and an empty fragment, match nothing — the pre-existing
+  `test_short_candidate_guard_rejects_forced_reference_even_in_index`
+  still pins the unnamed/not-the-word refusal) and `tests/test_plan.py`
+  (`test_explicit_reference_fills_a_two_char_word_fragment`: a 2-char
+  word-only fragment stays untouched unnamed, even inside the window, and
+  is completed checked from the named far reference).
   Reference resolution by Expression (first field) is pinned in
   `tests/test_addon_load.py`: a unique exact match resolves, zero matches
   and several matches are reported without guessing, an ASCII case-only
