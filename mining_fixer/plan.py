@@ -96,7 +96,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 31
+PLAN_VERSION = 32
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
