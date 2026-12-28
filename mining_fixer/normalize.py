@@ -24,7 +24,7 @@ import html
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 __all__ = [
@@ -46,6 +46,8 @@ __all__ = [
     "gloss_content_tokens",
     "gloss_adds_content_beyond",
     "strip_furigana_annotation_space",
+    "mask_furigana_literal_brackets",
+    "restore_furigana_literal_brackets",
     "word_key",
     "strip_renderable",
     "kana_fold",
@@ -323,6 +325,51 @@ def strip_furigana_annotation_space(furigana: str) -> str:
     is. Pure; idempotent.
     """
     return _FURIGANA_ANNOTATION_PADDING_RE.sub(lambda m: "[" + m.group(1) + "]", furigana or "")
+
+
+def mask_furigana_literal_brackets(sentence: str) -> tuple[str, dict[str, str]]:
+    """Swap each ``[...]`` span of a Sentence for an engine-safe placeholder.
+
+    The reading engine (Japanese Support's MeCab wrapper) annotates kanji
+    *inside* a literal sentence bracket span, producing nested brackets
+    (``[、 良[よ]いものを 楽[たの]しみ ]``) that the deck's ruby grammar and
+    :func:`furigana_base_matches` cannot parse — the ruby is then rejected
+    and a stale ruby survives. Literal spans (translator insertions such as
+    ``[ハウワーゥ ]``, source tags like ``[TEL]``) must pass through the
+    engine untouched: each is replaced by a private-use character absent
+    from the sentence, then restored verbatim by
+    :func:`restore_furigana_literal_brackets`. Pure; no spans returns the
+    input unchanged and an empty map.
+    """
+    used = set(sentence)
+    next_cp = 0xE000
+    literals: dict[str, str] = {}
+    parts: list[str] = []
+    last = 0
+    for match in _FURIGANA_BRACKET_RE.finditer(sentence):
+        placeholder = chr(next_cp)
+        while placeholder in used:
+            next_cp += 1
+            placeholder = chr(next_cp)
+        next_cp += 1
+        parts.append(sentence[last : match.start()])
+        parts.append(placeholder)
+        literals[placeholder] = match.group(0)
+        last = match.end()
+    parts.append(sentence[last:])
+    return "".join(parts), literals
+
+
+def restore_furigana_literal_brackets(generated: str, literals: Mapping[str, str]) -> str:
+    """Put literal ``[...]`` spans back after the reading engine ran.
+
+    Inverse of :func:`mask_furigana_literal_brackets`; a missing placeholder
+    (the engine mangled it) simply disappears so the Q-D11 base check rejects
+    the output instead of writing a corrupted ruby. Pure.
+    """
+    for placeholder, literal in literals.items():
+        generated = generated.replace(placeholder, literal)
+    return generated
 
 
 def reading_from_furigana(furigana: str) -> str | None:

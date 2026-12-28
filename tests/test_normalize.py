@@ -19,6 +19,7 @@ from mining_fixer.normalize import (
     kana_fold,
     layout_cleanliness,
     layout_strictly_cleaner,
+    mask_furigana_literal_brackets,
     norm_reading,
     norm_sentence,
     norm_sentence_match,
@@ -26,6 +27,7 @@ from mining_fixer.normalize import (
     port_overlapping_slice,
     reading_from_furigana,
     repair_sentence,
+    restore_furigana_literal_brackets,
     sentence_layout_key,
     slice_alignment_key,
     strip_furigana_annotation_space,
@@ -1154,6 +1156,32 @@ def test_strip_furigana_annotation_space_bug1():
     # idempotent
     once = strip_furigana_annotation_space("[ TV] 漢[ かん]")
     assert strip_furigana_annotation_space(once) == once == "[TV] 漢[かん]"
+
+
+def test_furigana_literal_bracket_spans_are_masked_and_restored():
+    # Literal bracket spans such as translator insertions must reach the
+    # reading engine as opaque placeholders, so it cannot build nested
+    # brackets inside them; restoring puts the exact spans back.
+    sentence = "あなたの妻 [ハウワーゥ ]は、自由に食べ [、良いものを楽しみ ]なさい。"
+    masked, literals = mask_furigana_literal_brackets(sentence)
+    assert "[" not in masked and "]" not in masked
+    assert len(literals) == 2
+    assert restore_furigana_literal_brackets(masked, literals) == sentence
+    assert mask_furigana_literal_brackets("括弧なし") == ("括弧なし", {})
+    assert restore_furigana_literal_brackets("生成", {}) == "生成"
+    # A sentence already carrying a private-use placeholder character must
+    # still round-trip: the masker skips characters already in the sentence.
+    with_pua = "\ue000 妻 [ハウワーゥ ]"
+    masked_pua, literals_pua = mask_furigana_literal_brackets(with_pua)
+    assert "\ue000" in masked_pua
+    assert restore_furigana_literal_brackets(masked_pua, literals_pua) == with_pua
+
+
+def test_furigana_base_matches_with_literal_bracket_spans_preserved():
+    sentence = "妻 [ハウワーゥ ]は、食べ [、良いものを楽しみ ]なさい。"
+    generated = "妻[つま] [ハウワーゥ ]は、 食[た]べ [、良いものを楽しみ ]なさい。"
+    assert furigana_base_matches(generated, sentence)
+    assert furigana_format_matches(generated, sentence)
 
 
 def test_sentence_layout_key_preserves_breaks_and_ignores_bold():
