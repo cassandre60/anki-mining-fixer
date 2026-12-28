@@ -1785,6 +1785,36 @@ def test_scene_completion_never_copies_word_scoped_lookup_fields():
         assert field_name not in touched, field_name
 
 
+def test_kanji_notes_are_never_scene_copied_even_when_opted_in():
+    # Owner report 2026-12-28: the dev-install config (meta.json) predated
+    # the 2026-12-17 decision and still listed Notes/context/Kanji Notes
+    # in scene_optin_fields, so styling 関東 from its scene sibling 宿り
+    # copied 宿's Kanji Notes onto the 関東 card (run log 13:15, 5 rows).
+    # The payload builder refuses Kanji Notes outright (a sibling's entry
+    # describes a different word's kanji): opting it in changes nothing,
+    # while the Notes/context escape hatch and the sentence-scoped
+    # completion still land.
+    from mining_fixer import settings_model as sm
+
+    cfg = {
+        **sm.packaged_defaults(),
+        "scene_optin_fields": ["Notes", "context", "Kanji Notes"],
+    }
+    parent_f = dict(PARENT.fields)
+    parent_f.update(
+        {
+            "Notes": "<div>word-specific note</div>",
+            "context": "extra scene line",
+            "Kanji Notes": "【境】１４画　土部　キョウ／ケイ／さかい",
+        }
+    )
+    p = rec(PARENT.note_id, parent_f, tags=("asbplayer", "yomitan"))
+    plan = build_plan([p, CHILD], cfg, scope_note_ids=[CHILD.note_id])
+    touched = {w.field for w in plan.writes if w.note_id == CHILD.note_id}
+    assert {"Sentence", "Sentence Audio", "Picture", "Notes", "context"} <= touched
+    assert "Kanji Notes" not in touched
+
+
 def test_a_translation_is_not_filled_from_a_longer_parent_sentence_the_card_keeps():
     # Owner report 2026-12-12 (続き, note 1730490184572): the card owns its
     # scene audio, so its sentence is never expanded onto the longer

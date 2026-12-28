@@ -448,7 +448,15 @@ first, with the reason.
    `Kanji Notes` is the dictionary entry for **that** word's kanji, so copying
    it writes another word's data (owner report 2026-12-17). The
    `scene_optin_fields` escape hatch ships empty
-   (`test_scene_completion_never_copies_word_scoped_lookup_fields`); a target
+   (`test_scene_completion_never_copies_word_scoped_lookup_fields`), and the
+   payload builder refuses `Kanji Notes` outright
+   (`matching.SCENE_NEVER_COPY_FIELDS`) even when a stale config lists it —
+   the owner's dev-install `meta.json` predated this decision and still
+   opted it in, so styling 関東 from 宿り copied 宿's Kanji Notes onto
+   it (run log 2026-12-28 13:15;
+   `test_kanji_notes_are_never_scene_copied_even_when_opted_in`). The
+   `Notes`/`context` opt-in mechanic stays (it ships off; its tests pin
+   it), but no config may write a sibling's `Kanji Notes`; a target
   whose sentence is neither
   the old fragment nor contained in the corrected sentence, or that was
   itself hand-edited in a conflicting way, is skipped with a reason; one

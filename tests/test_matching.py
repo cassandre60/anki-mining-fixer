@@ -256,6 +256,23 @@ def test_sub_floor_tested_word_fragment_matches_only_a_named_reference():
     assert _is_tested_word_fragment(by_cloze, "") is False
 
 
+def test_fillable_payload_refuses_kanji_notes_even_when_opted_in():
+    par = parent(700 * DAY_MS, "関東で こんなに降るのは10年ぶりです。")
+    par = replace(
+        par,
+        fields={
+            **par.fields,
+            "Kanji Notes": "宿 inn, place to sleep",
+            "Notes": "parent note",
+        },
+    )
+    cand = candidate(700 * DAY_MS + 1000, "関東")
+    _count, payload = _fillable_and_payload(cand, par, ("Kanji Notes", "Notes"))
+    fields = {fname for fname, _value in payload}
+    assert "Kanji Notes" not in fields
+    assert "Notes" in fields
+
+
 def test_min_length_floor_includes_a_parent_exactly_at_min_len():
     # The floor is inclusive for the parent's normalized sentence in both
     # the linear scan and the trigram index.
