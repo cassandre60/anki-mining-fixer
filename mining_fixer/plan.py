@@ -3013,7 +3013,7 @@ def _bold_context_anchored_sentence(
         and _is_morph_match(
             bold_clean,
             expr,
-            candidate.get("reading") or "",
+            candidate.get("reading"),
             morph_tokenizer,
             candidate.get("furigana"),
         )

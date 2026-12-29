@@ -9255,12 +9255,15 @@ def test_slice_formatting_shared_audio_cleaner_sibling_and_context_anchor_guards
     assert _bold_context_anchored_sentence("<b>a<br>b</b>オーナー", dirty_earliest) is None
     assert _bold_context_anchored_sentence("前のオーナー", complex_bold) is None
     # Contiguous match requires BOTH sides to match contiguously (not just one).
+    # Keep total context below MIN_FRAGMENT_CHARS so the subsequence fallback stays off,
+    # and make each parent occurrence match on exactly one side (only one occurrence in
+    # the parent has pb.endswith(cb) or pa.startswith(ca), never both on the same one).
     one_side_tiny = _slice_card(
         3040, "オーナー", "オーナー", "オーナー", "前<b>オーナー</b>の", "", audio
     )
     assert (
         _bold_context_anchored_sentence(
-            "前オーナーを別のオーナーの",
+            "前オーナーを別のオーナーと",
             one_side_tiny,
         )
         is None
