@@ -9219,10 +9219,17 @@ def test_slice_formatting_shared_audio_cleaner_sibling_and_context_anchor_guards
     )
     assert (
         _bold_context_anchored_sentence(
+            "前の会社の<br>途中<br>オーナーだ",
+            cand_no_after,
+        )
+        == "前の会社の<br>途中<br><b>オーナー</b>だ"
+    )
+    assert (
+        _bold_context_anchored_sentence(
             "前の会社の<br>途中<br>オーナーと真中オーナー",
             cand_no_after,
         )
-        == "前の会社の<br>途中<br><b>オーナー</b>と真中オーナー"
+        is None
     )
     # Complex bold on only one side is refused cleanly.
     assert _bold_context_anchored_sentence("<b>a<br>b</b>オーナー", dirty_earliest) is None
