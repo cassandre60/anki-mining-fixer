@@ -857,7 +857,13 @@ first, with the reason.
   plan meaning changes.
 - **Q-C4 — The preview is the truth (per-row dialog); the batch preview
   detects.** The per-row preview dialog shows exactly what the applier
-  writes: `build_plan` output is the only input to both. The batch dialog
+  writes for its (effective-identity closed) scope: `build_plan` output
+  is the only input to both. The one deliberate widening is the fixpoint
+  regrowth backstop (Q-A2): cards an identity cascade joins *during*
+  the Apply are fixed in the same run, still only with default-selected
+  rows and never a row the user unchecked (owner decision 2026-12-29 —
+  a preview that certifies a smaller world than the next run sees is
+  the misleading case Q-A2 forbids). The batch dialog
   is the deliberate exception (owner decision 2026-12-14, Q-C13): its
   preview only *detects* issues, and the exact plan is built at Fix time —
   the apply report, not the detection counts, is the exact record there.
@@ -1006,8 +1012,9 @@ first, with the reason.
   an `Expression` this run repairs joins its dictionary-form duplicates
   to the closed scope before the first pass (Q-A2 identity cascades,
   card 1726252908976, 2026-12-29). Later passes of one Apply re-plan
-  the *same* (closed) scope with both expansions off: the target set
-  never drifts after the preview was shown.
+  the *same* (closed) scope with both expansions off; the only drift is
+  the Q-A2 regrowth backstop, which adopts a fresh expansions-on scope
+  when this run's own writes joined new cards to it.
 - **Q-C13 — Batch preview detects; solving fires only on agree (owner
   decision 2026-12-14).** Opening the batch dialog runs
   `plan.detect_issues` over the selected notes' own fields only — pure,
@@ -1126,15 +1133,20 @@ first, with the reason.
   card, and the second click wrote 40 rows on 11 other cards. Scope
   expansion and the bounded word-mate fetch therefore use the identity the
   run leaves behind (`plan._effective_word_key`; furigana-base fetch
-  terms), so those duplicates are targets of the same Apply; and a
-  Reviewer click re-probes with both expansions on (fresh bounded fetch)
-  once its frozen-scope passes clear, applying anything found there in
-  the same run — its termination is judged in the world the next probe
-  will see. Verified by
+  terms), so those duplicates are targets of the same Apply; and every
+  user-facing Apply (Reviewer click, batch Fix, Browser preview Apply)
+  re-probes with both expansions on (fresh bounded fetch) once its
+  frozen-scope passes clear, applying anything found there in the same
+  run — its termination is judged in the world the next probe will see
+  (owner decision 2026-12-29: one Apply is the whole fix on every path;
+  the preview's scope is the effective-identity closure, and the
+  regrowth backstop covers what even that cannot foresee — rows the
+  user unchecked stay excluded). Verified by
   `test_inflected_root_joins_dictionary_duplicates_in_one_apply`,
   `test_dictionary_root_joins_inflected_duplicate_in_one_apply`,
-  `test_bounded_scope_records_fetch_furigana_base_word_mates` and
-  `test_reviewer_fixpoint_regrows_scope_until_fresh_probe_is_clean`.
+  `test_bounded_scope_records_fetch_furigana_base_word_mates`,
+  `test_reviewer_fixpoint_regrows_scope_until_fresh_probe_is_clean` and
+  `test_preview_and_batch_fixpoint_also_regrow`.
   Measured by
   `scripts/scene_audit.py` (class **F**),
   which mirrors that loop: apply the selection to a fixpoint, then re-plan it;

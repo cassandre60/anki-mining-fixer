@@ -1599,6 +1599,16 @@ below, never as silent scope creep inside a coding session.
   (all fail pre-fix). Scope/fetch only — no `PLAN_VERSION` bump, as with
   the Dec-26 closure.
 
+- **T81 — Regrowth backstop on every Apply path (owner decision
+  2026-12-29).** T80 gave the Reviewer click the expansions-on regrowth
+  probe; the Browser preview Apply (meta kind `preview`, now stamped by
+  `preview_dialog`) and the batch Fix (`kind: batch`) get it too, so no
+  Apply path can certify a smaller world than the next run sees and
+  offer the same card twice. Regrown rows remain default-selected only;
+  rows the user unchecked in the preview stay excluded. Pinned by
+  `test_preview_and_batch_fixpoint_also_regrow` in
+  `tests/test_apply_fixpoint.py`; QUALITY Q-A2/Q-C4/Q-C12 amended.
+
 ## Working agreements (from experience)
 
 - One user request = one workstream: finish, verify on a copy, commit, push,

@@ -1843,16 +1843,19 @@ def apply_plan_to_fixpoint(
     pass bound is hit, and merges the per-pass undo logs into one so Undo
     reverses the whole Apply.
 
-    A Reviewer click (``meta`` kind ``reviewer``) additionally regrows its
-    scope at the end: once the frozen-scope passes clear, the same roots
-    are re-probed with both expansions on and freshly fetched bounded
-    records — the world the next probe will see. Rows found there (a write
-    in this Apply changed a card's word/scene identity so new cards joined
-    the scope; card 1726252908976, 2026-12-29) are applied in the same run,
-    repeating until the expansions-on probe also finds nothing (QUALITY
-    Q-A2). The Browser preview keeps its frozen-scope promise (Q-C4); its
-    scope is computed with effective identities instead (see
-    ``plan._effective_word_key``).
+    Every user-facing Apply (``meta`` kinds ``reviewer``, ``batch`` and
+    ``preview``) additionally regrows its scope at the end: once the
+    frozen-scope passes clear, the same roots are re-probed with both
+    expansions on and freshly fetched bounded records — the world the
+    next probe will see. Rows found there (a write in this Apply changed
+    a card's word/scene identity so new cards joined the scope; card
+    1726252908976, 2026-12-29) are applied in the same run, repeating
+    until the expansions-on probe also finds nothing (QUALITY Q-A2;
+    owner decision 2026-12-29: one Apply is the whole fix on every path,
+    so the preview's scope is the effective-identity closure and the
+    regrowth backstop covers what even that cannot foresee — rows the
+    user unchecked stay excluded). Headless callers without a kind keep
+    the plain frozen-scope loop.
     """
     combined = BatchResult()
     log_paths: list[Path] = []
@@ -1873,9 +1876,9 @@ def apply_plan_to_fixpoint(
     # verification share it, so each referenced file is stat-ed at most once
     # (a media file cannot appear or vanish mid-Apply).
     media_checker = MediaExistenceChecker(_media_dir_of(col))
-    # Reviewer regrowth state (see docstring): a fresh expansions-on preview
+    # Regrowth state (see docstring): a fresh expansions-on preview
     # awaiting application, and how many regrowth rounds this Apply has run.
-    regrow_scope = str((meta or {}).get("kind") or "") == "reviewer"
+    regrow_scope = str((meta or {}).get("kind") or "") in ("reviewer", "batch", "preview")
     regrown_preview: Preview | None = None
     regrow_rounds = 0
     pass_index = 0
