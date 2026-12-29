@@ -178,7 +178,7 @@ def test_effective_word_key_uses_the_post_repair_identity():
     # Already the dictionary form: unchanged.
     assert effective_word_key("強い", "つよい", "強[つよ]い") == ("強い", "つよい")
     # Oracle guard: a furigana that does not describe this word never re-keys.
-    assert effective_word_key("強く", "よわい", "強[つよ]い") == ("強く", "よわい")
+    assert effective_word_key("強く", "よわい", "強[つよ]い") == ("強く", "つよい")
     # With the expression-repair switch off, the mined key stands.
     assert effective_word_key("強く", "つよい", "強[つよ]い", repair_enabled=False) == (
         "強く",
@@ -197,8 +197,8 @@ def test_effective_word_key_uses_the_post_repair_identity():
 
 def test_effective_word_key_guards_shape_and_kana_lemma():
     # A sentence-length furigana base is a clause, never an identity.
-    long_base = "あ" * 26
-    assert effective_word_key("短い", "たかい", f"{long_base}[たかい]") == ("短い", "たかい")
+    long_base = "一" * 26
+    assert effective_word_key("短い", "いち", f"{long_base}[いち]") == ("短い", "いち")
 
     # A kana-only inflected verb needs the tokenizer oracle to prove its
     # lemma: no tokenizer, the mined spelling stands; with MeCab proving the

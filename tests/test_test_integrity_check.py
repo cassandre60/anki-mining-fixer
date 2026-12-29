@@ -103,8 +103,8 @@ def test_markdown_mentioning_a_suppression_is_not_code():
 
 
 def _removed_test_diff():
-    return """--- a/tests/test_x.py
-+++ b/tests/test_x.py
+    return """--- a/tests/test_test_integrity_check.py
++++ b/tests/test_test_integrity_check.py
 @@ -10,2 +10,0 @@
 -def test_removed_thing():
 -    assert value == 1
