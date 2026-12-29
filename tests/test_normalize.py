@@ -189,10 +189,10 @@ def test_effective_word_key_uses_the_post_repair_identity():
     # A furigana base carrying sentence punctuation is a clause, not a word.
     assert effective_word_key("食べ", "たべ", "食べ、[たべ]") == ("食べ", "たべ")
     # Base exactly on the length cap (25) still qualifies; 26 does not.
-    cap = "あ" * 24 + "一"
-    over = "あ" * 25 + "一"
-    assert effective_word_key("あ" * 25, "か", f"{cap}[か]") == (cap, "か")
-    assert effective_word_key("あ" * 26, "か", f"{over}[か]") == ("あ" * 26, "か")
+    cap = "一" * 25
+    over = "一" * 26
+    assert effective_word_key("あ" * 25, "いち", f"{cap}[いち]") == (cap, "いち")
+    assert effective_word_key("あ" * 26, "いち", f"{over}[いち]") == ("あ" * 26, "いち")
 
 
 def test_effective_word_key_guards_shape_and_kana_lemma():
