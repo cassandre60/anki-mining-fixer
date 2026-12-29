@@ -2997,7 +2997,9 @@ def _bold_context_anchored_sentence(
     unambiguous occurrence is bolded — never guessed. Pure.
     """
     cand_sentence = candidate.get("Sentence") or ""
-    if _has_complex_bold_markup(cand_sentence) or _has_complex_bold_markup(parent_sentence):
+    if _has_complex_bold_markup(cand_sentence):
+        return None
+    if _has_complex_bold_markup(parent_sentence):
         return None
     bold_matches = list(_BOLD_RE.finditer(cand_sentence))
     if len(bold_matches) != 1:

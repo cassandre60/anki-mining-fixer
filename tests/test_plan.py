@@ -9231,9 +9231,69 @@ def test_slice_formatting_shared_audio_cleaner_sibling_and_context_anchor_guards
         )
         is None
     )
+    # Morph bold with morph_tokenizer=None does not raise/match; with morph_tokenizer,
+    # non-empty reading distinguishes from fallback and wrong bold stays rejected.
+    morph_only = _slice_card(
+        3038,
+        "慣れる",
+        "なれる",
+        "慣[な]れる",
+        "死体に<b>慣れてる</b>と慣れてる人",
+        "",
+        audio,
+    )
+    assert _bold_context_anchored_sentence("死体に慣れてると慣れてる人", morph_only) is None
+    assert (
+        _bold_context_anchored_sentence(
+            "死体に会社と慣れる",
+            foreign_bold,
+            morph_tokenizer=_glued_tokenizer,
+        )
+        is None
+    )
     # Complex bold on only one side is refused cleanly.
     assert _bold_context_anchored_sentence("<b>a<br>b</b>オーナー", dirty_earliest) is None
     assert _bold_context_anchored_sentence("前のオーナー", complex_bold) is None
+    # Contiguous match requires BOTH sides to match contiguously (not just one).
+    one_side_tiny = _slice_card(
+        3040, "オーナー", "オーナー", "オーナー", "前<b>オーナー</b>の", "", audio
+    )
+    assert (
+        _bold_context_anchored_sentence(
+            "前オーナーを別のオーナーの",
+            one_side_tiny,
+        )
+        is None
+    )
+
+    # Reading field passed to _is_morph_match when Expression alone has no match
+    # (alternate-kanji surface whose lemma != expr, matched by reading + shared kanji).
+    def alt_kanji_tokenizer(text):
+        if text == "日射し":
+            return [MorphToken("日射し", "名詞", "日射し", "ヒザシ")]
+        return []
+
+    alt_kanji_cand = _slice_card(
+        3041, "日差し", "ひざし", "日差[ひざ]し", "強い<b>日射し</b>と日射し", "", audio
+    )
+    assert (
+        _bold_context_anchored_sentence(
+            "（老人）強い日射しと日射しだ", alt_kanji_cand, morph_tokenizer=alt_kanji_tokenizer
+        )
+        == "（老人）強い<b>日射し</b>と日射しだ"
+    )
+    # Verify reading="" (falsy) fails for alternate-kanji when Expression alone can't match.
+    alt_kanji_no_reading = _slice_card(
+        3042, "日差し", "", "", "強い<b>日射し</b>と日射し", "", audio
+    )
+    assert (
+        _bold_context_anchored_sentence(
+            "（老人）強い日射しと日射しだ",
+            alt_kanji_no_reading,
+            morph_tokenizer=alt_kanji_tokenizer,
+        )
+        is None
+    )
     # Contiguous match works even when total context is below MIN_FRAGMENT_CHARS.
     tiny_ctx = _slice_card(
         3035, "オーナー", "オーナー", "オーナー", "前の<b>オーナー</b>の", "", audio
