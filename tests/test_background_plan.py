@@ -261,10 +261,23 @@ def test_bounded_scope_records_fetch_furigana_base_word_mates(controller, monkey
         notetype_id=42,
         fields={"Expression": "あ" * 24 + "く", "furigana": "あ" * 25, "Sentence": "あ"},
     )
+    # A wanted card whose furigana base exceeds the fetch-term length cap
+    # contributes only its mined Expression, and a wanted card with no
+    # usable furigana contributes no base term at all (never an empty one).
+    long_base = NoteRecord(
+        note_id=1_700_000_003_000,
+        notetype_id=42,
+        fields={"Expression": "短い", "furigana": "あ" * 26, "Sentence": "短い"},
+    )
+    empty_base = NoteRecord(
+        note_id=1_700_000_004_000,
+        notetype_id=42,
+        fields={"Expression": "空っぽ", "furigana": "", "Sentence": "空っぽ"},
+    )
     seen: dict = {}
 
     def between(col, deck_name, note_type_name, low, high):
-        return [wanted, exact_cap]
+        return [wanted, exact_cap, long_base, empty_base]
 
     def matching(col, deck_name, note_type_name, expressions):
         seen["expressions"] = set(expressions)
@@ -274,13 +287,26 @@ def test_bounded_scope_records_fetch_furigana_base_word_mates(controller, monkey
     monkeypatch.setattr(ci, "deck_records_matching_expressions", matching)
 
     records = ci._bounded_scope_records(
-        object(), {"window_days": 3}, "Deck", "Mining", [wanted.note_id, exact_cap.note_id]
+        object(),
+        {"window_days": 3},
+        "Deck",
+        "Mining",
+        [wanted.note_id, exact_cap.note_id, long_base.note_id, empty_base.note_id],
     )
 
-    assert seen["expressions"] == {"強く", "強い", "あ" * 24 + "く", "あ" * 25}
+    assert seen["expressions"] == {
+        "強く",
+        "強い",
+        "あ" * 24 + "く",
+        "あ" * 25,
+        "短い",
+        "空っぽ",
+    }
     assert [r.note_id for r in records] == [
         wanted.note_id,
         exact_cap.note_id,
+        long_base.note_id,
+        empty_base.note_id,
         neighbour.note_id,
     ]
 

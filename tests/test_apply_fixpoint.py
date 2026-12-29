@@ -630,11 +630,13 @@ def _wire_regrowth(ci, fresh_mode: str = "once"):
     ``"error"`` fails the fresh probe outright.
     """
 
-    state: dict = {"applied": [], "fresh_calls": 0}
+    state: dict = {"applied": [], "fresh_calls": 0, "fresh_kwargs": [], "scopes": []}
     new_row = types.SimpleNamespace(note_id=2, field="Definition")
 
     def plan_preview(col, cfg, scope_note_ids=None, **kwargs):
+        state["scopes"].append((bool(kwargs.get("expand_neighbours")), list(scope_note_ids or ())))
         if kwargs.get("expand_neighbours"):
+            state["fresh_kwargs"].append(dict(kwargs))
             state["fresh_calls"] += 1
             if fresh_mode == "error":
                 return types.SimpleNamespace(
@@ -683,6 +685,10 @@ def test_reviewer_fixpoint_regrows_scope_until_fresh_probe_is_clean(controller):
     assert state["fresh_calls"] == 2
     assert result.writes == 2
     assert result.problems == []
+    # The regrowth probe runs with BOTH expansions on, from the adopted scope.
+    assert len(state["fresh_kwargs"]) == 2
+    assert all(k.get("expand_definition_duplicates") for k in state["fresh_kwargs"])
+    assert (False, [1, 2]) in state["scopes"]
 
 
 def test_reviewer_regrowth_reports_the_residual_at_the_round_bound(controller):

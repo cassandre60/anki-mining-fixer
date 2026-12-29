@@ -4183,11 +4183,17 @@ def _effective_word_key(record: NoteRecord, cfg: dict) -> tuple[str, str] | None
     expression = strip_renderable(record.get("Expression") or "").strip()
     furigana = record.get("furigana")
     base = furigana_base(furigana)
-    if not base or base == expression:
+    if not base:
+        return key
+    if base == expression:
         return key
     derived = reading_from_furigana(furigana)
     reading = norm_reading(record.get("reading"))
-    if derived is None or not reading or derived != reading:
+    if derived is None:
+        return key
+    if not reading:
+        return key
+    if derived != reading:
         return key
     if not _expression_is_word_like(base):
         return key
