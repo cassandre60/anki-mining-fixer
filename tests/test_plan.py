@@ -9222,7 +9222,7 @@ def test_slice_formatting_shared_audio_cleaner_sibling_and_context_anchor_guards
     assert _bold_context_anchored_sentence("前のXオーナーとオーナー", short_ctx) is None
 
     # HTML attribute occurrences are skipped by _all_word_spans, and morph bold anchors.
-    assert _all_word_spans('<span title="オーナー">前のオーナー</span>', "オーナー") == [(24, 28)]
+    assert _all_word_spans('<span title="オーナー">前のオーナー</span>', "オーナー") == [(21, 25)]
     assert _all_word_spans("オーナー", "") == []
     morph_cand = _slice_card(
         3026,
