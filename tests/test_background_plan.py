@@ -234,6 +234,83 @@ def test_reviewer_preview_reads_bounded_bands_and_word_mates(controller, monkeyp
     assert seen["planned_kwargs"].get("expand_definition_duplicates", True) is True
 
 
+def test_bounded_scope_records_fetch_furigana_base_word_mates(controller, monkeypatch):
+    """Word-mate fetch terms include the dictionary form (Q-A2).
+
+    The reviewed card's mined Expression is the inflected surface form
+    強く； its furigana records 強い, the form this run's repair leaves
+    behind and the spelling its same-word duplicates carry (card
+    1726252908976, 2026-12-29). Fetching only the mined spelling left
+    those duplicates invisible until a second probe.
+    """
+    ci = controller
+    wanted = NoteRecord(
+        note_id=1_700_000_000_000,
+        notetype_id=42,
+        fields={"Expression": "強く", "furigana": "強[つよ]い", "Sentence": "強く"},
+    )
+    neighbour = NoteRecord(
+        note_id=1_700_000_001_000,
+        notetype_id=42,
+        fields={"Expression": "強い", "furigana": "強[つよ]い", "Sentence": "強い"},
+    )
+    # A wanted card whose furigana base sits exactly on the fetch-term
+    # length cap (MAX_EXPRESSION_CHARS): included, not excluded.
+    exact_cap = NoteRecord(
+        note_id=1_700_000_002_000,
+        notetype_id=42,
+        fields={"Expression": "あ" * 24 + "く", "furigana": "あ" * 25, "Sentence": "あ"},
+    )
+    # A wanted card whose furigana base exceeds the fetch-term length cap
+    # contributes only its mined Expression, and a wanted card with no
+    # usable furigana contributes no base term at all (never an empty one).
+    long_base = NoteRecord(
+        note_id=1_700_000_003_000,
+        notetype_id=42,
+        fields={"Expression": "短い", "furigana": "あ" * 26, "Sentence": "短い"},
+    )
+    empty_base = NoteRecord(
+        note_id=1_700_000_004_000,
+        notetype_id=42,
+        fields={"Expression": "空っぽ", "furigana": "", "Sentence": "空っぽ"},
+    )
+    seen: dict = {}
+
+    def between(col, deck_name, note_type_name, low, high):
+        return [wanted, exact_cap, long_base, empty_base]
+
+    def matching(col, deck_name, note_type_name, expressions):
+        seen["expressions"] = set(expressions)
+        return [wanted, neighbour]
+
+    monkeypatch.setattr(ci, "deck_records_between", between)
+    monkeypatch.setattr(ci, "deck_records_matching_expressions", matching)
+
+    records = ci._bounded_scope_records(
+        object(),
+        {"window_days": 3},
+        "Deck",
+        "Mining",
+        [wanted.note_id, exact_cap.note_id, long_base.note_id, empty_base.note_id],
+    )
+
+    assert seen["expressions"] == {
+        "強く",
+        "強い",
+        "あ" * 24 + "く",
+        "あ" * 25,
+        "短い",
+        "空っぽ",
+    }
+    assert [r.note_id for r in records] == [
+        wanted.note_id,
+        exact_cap.note_id,
+        long_base.note_id,
+        empty_base.note_id,
+        neighbour.note_id,
+    ]
+
+
 def test_reviewer_preview_reports_a_missing_deck(controller, monkeypatch):
     ci = controller
     monkeypatch.setattr(ci, "_bounded_scope_records", lambda *args: None)

@@ -44,10 +44,12 @@ from .fieldconfig import MediaExistenceChecker
 from .matching import DAY_MS, MAX_WINDOW_MS, NoteRecord
 from .normalize import (
     MorphToken,
+    furigana_base,
     mask_furigana_literal_brackets,
     restore_furigana_literal_brackets,
 )
 from .plan import (
+    MAX_EXPRESSION_CHARS,
     OP_ADD_TAGS,
     DetectionReport,
     Plan,
@@ -407,7 +409,13 @@ def _bounded_scope_records(
     can be mined at any time, so for small selections their records are
     fetched by Expression substring instead of loading the whole deck;
     a whole-deck selection's span covers everything anyway and the
-    fetch is skipped. Returns ``None`` when the deck/note type is missing.
+    fetch is skipped. Each wanted card contributes both its mined
+    ``Expression`` and the base its ``furigana`` records: this run may
+    repair the former into the latter (Q-D12), and word-mates mined under
+    the dictionary form carry only the base — fetching by the mined
+    spelling alone would leave them invisible until a second probe after
+    the repair (Q-A2; card 1726252908976, 2026-12-29). Returns ``None``
+    when the deck/note type is missing.
     """
     window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
     margin = REVIEWER_WINDOW_FACTOR * window_ms
@@ -418,7 +426,16 @@ def _bounded_scope_records(
     if loaded is None:
         return None
     wanted = set(ids)
-    expressions = {expr for r in loaded if r.note_id in wanted and (expr := r.get("Expression"))}
+    expressions: set[str] = set()
+    for record in loaded:
+        if record.note_id not in wanted:
+            continue
+        if expr := record.get("Expression"):
+            expressions.add(expr)
+        # The dictionary form this run's Expression repair would leave
+        # behind is a fetch term too (superset fetch; exact checks filter).
+        if (base := furigana_base(record.get("furigana"))) and len(base) <= MAX_EXPRESSION_CHARS:
+            expressions.add(base)
     if 0 < len(expressions) <= 300:
         mates = deck_records_matching_expressions(col, deck_name, note_type_name, expressions)
         if mates:
@@ -1825,6 +1842,17 @@ def apply_plan_to_fixpoint(
     it backs up once before the first real pass. It reports a residual if the
     pass bound is hit, and merges the per-pass undo logs into one so Undo
     reverses the whole Apply.
+
+    A Reviewer click (``meta`` kind ``reviewer``) additionally regrows its
+    scope at the end: once the frozen-scope passes clear, the same roots
+    are re-probed with both expansions on and freshly fetched bounded
+    records — the world the next probe will see. Rows found there (a write
+    in this Apply changed a card's word/scene identity so new cards joined
+    the scope; card 1726252908976, 2026-12-29) are applied in the same run,
+    repeating until the expansions-on probe also finds nothing (QUALITY
+    Q-A2). The Browser preview keeps its frozen-scope promise (Q-C4); its
+    scope is computed with effective identities instead (see
+    ``plan._effective_word_key``).
     """
     combined = BatchResult()
     log_paths: list[Path] = []
@@ -1845,16 +1873,31 @@ def apply_plan_to_fixpoint(
     # verification share it, so each referenced file is stat-ed at most once
     # (a media file cannot appear or vanish mid-Apply).
     media_checker = MediaExistenceChecker(_media_dir_of(col))
-    for pass_index in range(MAX_APPLY_PASSES):
+    # Reviewer regrowth state (see docstring): a fresh expansions-on preview
+    # awaiting application, and how many regrowth rounds this Apply has run.
+    regrow_scope = str((meta or {}).get("kind") or "") == "reviewer"
+    regrown_preview: Preview | None = None
+    regrow_rounds = 0
+    pass_index = 0
+    while pass_index < MAX_APPLY_PASSES:
         # Notes read while deciding this pass are current when it writes: no
         # write happens in between. Verification still re-reads on purpose.
         note_cache: dict[int, object] = {}
         if decision is None:
             if progress is not None:
                 progress.update(f"Planning fixes — pass {pass_index + 1}", 0, 0)
-            preview = _replan(
-                col, cfg, scope, records_by_id, media_checker, reference_note_ids=reference_note_ids
-            )
+            if regrown_preview is not None:
+                preview = regrown_preview
+                regrown_preview = None
+            else:
+                preview = _replan(
+                    col,
+                    cfg,
+                    scope,
+                    records_by_id,
+                    media_checker,
+                    reference_note_ids=reference_note_ids,
+                )
             if preview.plan is None or preview.error:
                 combined.problems.append(preview.error or "could not rebuild the plan")
                 break
@@ -1870,6 +1913,45 @@ def apply_plan_to_fixpoint(
             decision = build_batch_decision(col, preview.plan, rows, cfg, note_cache=note_cache)
             final_plan = preview.plan
         if not decision.row_count():
+            if regrow_scope and regrown_preview is None:
+                fresh = plan_preview(
+                    col,
+                    cfg,
+                    scope_note_ids=list(scope),
+                    media_checker=media_checker,
+                    expand_neighbours=True,
+                    expand_definition_duplicates=True,
+                    reference_note_ids=reference_note_ids,
+                )
+                fresh_plan = fresh.plan
+                if fresh.error or fresh_plan is None:
+                    combined.problems.append(fresh.error or "could not rebuild the plan")
+                else:
+                    fresh_rows = select(fresh_plan, default_ops(cfg)).rows
+                    if excluded_keys:
+                        fresh_rows = [
+                            w for w in fresh_rows if (w.note_id, w.field) not in excluded_keys
+                        ]
+                    if fresh_rows and regrow_rounds < MAX_APPLY_PASSES:
+                        # This Apply's own writes joined new cards to the
+                        # scope (identity cascade): adopt the fresh scope
+                        # and keep applying in the same run (Q-A2).
+                        regrow_rounds += 1
+                        regrown_preview = fresh
+                        scope = tuple(getattr(fresh, "scope", ()) or scope)
+                        fresh_records = getattr(fresh, "records_by_id", None)
+                        if fresh_records:
+                            records_by_id = dict(fresh_records)
+                        final_plan = fresh_plan
+                        decision = None
+                        pass_index = 0
+                        continue
+                    if fresh_rows:
+                        combined.problems.append(
+                            f"still {len(fresh_rows)} row(s) to write after "
+                            f"{MAX_APPLY_PASSES} regrowth passes — press Apply again"
+                        )
+                    final_plan = fresh_plan
             cleared = True
             break
         touched.update(getattr(decision, "touched_notes", ()) or ())
@@ -1923,6 +2005,7 @@ def apply_plan_to_fixpoint(
                 except Exception:
                     records_by_id.pop(nid, None)
         decision = None  # next pass plans again on the state this pass wrote
+        pass_index += 1
     if combined.cancelled:
         # A cancelled Apply leaves a partial but fully logged run. Merge the
         # pass logs so one Undo reverses what was written, and stop here: the

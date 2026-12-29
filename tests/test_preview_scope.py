@@ -481,6 +481,151 @@ def test_duplicate_of_a_neighbour_joins_the_same_apply(controller):
     assert "word-duplicate" in rows[0].badges
 
 
+# --- identity cascade (QUALITY Q-A2, card 1726252908976, 2026-12-29) -------
+#
+# Shape from the live log: the reviewed card's Expression is the inflected
+# surface form 強く; its own furigana records the dictionary form 強い, so
+# this run's repair rewrites it. Same-word duplicates mined under 強い sit
+# outside the reviewed card's window, and the duplicate's own same-line
+# neighbours sit near the duplicate. Grouping scope expansion by the
+# pre-repair spelling left the duplicates (and their neighbours) for a
+# second click on the same card — the floating button offered the fix
+# twice in a row. Expansion must group by the identity the run leaves
+# behind, in both directions.
+
+_IDENTITY_GLOSS = "<div>強さが大きいさま。</div>"
+
+
+def _identity_records(
+    *,
+    root_expression: str,
+    root_sentence: str,
+    dup_expression: str,
+    root_reading: str = "つよい",
+):
+    sent_dame = _CLOSURE_PLAIN.replace("（母）ダメよ", "（母）<b>ダメ</b>よ")
+    sent_niguruma = _CLOSURE_PLAIN.replace("今日は荷車を", "今日は<b>荷車</b>を")
+    return [
+        _closure_card(
+            _A_ID,
+            expression=root_expression,
+            reading=root_reading,
+            furigana="強[つよ]い",
+            definition=_IDENTITY_GLOSS,
+            notes="",
+            sentence=root_sentence,
+        ),
+        _closure_card(
+            _B_ID,
+            expression=dup_expression,
+            reading="つよい",
+            furigana="強[つよ]い",
+            definition="",
+            notes="",
+            sentence=_CLOSURE_PLAIN,
+        ),
+        _closure_card(
+            _D_ID,
+            expression="荷車",
+            reading="にぐるま",
+            furigana="荷車[にぐるま]",
+            definition="<div>車の一種で荷を載せる車。</div>",
+            notes=_CLOSURE_NOTES,
+            sentence=sent_niguruma,
+        ),
+        _closure_card(
+            _C_ID,
+            expression="駄目",
+            reading="だめ",
+            furigana="ダメ",
+            definition="<div>役に立たないこと。</div>",
+            notes="",
+            sentence=sent_dame,
+        ),
+    ]
+
+
+def _assert_identity_converges(controller, cfg, records, preview):
+    ci = controller
+    assert preview.error is None
+    assert preview.word_duplicates == (_B_ID,)
+    assert preview.neighbours == (_D_ID, _C_ID)
+    assert preview.scope == (_A_ID, _B_ID, _D_ID, _C_ID)
+
+    fixed = _fixpoint_over_scope(records, cfg, preview.scope)
+    by_id = {r.note_id: r for r in fixed}
+    assert by_id[_A_ID].get("Expression") == "強い"
+    assert by_id[_B_ID].get("Expression") == "強い"
+    assert by_id[_B_ID].get("Definition") == _IDENTITY_GLOSS
+    assert by_id[_C_ID].get("Notes") == _CLOSURE_NOTES
+
+    # Re-probing from the root (what the reviewer does after Fixed ✓) finds
+    # no new target and no selected row: one Apply was the whole fix.
+    for root in (_A_ID, _B_ID, _C_ID):
+        probe = ci.plan_preview(_Collection(), cfg, scope_note_ids=[root], records=fixed)
+        assert probe.error is None
+        assert set(probe.scope) <= set(preview.scope)
+        assert select(probe.plan, default_ops(cfg)).rows == ()
+
+
+def test_inflected_root_joins_dictionary_duplicates_in_one_apply(controller):
+    cfg = _closure_cfg()
+    records = _identity_records(
+        root_expression="強く",
+        root_sentence="<b>強く</b>",
+        dup_expression="強い",
+    )
+    preview = controller.plan_preview(_Collection(), cfg, scope_note_ids=[_A_ID], records=records)
+    writes = {(w.note_id, w.field): w for w in preview.plan.writes}
+    assert writes[(_A_ID, "Expression")].new_value == "強い"
+    _assert_identity_converges(controller, cfg, records, preview)
+
+
+def test_dictionary_root_joins_inflected_duplicate_in_one_apply(controller):
+    cfg = _closure_cfg()
+    records = _identity_records(
+        root_expression="強い",
+        root_sentence="<b>強い</b>",
+        dup_expression="強く",
+    )
+    preview = controller.plan_preview(_Collection(), cfg, scope_note_ids=[_A_ID], records=records)
+    _assert_identity_converges(controller, cfg, records, preview)
+
+
+def test_identity_grouping_requires_the_furigana_to_describe_this_word(controller):
+    # The root's reading field contradicts its furigana (つよい), so the
+    # Q-D12 oracle guard refuses the repair — and no identity change is
+    # owed, so the dictionary-form duplicate stays out of scope.
+    records = _identity_records(
+        root_expression="強く",
+        root_sentence="<b>強く</b>",
+        dup_expression="強い",
+        root_reading="よわい",
+    )
+    preview = controller.plan_preview(
+        _Collection(), _closure_cfg(), scope_note_ids=[_A_ID], records=records
+    )
+    assert preview.error is None
+    assert preview.scope == (_A_ID,)
+    assert not [w for w in preview.plan.writes if w.note_id == _B_ID]
+
+
+def test_identity_grouping_is_off_when_expression_repair_is_off(controller):
+    records = _identity_records(
+        root_expression="強く",
+        root_sentence="<b>強く</b>",
+        dup_expression="強い",
+    )
+    preview = controller.plan_preview(
+        _Collection(),
+        _closure_cfg(batch_repair_expression=False),
+        scope_note_ids=[_A_ID],
+        records=records,
+    )
+    assert preview.error is None
+    assert preview.scope == (_A_ID,)
+
+
 def test_scope_closure_never_promotes_a_named_reference(controller):
     ci = controller
     cfg = _closure_cfg()

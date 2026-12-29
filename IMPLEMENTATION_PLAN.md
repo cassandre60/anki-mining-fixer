@@ -1576,6 +1576,29 @@ below, never as silent scope creep inside a coding session.
   `test_morph_auxiliary_tail_accepts_uncontracted_and_aspectual_forms` in
   `tests/test_plan.py`.
 
+- **T80 — Identity cascades: one click fixes everything it joins
+  (owner report 2026-12-29, card 1726252908976).** The floating Reviewer
+  button fixed the reviewed card (13:37 run log: `Expression` 強く→強い,
+  bold, `Frequency`) and offered the fix again on the same card 55 seconds
+  later (13:38 log: 40 rows on 11 other cards, the reviewed card itself
+  untouched). Root cause: the repair changed the card's `word_key`, joining
+  same-word duplicates mined under the dictionary form that the first
+  probe could not fetch (word-mate fetch keyed on the mined spelling) or
+  band-reach — a write changing its own scope predicate, invisible to both
+  the pre-write closure (Q-C12) and the frozen-scope fixpoint passes.
+  Scope expansion now groups duplicates by post-repair identity
+  (`plan._effective_word_key`: furigana base when it differs, is word-like
+  and describes the word), the bounded word-mate fetch also terms on the
+  furigana base, and a Reviewer click regrows its scope at fixpoint end —
+  re-probing expansions-on with a fresh bounded fetch and applying what it
+  finds in the same run until that probe is clean (Q-A2). Pinned by
+  `test_inflected_root_joins_dictionary_duplicates_in_one_apply`,
+  `test_dictionary_root_joins_inflected_duplicate_in_one_apply`,
+  `test_bounded_scope_records_fetch_furigana_base_word_mates` and
+  `test_reviewer_fixpoint_regrows_scope_until_fresh_probe_is_clean`
+  (all fail pre-fix). Scope/fetch only — no `PLAN_VERSION` bump, as with
+  the Dec-26 closure.
+
 ## Working agreements (from experience)
 
 - One user request = one workstream: finish, verify on a copy, commit, push,

@@ -1001,7 +1001,11 @@ first, with the reason.
   Fixed ✓ (owner report 2026-12-26, card 1729105678019: neighbour
   1729105755553's `Notes` fillable only once B held the donor value).
   The newest-notes preview (no explicit selection) keeps the one-step
-  expansions of the selection itself. Later passes of one Apply re-plan
+  expansions of the selection itself. The duplicate expansion groups by
+  each card's post-repair word identity (`plan._effective_word_key`), so
+  an `Expression` this run repairs joins its dictionary-form duplicates
+  to the closed scope before the first pass (Q-A2 identity cascades,
+  card 1726252908976, 2026-12-29). Later passes of one Apply re-plan
   the *same* (closed) scope with both expansions off: the target set
   never drifts after the preview was shown.
 - **Q-C13 — Batch preview detects; solving fires only on agree (owner
@@ -1111,7 +1115,27 @@ first, with the reason.
   Apply *ended* in, not each intermediate pass: a problem an early pass
   reported but a later pass repaired is never in the report. A cross-run
   cascade (a card completed here becoming a source for a neighbour) is
-  therefore resolved **inside the same Apply**, never deferred. Measured by
+  therefore resolved **inside the same Apply**, never deferred.
+  **Identity cascades (owner report 2026-12-29, card 1726252908976, run logs
+  13:37/13:38):** a write can also change the predicate that put a card in
+  scope — repairing `Expression` 強く→強い changes the card's `word_key`,
+  joining same-word duplicates mined under the dictionary form that the
+  first probe could neither fetch (its word-mate fetch is keyed on the
+  mined spelling) nor band-reach, plus those duplicates' own neighbours.
+  The floating button then legitimately re-offered the fix on the same
+  card, and the second click wrote 40 rows on 11 other cards. Scope
+  expansion and the bounded word-mate fetch therefore use the identity the
+  run leaves behind (`plan._effective_word_key`; furigana-base fetch
+  terms), so those duplicates are targets of the same Apply; and a
+  Reviewer click re-probes with both expansions on (fresh bounded fetch)
+  once its frozen-scope passes clear, applying anything found there in
+  the same run — its termination is judged in the world the next probe
+  will see. Verified by
+  `test_inflected_root_joins_dictionary_duplicates_in_one_apply`,
+  `test_dictionary_root_joins_inflected_duplicate_in_one_apply`,
+  `test_bounded_scope_records_fetch_furigana_base_word_mates` and
+  `test_reviewer_fixpoint_regrows_scope_until_fresh_probe_is_clean`.
+  Measured by
   `scripts/scene_audit.py` (class **F**),
   which mirrors that loop: apply the selection to a fixpoint, then re-plan it;
   **the residual must be 0**. The 2026-11-17 measurement on the newest 300

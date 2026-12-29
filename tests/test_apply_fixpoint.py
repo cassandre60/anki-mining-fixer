@@ -618,6 +618,152 @@ def test_fixpoint_stops_on_cancel_and_merges_the_partial_run(controller, tmp_pat
     assert result.problems == []  # no "press Apply again" residual on a cancel
 
 
+def _wire_regrowth(ci, fresh_mode: str = "once"):
+    """Fakes where the expansions-on probe finds one extra round of work.
+
+    The frozen-scope replans always come back empty; the regrowth probe
+    (``expand_neighbours=True``) returns one row on its first call and
+    nothing on the second — the shape of an identity cascade (card
+    1726252908976, 2026-12-29): this run's writes joined a new card to the
+    scope, and the fresh probe is the first plan that can see it.
+    ``fresh_mode="always"`` never stops finding work (the round bound);
+    ``"error"`` fails the fresh probe outright.
+    """
+
+    state: dict = {"applied": [], "fresh_calls": 0, "fresh_kwargs": [], "scopes": []}
+    new_row = types.SimpleNamespace(note_id=2, field="Definition")
+
+    def plan_preview(col, cfg, scope_note_ids=None, **kwargs):
+        state["scopes"].append((bool(kwargs.get("expand_neighbours")), list(scope_note_ids or ())))
+        if kwargs.get("expand_neighbours"):
+            state["fresh_kwargs"].append(dict(kwargs))
+            state["fresh_calls"] += 1
+            if fresh_mode == "error":
+                return types.SimpleNamespace(
+                    plan=types.SimpleNamespace(rows=[]),
+                    error="boom",
+                    scope=(1, 2),
+                    records_by_id={},
+                )
+            rows = [new_row] if fresh_mode == "always" or state["fresh_calls"] == 1 else []
+            return types.SimpleNamespace(
+                plan=types.SimpleNamespace(rows=rows),
+                error=None,
+                scope=(1, 2),
+                records_by_id={},
+            )
+        return types.SimpleNamespace(plan=types.SimpleNamespace(rows=[]), error=None)
+
+    def apply_batch(col, decision, meta, *, take_backup=True, **kwargs):
+        state["applied"].append(take_backup)
+        return ci.BatchResult(writes=decision.row_count(), modified=1)
+
+    ci.plan_preview = plan_preview
+    ci.select = lambda plan, ops: types.SimpleNamespace(rows=list(plan.rows))
+    ci.build_batch_decision = lambda col, plan, rows, cfg, **kw: _Decision(len(rows))
+    ci.apply_batch = apply_batch
+    return state
+
+
+def test_reviewer_fixpoint_regrows_scope_until_fresh_probe_is_clean(controller):
+    ci = controller
+    state = _wire_regrowth(ci)
+
+    result = ci.apply_plan_to_fixpoint(
+        None,
+        {},
+        [1],
+        {"kind": "reviewer"},
+        first_decision=_Decision(1),
+        take_backup=False,
+    )
+
+    # Two writing passes (the previewed row, then the regrown row), the
+    # regrowth probe consulted twice (finds work, then confirms clean),
+    # and no residual left for a second click.
+    assert len(state["applied"]) == 2
+    assert state["fresh_calls"] == 2
+    assert result.writes == 2
+    assert result.problems == []
+    # The regrowth probe runs with BOTH expansions on, from the adopted scope.
+    assert len(state["fresh_kwargs"]) == 2
+    assert all(k.get("expand_definition_duplicates") for k in state["fresh_kwargs"])
+    assert (False, [1, 2]) in state["scopes"]
+
+
+def test_reviewer_regrowth_reports_the_residual_at_the_round_bound(controller):
+    ci = controller
+    state = _wire_regrowth(ci, fresh_mode="always")
+
+    result = ci.apply_plan_to_fixpoint(
+        None,
+        {},
+        [1],
+        {"kind": "reviewer"},
+        first_decision=_Decision(1),
+        take_backup=False,
+    )
+
+    # The previewed pass plus MAX_APPLY_PASSES regrowth rounds write; the
+    # next fresh probe's row is reported, never silently left behind.
+    assert len(state["applied"]) == 1 + ci.MAX_APPLY_PASSES
+    assert state["fresh_calls"] == 1 + ci.MAX_APPLY_PASSES
+    assert result.writes == 1 + ci.MAX_APPLY_PASSES
+    assert any("regrowth passes" in problem for problem in result.problems)
+
+
+def test_reviewer_regrowth_surfaces_a_fresh_probe_error(controller):
+    ci = controller
+    state = _wire_regrowth(ci, fresh_mode="error")
+
+    result = ci.apply_plan_to_fixpoint(
+        None,
+        {},
+        [1],
+        {"kind": "reviewer"},
+        first_decision=_Decision(1),
+        take_backup=False,
+    )
+
+    assert len(state["applied"]) == 1  # only the previewed pass wrote
+    assert state["fresh_calls"] == 1
+    assert result.problems == ["boom"]
+
+
+def test_reviewer_regrowth_never_writes_an_excluded_row(controller):
+    ci = controller
+    state = _wire_regrowth(ci)
+
+    result = ci.apply_plan_to_fixpoint(
+        None,
+        {},
+        [1],
+        {"kind": "reviewer"},
+        first_decision=_Decision(1),
+        take_backup=False,
+        excluded_keys=frozenset({(2, "Definition")}),
+    )
+
+    assert len(state["applied"]) == 1
+    assert state["fresh_calls"] == 1
+    assert result.writes == 1
+    assert result.problems == []
+
+
+def test_non_reviewer_fixpoint_keeps_its_frozen_scope(controller):
+    ci = controller
+    state = _wire_regrowth(ci)
+
+    result = ci.apply_plan_to_fixpoint(
+        None, {}, [1], {}, first_decision=_Decision(1), take_backup=False
+    )
+
+    assert len(state["applied"]) == 1
+    assert state["fresh_calls"] == 0  # no regrowth probe outside the reviewer
+    assert result.writes == 1
+    assert result.problems == []
+
+
 def test_progress_is_a_noop_without_anki(controller):
     # The test stub's mw has no ``progress``; every call must be a guarded no-op.
     progress = controller.MiningApplyProgress(None)
