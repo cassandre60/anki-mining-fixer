@@ -460,6 +460,11 @@ def _mate_terms(records: Iterable[NoteRecord], ids: set[int]) -> set[str]:
     return terms
 
 
+def _within_mate_term_cap(terms: AbstractSet[str]) -> bool:
+    """Whether the targeted word-mate fetch accepts this term set."""
+    return 0 < len(terms) <= 300
+
+
 def _bounded_scope_records(
     col,
     cfg: dict,
@@ -513,7 +518,7 @@ def _bounded_scope_records(
         )
         additions: list[NoteRecord] = []
         terms = _mate_terms(loaded, set(scope_now))
-        if 0 < len(terms) <= 300:
+        if _within_mate_term_cap(terms):
             mates = deck_records_matching_expressions(col, deck_name, note_type_name, terms)
             for record in mates or []:
                 if record.note_id not in present:
@@ -1966,7 +1971,7 @@ def _fetch_growth_into(
     for record in fetched or []:
         records_by_id.setdefault(record.note_id, record)
     terms = _mate_terms(records_by_id.values(), set(grown_scope))
-    if 0 < len(terms) <= 300:
+    if _within_mate_term_cap(terms):
         mates = deck_records_matching_expressions(col, deck_name, note_type_name, terms)
         for record in mates or []:
             records_by_id.setdefault(record.note_id, record)
@@ -2104,7 +2109,6 @@ def apply_plan_to_fixpoint(
                     f"still {len(added)} card(s) joined the scope after "
                     f"{MAX_APPLY_PASSES} growth passes — press Apply again"
                 )
-                cleared = True
                 break
             growth_rounds += 1
             _fetch_growth_into(col, cfg, grown_scope, added, snapshot)

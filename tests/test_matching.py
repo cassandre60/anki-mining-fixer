@@ -364,6 +364,19 @@ def test_word_groups_reading_only_not_merged():
     assert len(groups[("氏", "し")]) == 1
 
 
+def test_word_groups_use_post_repair_word_identity():
+    inflected = rec(
+        1, {**BASE, "Expression": "強く", "reading": "つよい", "furigana": "強[つよ]い"}
+    )
+    dictionary = rec(
+        2, {**BASE, "Expression": "強い", "reading": "つよい", "furigana": "強[つよ]い"}
+    )
+    groups = word_groups([inflected, dictionary])
+    assert len(groups[("強い", "つよい")]) == 2
+    raw_groups = word_groups([inflected, dictionary], repair_enabled=False)
+    assert ("強く", "つよい") in raw_groups and ("強い", "つよい") in raw_groups
+
+
 def test_word_groups_furigana_fallback():
     r1 = rec(1, {**BASE, "Expression": "診察", "reading": "", "furigana": "診察[しんさつ]"})
     r2 = rec(2, {**BASE, "Expression": "診察", "reading": "しんさつ"})

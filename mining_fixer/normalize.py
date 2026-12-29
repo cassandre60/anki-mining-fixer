@@ -453,7 +453,6 @@ _KANJI_HINT_RE = re.compile(r"[㐀-䶿一-鿿]")
 #: keeping full sentences out.
 MAX_EXPRESSION_CHARS = 25
 _CLAUSE_PUNCT_RE = re.compile(r"[。、，．,.!?！？…]")
-_KATAKANA_WORD_RE = re.compile(r"^[ァ-ヴー・]+$")
 _CLAUSE_ENDINGS_RE = re.compile(
     r"(?:たいかな|ようになりたい|かもしれない|だろう|でしょうか|ですね|ですよ)$"
 )
@@ -489,12 +488,8 @@ def expression_is_word_like(
                 )
                 if has_clause_particles:
                     return False
-                if all(tok.pos in ("名詞", "接頭詞", "接尾辞", "記号") for tok in tokens):
-                    return len(text) <= MAX_EXPRESSION_CHARS
         except Exception:
             pass
-    if _KATAKANA_WORD_RE.match(text):
-        return len(text) <= MAX_EXPRESSION_CHARS
     return len(text) <= MAX_EXPRESSION_CHARS
 
 

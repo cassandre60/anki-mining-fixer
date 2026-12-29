@@ -19,7 +19,11 @@ from test_golden_scene import CHILD, PARENT
 
 from mining_fixer.batch import default_ops, select
 from mining_fixer.matching import DAY_MS, NoteRecord
-from mining_fixer.plan import PreparedSources, build_plan
+from mining_fixer.plan import (
+    PreparedSources,
+    build_plan,
+    expand_scope_with_definition_duplicates,
+)
 
 DEFINITION = (
     "人と人を結ぶ、人力を超えた不思議な力。"
@@ -836,3 +840,41 @@ def test_newest_preview_keeps_one_step_expansions(controller):
     assert ref_duplicate.neighbours == (neighbour_id,)
     assert ref_duplicate.word_duplicates == ()
     assert duplicate_id not in ref_duplicate.scope
+
+
+def test_duplicate_expansion_without_sources_uses_post_repair_identity():
+    root_id, duplicate_id = 1_700_000_000_000, 1_700_001_000_000
+    records = [
+        NoteRecord(
+            note_id=root_id,
+            notetype_id=1,
+            fields={
+                "Expression": "強く",
+                "reading": "つよい",
+                "furigana": "強[つよ]い",
+                "Definition": "<div>強さが大きいさま。</div>",
+                "Extended definition": "",
+            },
+        ),
+        NoteRecord(
+            note_id=duplicate_id,
+            notetype_id=1,
+            fields={
+                "Expression": "強い",
+                "reading": "つよい",
+                "furigana": "強[つよ]い",
+                "Definition": "",
+                "Extended definition": "",
+            },
+        ),
+    ]
+    # batch_repair_expression defaults on: the inflected root joins its
+    # dictionary-form duplicate even with no prepared sources.
+    assert expand_scope_with_definition_duplicates(
+        records, {"batch_copy_definition": True}, [root_id]
+    ) == [root_id, duplicate_id]
+    assert expand_scope_with_definition_duplicates(
+        records,
+        {"batch_copy_definition": True, "batch_repair_expression": False},
+        [root_id],
+    ) == [root_id]

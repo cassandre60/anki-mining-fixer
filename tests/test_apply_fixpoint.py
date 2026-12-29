@@ -654,10 +654,11 @@ def _wire_growth(ci, records):
 
     from mining_fixer.plan import build_plan
 
-    state: dict = {"plans": 0, "rows": []}
+    state: dict = {"plans": 0, "rows": [], "scopes": []}
 
     def plan_preview(col, cfg, scope_note_ids=None, records=None, **kwargs):
         state["plans"] += 1
+        state["scopes"].append(list(scope_note_ids or ()))
         values = list(records.values()) if isinstance(records, dict) else list(records or [])
         plan = build_plan(values, cfg, scope_note_ids=list(scope_note_ids or ()))
         return types.SimpleNamespace(
@@ -764,9 +765,13 @@ def test_fixpoint_grows_scope_when_this_applys_writes_make_a_card_fillable(contr
 def test_fixpoint_growth_terminates_when_nothing_grows(controller):
     ci = controller
     root_id, duplicate_id, records = _identity_cascade_records()
-    ci.plan_preview = lambda col, cfg, scope_note_ids=None, **kwargs: types.SimpleNamespace(
-        plan=types.SimpleNamespace(rows=[]), error=None
-    )
+    plans: list[bool] = []
+
+    def plan_preview(col, cfg, scope_note_ids=None, **kwargs):
+        plans.append(True)
+        return types.SimpleNamespace(plan=types.SimpleNamespace(rows=[]), error=None)
+
+    ci.plan_preview = plan_preview
     ci.select = lambda plan, ops: types.SimpleNamespace(rows=[])
     ci.build_batch_decision = lambda col, plan, rows, cfg, **kw: types.SimpleNamespace(
         row_count=lambda: 0

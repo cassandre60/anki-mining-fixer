@@ -9,6 +9,7 @@ from mining_fixer.normalize import (
     contains_speaker_tag,
     detect_inline_readings,
     effective_word_key,
+    expression_is_word_like,
     extract_formatted_ruby_slice,
     extract_formatted_slice,
     furigana_base,
@@ -164,6 +165,29 @@ def test_word_key():
     assert word_key("", "しんさつ") is None
 
 
+def test_expression_is_word_like_rejects_clauses_and_whitespace():
+    assert expression_is_word_like("") is False
+    assert expression_is_word_like("   ") is False
+    assert expression_is_word_like("食べ る") is False
+    assert expression_is_word_like("食べる。") is False
+    assert expression_is_word_like("食べたいかな") is False
+    # Length cap boundary: 25 accepted, 26 rejected.
+    assert expression_is_word_like("あ" * 25) is True
+    assert expression_is_word_like("あ" * 26) is False
+    # The morph oracle rejects clause particles; a noun token does not
+    # misread a surface particle character as a clause.
+    particle = [MorphToken(surface="は", pos="助詞", lemma="は", reading="は")]
+    assert expression_is_word_like("は", lambda _text: particle) is False
+    noun = [MorphToken(surface="は", pos="名詞", lemma="は", reading="は")]
+    assert expression_is_word_like("は", lambda _text: noun) is True
+
+    # A raising or empty tokenizer falls back to the plain shape gate.
+    def raising(_text):
+        raise RuntimeError("no engine")
+
+    assert expression_is_word_like("食べ", raising) is True
+
+
 def test_effective_word_key_uses_the_post_repair_identity():
     """A mined inflected spelling groups under the dictionary form its
     furigana records — the identity this run's repair leaves behind
@@ -221,6 +245,49 @@ def test_effective_word_key_guards_shape_and_kana_lemma():
     assert morphological_lemma_normalization("くたばって", "くたばる", None) is False
 
 
+def test_morphological_lemma_normalization_rejects_bad_oracles():
+    base_tokens = [
+        MorphToken(surface="くたばっ", pos="動詞", lemma="くたばる", reading="くたばっ"),
+        MorphToken(surface="て", pos="助詞", lemma="て", reading="て"),
+    ]
+    assert morphological_lemma_normalization("", "くたばる", None) is False
+    assert morphological_lemma_normalization("くたばって", "", None) is False
+    assert (
+        morphological_lemma_normalization("くたばる", "くたばる", lambda _t: base_tokens) is False
+    )
+    assert morphological_lemma_normalization("くたばって", "くたばる", lambda _t: []) is False
+    assert (
+        morphological_lemma_normalization(
+            "くたばって", "くたばる", lambda _t: [MorphToken("くたばって", "名詞", "x", "x")]
+        )
+        is False
+    )
+
+    def raising(_text):
+        raise RuntimeError("engine down")
+
+    assert morphological_lemma_normalization("くたばって", "くたばる", raising) is False
+    # Token surfaces must spell the expression.
+    assert (
+        morphological_lemma_normalization(
+            "くたばって",
+            "くたばる",
+            lambda _t: [MorphToken("く", "動詞", "くたばる", "く")],
+        )
+        is False
+    )
+    # Empty lemma with a base that normalizes to an empty reading: the
+    # bool(lemma) guard still rejects it.
+    assert (
+        morphological_lemma_normalization(
+            "くたばって",
+            " ",
+            lambda _t: [MorphToken("くたばって", "動詞", "", "")],
+        )
+        is False
+    )
+
+
 def test_completes_or_normalizes_expression_refuses_non_shapes():
     assert completes_or_normalizes_expression("ひと握り", "一握り") == (True, "completion")
     assert completes_or_normalizes_expression("倍にして", "倍にする") == (True, "normalization")
@@ -229,6 +296,10 @@ def test_completes_or_normalizes_expression_refuses_non_shapes():
     assert completes_or_normalizes_expression("美味い", "上手い") == (False, "")
     # Same kanji set and first character, different order: still refused.
     assert completes_or_normalizes_expression("花火水", "花水火") == (False, "")
+    # Empty expression/base and differing initial kana are refused.
+    assert completes_or_normalizes_expression("", "") == (False, "")
+    assert completes_or_normalizes_expression("火", "") == (False, "")
+    assert completes_or_normalizes_expression("あ花", "い花") == (False, "")
 
 
 # --- repair_sentence (bulk-fix dimension 2) ---------------------------------
