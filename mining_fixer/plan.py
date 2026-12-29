@@ -3048,8 +3048,8 @@ def _bold_context_anchored_sentence(
         subseq = [
             (start, end)
             for start, end, pb, pa in entries
-            if (not cb or is_ordered_subsequence(cb, pb))
-            and (not ca or is_ordered_subsequence(ca, pa))
+            if (not cb or pb == cb or is_ordered_subsequence(cb, pb))
+            and (not ca or pa == ca or is_ordered_subsequence(ca, pa))
         ]
         if len(subseq) == 1:
             start, end = subseq[0]
