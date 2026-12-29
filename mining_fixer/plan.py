@@ -439,10 +439,7 @@ def _shared_audio_matches(
                 best_score = min(score for score, _item in scored)
                 cleanest = [item for score, item in scored if score == best_score]
                 if len({item[2] for item in cleanest}) == 1:
-                    chosen = min(
-                        cleanest,
-                        key=lambda item: (-item[0].mod, item[1], item[0].note_id),
-                    )
+                    chosen = max(cleanest, key=lambda item: item[0].mod)
         if chosen is not None:
             parent, gap_ms, _layout = chosen
             matches.append(

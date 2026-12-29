@@ -9177,6 +9177,78 @@ def test_slice_formatting_shared_audio_cleaner_sibling_and_context_anchor_guards
     assert _bold_context_anchored_sentence(inserted_line_parent, cand_with_after) == (
         "前の<b>オーナー</b>の<br>追加されたセリフです<br>会社が倒産して真中オーナーに売った"
     )
+    # Leading inserted line with empty-before vs non-empty-after, and empty-after context.
+    assert (
+        _bold_context_anchored_sentence(
+            "冒頭追加の台詞<br>前のオーナーの会社が倒産して<br>真中オーナー",
+            cand_with_after,
+        )
+        == "冒頭追加の台詞<br>前の<b>オーナー</b>の会社が倒産して<br>真中オーナー"
+    )
+    cand_no_before = _slice_card(
+        3027,
+        "オーナー",
+        "オーナー",
+        "オーナー",
+        "<b>オーナー</b>の会社が倒産して",
+        "",
+        audio,
+    )
+    assert (
+        _bold_context_anchored_sentence(
+            "冒頭追加<br>オーナーの会社が倒産して真中オーナー",
+            cand_no_before,
+        )
+        == "冒頭追加<br><b>オーナー</b>の会社が倒産して真中オーナー"
+    )
+    assert (
+        _bold_context_anchored_sentence(
+            "冒頭追加<br>前のオーナーの<br>途中追加<br>会社が倒産して真中オーナー",
+            cand_with_after,
+        )
+        == "冒頭追加<br>前の<b>オーナー</b>の<br>途中追加<br>会社が倒産して真中オーナー"
+    )
+    cand_no_after = _slice_card(
+        3028,
+        "オーナー",
+        "オーナー",
+        "オーナー",
+        "前の会社の<b>オーナー</b>",
+        "",
+        audio,
+    )
+    assert (
+        _bold_context_anchored_sentence(
+            "前の会社の<br>途中<br>オーナーと真中オーナー",
+            cand_no_after,
+        )
+        == "前の会社の<br>途中<br><b>オーナー</b>と真中オーナー"
+    )
+    # Complex bold on only one side is refused cleanly.
+    assert _bold_context_anchored_sentence("<b>a<br>b</b>オーナー", dirty_earliest) is None
+    assert _bold_context_anchored_sentence("前のオーナー", complex_bold) is None
+    # Contiguous match works even when total context is below MIN_FRAGMENT_CHARS.
+    tiny_ctx = _slice_card(
+        3035, "オーナー", "オーナー", "オーナー", "前の<b>オーナー</b>の", "", audio
+    )
+    assert (
+        _bold_context_anchored_sentence("前のオーナーの真中オーナー", tiny_ctx)
+        == "前の<b>オーナー</b>の真中オーナー"
+    )
+    # Morph bold works even when only morph_tokenizer identifies it (not in known spellings).
+    # Also verify exact MIN_FRAGMENT_CHARS boundary (length 3 context enters subsequence fallback).
+    exact_min_ctx = _slice_card(
+        3036, "オーナー", "オーナー", "オーナー", "前の<b>オーナー</b>の", "", audio
+    )
+    assert (
+        _bold_context_anchored_sentence("前の<br>間<br>オーナーの真中オーナー", exact_min_ctx)
+        == "前の<br>間<br><b>オーナー</b>の真中オーナー"
+    )
+    # When one side is empty and the other is below MIN_FRAGMENT_CHARS, subsequence stays off.
+    short_only_before = _slice_card(
+        3037, "オーナー", "オーナー", "オーナー", "前の<b>オーナー</b>", "", audio
+    )
+    assert _bold_context_anchored_sentence("前の間オーナー真中オーナー", short_only_before) is None
     assert (
         _bold_context_anchored_sentence("前のオーナー会社と前のオーナー会社", cand_with_after)
         is None
