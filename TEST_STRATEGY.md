@@ -394,7 +394,8 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   (`test_inflected_root_joins_dictionary_duplicates_in_one_apply`,
   `test_dictionary_root_joins_inflected_duplicate_in_one_apply` in
   `tests/test_preview_scope.py`, the furigana-base fetch terms in
-  `tests/test_background_plan.py`, and the reviewer regrowth rounds in
+  `tests/test_background_plan.py`, and the regrowth rounds (reviewer,
+  preview and batch kinds) in
   `tests/test_apply_fixpoint.py` — owner report 2026-12-29, card
   1726252908976), and in the
   property tests (re-running a plan is a no-op); the audit

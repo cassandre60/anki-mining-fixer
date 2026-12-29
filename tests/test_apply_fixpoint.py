@@ -750,6 +750,26 @@ def test_reviewer_regrowth_never_writes_an_excluded_row(controller):
     assert result.problems == []
 
 
+def test_preview_and_batch_fixpoint_also_regrow(controller):
+    ci = controller
+    for kind in ("preview", "batch"):
+        state = _wire_regrowth(ci)
+
+        result = ci.apply_plan_to_fixpoint(
+            None,
+            {},
+            [1],
+            {"kind": kind},
+            first_decision=_Decision(1),
+            take_backup=False,
+        )
+
+        assert len(state["applied"]) == 2
+        assert state["fresh_calls"] == 2
+        assert result.writes == 2
+        assert result.problems == []
+
+
 def test_non_reviewer_fixpoint_keeps_its_frozen_scope(controller):
     ci = controller
     state = _wire_regrowth(ci)
