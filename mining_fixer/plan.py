@@ -51,6 +51,7 @@ from .normalize import (
     MorphToken,
     contains_speaker_tag,
     detect_inline_readings,
+    effective_word_key,
     extract_formatted_ruby_slice,
     extract_formatted_slice,
     furigana_base,
@@ -76,8 +77,10 @@ from .normalize import (
     strip_slice_speaker_markers,
     strip_trailing_self_overlap,
     trim_definition_line_breaks,
-    word_key,
 )
+from .normalize import completes_or_normalizes_expression as _completes_or_normalizes_expression
+from .normalize import expression_is_word_like as _expression_is_word_like
+from .normalize import morphological_lemma_normalization as _morphological_lemma_normalization
 
 __all__ = [
     "ACTIONABLE_CATEGORIES",
@@ -669,60 +672,6 @@ def _has_complex_bold_markup(text: str) -> bool:
     non-simple bold markup alone. Pure.
     """
     return len(_OPEN_BOLD_RE.findall(text)) != len(_BOLD_RE.findall(text))
-
-
-#: Conservative word-vs-clause gate for expression-derived bold repair
-#: (QUALITY Q-D3). The honest oracle is MeCab tokenization of the Expression
-#: (BULK_FIX.md dimension 6); until then a clause-like Expression is
-#: reported, never bolded — a false skip loses nothing, a wrong bold hides
-#: An Expression must look like a word, not a clause: whitespace or sentence
-#: punctuation reject it immediately; length is capped to protect
-#: the sentence's structure while allowing legitimate long compound words.
-MAX_EXPRESSION_CHARS = 25
-_CLAUSE_PUNCT_RE = re.compile(r"[。、，．,.!?！？…]")
-_KATAKANA_WORD_RE = re.compile(r"^[ァ-ヴー・]+$")
-_CLAUSE_ENDINGS_RE = re.compile(
-    r"(?:たいかな|ようになりたい|かもしれない|だろう|でしょうか|ですね|ですよ)$"
-)
-
-
-def _expression_is_word_like(
-    expression: str,
-    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
-) -> bool:
-    """Could this Expression be a single mined word or compound?
-
-    Rejects whitespace, sentence punctuation, obvious clause endings, and
-    anything longer than ``MAX_EXPRESSION_CHARS``. Legitimate long words
-    (such as katakana compounds like ベーコンチーズバーガー) are accepted.
-    """
-    text = (expression or "").strip()
-    if not text:
-        return False
-    if any(ch.isspace() for ch in text):
-        return False
-    if _CLAUSE_PUNCT_RE.search(text):
-        return False
-    if _CLAUSE_ENDINGS_RE.search(text):
-        return False
-    if morph_tokenizer is not None:
-        try:
-            tokens = morph_tokenizer(text)
-            if tokens:
-                has_clause_particles = any(
-                    tok.pos in ("助詞", "助動詞")
-                    and tok.surface in ("は", "が", "を", "たい", "かな", "だろう")
-                    for tok in tokens
-                )
-                if has_clause_particles:
-                    return False
-                if all(tok.pos in ("名詞", "接頭詞", "接尾辞", "記号") for tok in tokens):
-                    return len(text) <= MAX_EXPRESSION_CHARS
-        except Exception:
-            pass
-    if _KATAKANA_WORD_RE.match(text):
-        return len(text) <= MAX_EXPRESSION_CHARS
-    return len(text) <= MAX_EXPRESSION_CHARS
 
 
 def is_listening_front(target: NoteRecord) -> bool:
@@ -1867,63 +1816,6 @@ def _furigana_write_for(
         None,
         None,
     )
-
-
-def _morphological_lemma_normalization(
-    expression: str,
-    base: str,
-    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None,
-) -> bool:
-    """True when MeCab proves ``expression`` inflects to dictionary ``base``.
-
-    Kana-only verbs have no kanji stem for the spelling checks below. The
-    injected offline tokenizer is the oracle: its first verb token must carry
-    the expression's surface, and its lemma must equal ``base``. Pure.
-    """
-    if not expression or not base or expression == base or morph_tokenizer is None:
-        return False
-    try:
-        tokens = list(morph_tokenizer(expression))
-    except Exception:
-        return False
-    if not tokens or tokens[0].pos != "動詞":
-        return False
-    if "".join(token.surface for token in tokens) != expression:
-        return False
-    lemma = tokens[0].lemma.strip()
-    return bool(lemma) and kana_fold(norm_reading(lemma)) == kana_fold(norm_reading(base))
-
-
-def _completes_or_normalizes_expression(expression: str, base: str) -> tuple[bool, str]:
-    """Check if base is a valid kanji completion or dictionary lemma normalization.
-
-    Returns (is_valid, kind) where kind is "completion" or "normalization".
-    - "completion": base adds kanji that expression wrote in kana (ひと握り → 一握り).
-    - "normalization": base is the uninflected dictionary headword sharing the same
-      kanji stem in identical order (倍にして → 倍にする, 決まってる → 決まる).
-    Refuses kanji-dropping kana preference (気付き → 気づき), different-kanji
-    substitutions (美味い → 上手い), and reversed kanji order (花火 → 火花).
-    """
-    expr_kanji = _KANJI_HINT_RE.findall(expression)
-    base_kanji = _KANJI_HINT_RE.findall(base)
-    set_expr = set(expr_kanji)
-    set_base = set(base_kanji)
-
-    # 1. Kanji completion: base strictly extends expression's kanji set
-    if set_expr < set_base:
-        return True, "completion"
-
-    # 2. Inflection normalization: same kanji set in the same order, sharing the initial stem
-    if (
-        set_expr == set_base
-        and expr_kanji == base_kanji
-        and expression
-        and base
-        and expression[0] == base[0]
-    ):
-        return True, "normalization"
-
-    return False, ""
 
 
 def _expression_repair_for(
@@ -3905,6 +3797,7 @@ class PreparedSources:
         media_exists=None,
         *,
         progress: Callable[[str, int, int], None] | None = None,
+        morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
     ) -> PreparedSources:
         """Derive every deck-wide structure once.
 
@@ -3912,6 +3805,8 @@ class PreparedSources:
         does, so a plan built from these sources filters the same parents.
         ``progress`` (optional) reports ``("Indexing deck sources", done,
         total)`` so a whole-deck build is visible instead of silent (Q-P1).
+        ``morph_tokenizer`` (optional) is the word-grouping oracle for
+        kana-only lemma identities (``normalize.effective_word_key``).
         """
         snapshot = tuple(sorted(records, key=lambda r: r.note_id))
         total_records = len(snapshot)
@@ -3966,7 +3861,11 @@ class PreparedSources:
             parents_by_id=parents_by_id,
             episodes=episodes,
             audio_parents=audio_parents,
-            groups=word_groups(list(snapshot)),
+            groups=word_groups(
+                list(snapshot),
+                morph_tokenizer,
+                repair_enabled=bool(cfg.get("batch_repair_expression", True)),
+            ),
             cache=cache,
             sorted_ids=tuple(sorted(by_id)),
             inline=inline,
@@ -4157,47 +4056,19 @@ def expand_scope_with_neighbours(
     return base_scope + sorted(added)
 
 
-def _effective_word_key(record: NoteRecord, cfg: dict) -> tuple[str, str] | None:
-    """Word-identity key this run's own writes will leave behind (Q-A2).
-
-    ``repair_expression`` rewrites a surface ``Expression`` to the dictionary
-    form its own ``furigana`` records (Q-D12: 強く → 強い). That rewrite
-    changes the card's ``word_key``, so a same-word duplicate mined under the
-    dictionary form belongs to the selection's group *after* this run's
-    first pass — grouping by the pre-repair spelling would leave it for a
-    second Apply on the same card (owner report 2026-12-29, card
-    1726252908976: fixing 強く joined the 強い duplicates only on re-probe).
-    Scope expansion therefore groups by the post-repair identity: the
-    furigana base when it differs from the Expression, is word-like, and
-    the furigana describes this word (its derived reading equals the
-    note's normalized reading — the Q-D12 oracle guard). Shape validation
-    (kanji completion / morphological lemma) stays with the planner's
-    repair write; grouping here is a superset for scope only, and a card
-    grouped but never repaired simply receives no cross-spelling fill.
-    With ``batch_repair_expression`` off no rewrite is owed, so the raw
-    key stands.
-    """
-    key = word_key(record.get("Expression"), record.get("reading"), record.get("furigana"))
-    if key is None or not bool(cfg.get("batch_repair_expression", True)):
-        return key
-    expression = strip_renderable(record.get("Expression")).strip()
-    furigana = record.get("furigana")
-    base = furigana_base(furigana)
-    if not base:
-        return key
-    if base == expression:
-        return key
-    derived = reading_from_furigana(furigana)
-    reading = norm_reading(record.get("reading"))
-    if derived is None:
-        return key
-    if not reading:
-        return key
-    if derived != reading:
-        return key
-    if not _expression_is_word_like(base):
-        return key
-    return word_key(base, record.get("reading"), furigana) or key
+def _effective_word_key(
+    record: NoteRecord,
+    cfg: dict,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+) -> tuple[str, str] | None:
+    """A record's post-repair word identity (see ``normalize.effective_word_key``)."""
+    return effective_word_key(
+        record.get("Expression"),
+        record.get("reading"),
+        record.get("furigana"),
+        morph_tokenizer,
+        repair_enabled=bool(cfg.get("batch_repair_expression", True)),
+    )
 
 
 def expand_scope_with_definition_duplicates(
@@ -4207,6 +4078,7 @@ def expand_scope_with_definition_duplicates(
     *,
     sources: PreparedSources | None = None,
     progress: Callable[[str, int, int], None] | None = None,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
 ) -> list[int]:
     """Add the same-word duplicates whose empty ``Definition`` this run fills.
 
@@ -4242,11 +4114,15 @@ def expand_scope_with_definition_duplicates(
     if len(base_scope) >= len(by_id):
         return base_scope  # whole deck selected: no duplicate can be added
     snapshot = sources.records if sources is not None else tuple(records)
-    groups: dict[tuple[str, str], list[NoteRecord]] = {}
-    for record in snapshot:
-        effective = _effective_word_key(record, cfg)
-        if effective is not None:
-            groups.setdefault(effective, []).append(record)
+    groups = (
+        sources.groups
+        if sources is not None
+        else word_groups(
+            list(snapshot),
+            morph_tokenizer,
+            repair_enabled=bool(cfg.get("batch_repair_expression", True)),
+        )
+    )
     optout = cfg.get("optout_tag", "no-autofill")
     seen = set(base_scope)
     added: set[int] = set()
@@ -4257,7 +4133,7 @@ def expand_scope_with_definition_duplicates(
         ):
             progress("Finding same-word duplicates", position, total_selected)
         selected = by_id[sid]
-        key = _effective_word_key(selected, cfg)
+        key = _effective_word_key(selected, cfg, morph_tokenizer)
         if key is None:
             continue
         group = groups.get(key)
@@ -5061,7 +4937,9 @@ def build_plan(
     window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
     min_len = int(cfg.get("min_sentence_len", 6))
     if sources is None:
-        sources = PreparedSources.build(records, cfg, media_exists, progress=progress)
+        sources = PreparedSources.build(
+            records, cfg, media_exists, progress=progress, morph_tokenizer=morph_tokenizer
+        )
     cache = sources.cache
     by_id = sources.by_id
     parents_by_id = sources.parents_by_id
@@ -5120,7 +4998,13 @@ def build_plan(
     # Computed once per target here and reused in the loop below (Q-P1).
     key_by_id: dict[int, tuple[str, str]] = {}
     for t in scope:
-        word_key_value = word_key(t.get("Expression"), t.get("reading"), t.get("furigana"))
+        word_key_value = effective_word_key(
+            t.get("Expression"),
+            t.get("reading"),
+            t.get("furigana"),
+            morph_tokenizer,
+            repair_enabled=expression_tier,
+        )
         if word_key_value is not None:
             key_by_id[t.note_id] = word_key_value
     target_keys: set[tuple[str, str]] = set(key_by_id.values())

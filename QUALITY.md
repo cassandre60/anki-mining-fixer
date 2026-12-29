@@ -857,13 +857,13 @@ first, with the reason.
   plan meaning changes.
 - **Q-C4 — The preview is the truth (per-row dialog); the batch preview
   detects.** The per-row preview dialog shows exactly what the applier
-  writes for its (effective-identity closed) scope: `build_plan` output
-  is the only input to both. The one deliberate widening is the fixpoint
-  regrowth backstop (Q-A2): cards an identity cascade joins *during*
-  the Apply are fixed in the same run, still only with default-selected
-  rows and never a row the user unchecked (owner decision 2026-12-29 —
-  a preview that certifies a smaller world than the next run sees is
-  the misleading case Q-A2 forbids). The batch dialog
+  writes for its closure-stable scope: `build_plan` output is the only
+  input to both. The one deliberate widening is the Q-A2 closure check:
+  cards this run's own writes join to the scope are fixed in the same
+  Apply, still only with default-selected rows and never a row the user
+  unchecked (owner decision 2026-12-29 — a preview that certifies a
+  smaller world than the next run sees is the misleading case Q-A2
+  forbids). The batch dialog
   is the deliberate exception (owner decision 2026-12-14, Q-C13): its
   preview only *detects* issues, and the exact plan is built at Fix time —
   the apply report, not the detection counts, is the exact record there.
@@ -1007,14 +1007,24 @@ first, with the reason.
   Fixed ✓ (owner report 2026-12-26, card 1729105678019: neighbour
   1729105755553's `Notes` fillable only once B held the donor value).
   The newest-notes preview (no explicit selection) keeps the one-step
-  expansions of the selection itself. The duplicate expansion groups by
-  each card's post-repair word identity (`plan._effective_word_key`), so
-  an `Expression` this run repairs joins its dictionary-form duplicates
-  to the closed scope before the first pass (Q-A2 identity cascades,
-  card 1726252908976, 2026-12-29). Later passes of one Apply re-plan
-  the *same* (closed) scope with both expansions off; the only drift is
-  the Q-A2 regrowth backstop, which adopts a fresh expansions-on scope
-  when this run's own writes joined new cards to it.
+  expansions of the selection itself. Every word grouping — duplicate
+  expansion, planner word groups, duplicate donors — uses each card's
+  post-repair identity (`normalize.effective_word_key`: the furigana
+  base when it differs, is word-shaped and describes the word), so an
+  `Expression` this run repairs joins its dictionary-form duplicates to
+  the closed scope before the first pass (Q-A2 identity cascades, card
+  1726252908976, 2026-12-29). The bounded read is closure-stable: it
+  fetches ±2-band intervals around each root (merged when near, never
+  one min-to-max span across far-apart roots), word-mates by both
+  spellings, and—when closure reaches a card whose band was never
+  fetched—only that card's own band, alternating with closure until a
+  round adds nothing (owner report 2026-12-29: a 116-day scope read 172
+  days / 9,197 notes through the span form). Later passes of one Apply
+  re-plan the *same* (closed) scope with both expansions off; when a
+  pass writes nothing the controller re-runs closure once over the
+  in-memory snapshot and adopts any growth (Q-A2), fetching only the
+  added cards' bands/mates, so the target set cannot certify a smaller
+  world than the next probe.
 - **Q-C13 — Batch preview detects; solving fires only on agree (owner
   decision 2026-12-14).** Opening the batch dialog runs
   `plan.detect_issues` over the selected notes' own fields only — pure,
@@ -1130,23 +1140,27 @@ first, with the reason.
   first probe could neither fetch (its word-mate fetch is keyed on the
   mined spelling) nor band-reach, plus those duplicates' own neighbours.
   The floating button then legitimately re-offered the fix on the same
-  card, and the second click wrote 40 rows on 11 other cards. Scope
-  expansion and the bounded word-mate fetch therefore use the identity the
-  run leaves behind (`plan._effective_word_key`; furigana-base fetch
-  terms), so those duplicates are targets of the same Apply; and every
-  user-facing Apply (Reviewer click, batch Fix, Browser preview Apply)
-  re-probes with both expansions on (fresh bounded fetch) once its
-  frozen-scope passes clear, applying anything found there in the same
-  run — its termination is judged in the world the next probe will see
-  (owner decision 2026-12-29: one Apply is the whole fix on every path;
-  the preview's scope is the effective-identity closure, and the
-  regrowth backstop covers what even that cannot foresee — rows the
-  user unchecked stay excluded). Verified by
+  card, and the second click wrote 40 rows on 11 other cards. Every word
+  grouping now uses the identity the run leaves behind
+  (`normalize.effective_word_key`), the bounded word-mate fetch terms on
+  both spellings and reads per-root ±2-band intervals (never a min-to-max
+  span; a far mate's band is fetched only when closure reaches it), and a
+  user-facing Apply re-runs closure over its in-memory snapshot when a
+  pass clears, adopting any newly joined cards and fetching only their
+  bands/mates (Q-C12). The engine pair (furigana generator, morph
+  tokenizer) is created once per Apply and shared across passes so each
+  distinct sentence pays its engine round-trip once (owner report
+  2026-12-29: the first regrowth form took 10s and froze Anki; this
+  replaces the fresh-plan re-probe with an in-memory check and shares
+  the memoized engines). Verified by
   `test_inflected_root_joins_dictionary_duplicates_in_one_apply`,
   `test_dictionary_root_joins_inflected_duplicate_in_one_apply`,
   `test_bounded_scope_records_fetch_furigana_base_word_mates`,
-  `test_reviewer_fixpoint_regrows_scope_until_fresh_probe_is_clean` and
-  `test_preview_and_batch_fixpoint_also_regrow`.
+  `test_band_intervals_merge_near_roots_and_keep_far_mates_separate`,
+  `test_bounded_scope_records_reads_each_root_band_not_the_whole_span`,
+  `test_fixpoint_grows_scope_when_this_applys_writes_make_a_card_fillable`,
+  `test_fixpoint_growth_reports_remaining_cards_at_the_round_bound` and
+  `test_fixpoint_growth_terminates_when_nothing_grows`.
   Measured by
   `scripts/scene_audit.py` (class **F**),
   which mirrors that loop: apply the selection to a fixpoint, then re-plan it;

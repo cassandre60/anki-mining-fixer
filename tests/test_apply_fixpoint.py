@@ -618,170 +618,228 @@ def test_fixpoint_stops_on_cancel_and_merges_the_partial_run(controller, tmp_pat
     assert result.problems == []  # no "press Apply again" residual on a cancel
 
 
-def _wire_regrowth(ci, fresh_mode: str = "once"):
-    """Fakes where the expansions-on probe finds one extra round of work.
+def _growth_record(note_id, *, expression, reading, furigana, definition):
+    from mining_fixer.matching import NoteRecord
 
-    The frozen-scope replans always come back empty; the regrowth probe
-    (``expand_neighbours=True``) returns one row on its first call and
-    nothing on the second — the shape of an identity cascade (card
-    1726252908976, 2026-12-29): this run's writes joined a new card to the
-    scope, and the fresh probe is the first plan that can see it.
-    ``fresh_mode="always"`` never stops finding work (the round bound);
-    ``"error"`` fails the fresh probe outright.
-    """
+    return NoteRecord(
+        note_id=note_id,
+        notetype_id=1,
+        fields={
+            "Expression": expression,
+            "reading": reading,
+            "furigana": furigana,
+            "Definition": definition,
+            "Extended definition": "",
+            "Sentence": "",
+            "Source": "",
+        },
+    )
 
-    state: dict = {"applied": [], "fresh_calls": 0, "fresh_kwargs": [], "scopes": []}
-    new_row = types.SimpleNamespace(note_id=2, field="Definition")
 
-    def plan_preview(col, cfg, scope_note_ids=None, **kwargs):
-        state["scopes"].append((bool(kwargs.get("expand_neighbours")), list(scope_note_ids or ())))
-        if kwargs.get("expand_neighbours"):
-            state["fresh_kwargs"].append(dict(kwargs))
-            state["fresh_calls"] += 1
-            if fresh_mode == "error":
-                return types.SimpleNamespace(
-                    plan=types.SimpleNamespace(rows=[]),
-                    error="boom",
-                    scope=(1, 2),
-                    records_by_id={},
-                )
-            rows = [new_row] if fresh_mode == "always" or state["fresh_calls"] == 1 else []
-            return types.SimpleNamespace(
-                plan=types.SimpleNamespace(rows=rows),
-                error=None,
-                scope=(1, 2),
-                records_by_id={},
-            )
-        return types.SimpleNamespace(plan=types.SimpleNamespace(rows=[]), error=None)
+_GROWTH_CFG = {
+    "batch_copy_definition": True,
+    "batch_repair_expression": True,
+    "fix_neighbours": True,
+    "batch_regenerate_furigana": False,
+    "scene_fill_fields": [],
+    "scene_replace_fields": [],
+    "word_fill_fields": [],
+    "batch_strip_inline_readings": False,
+    "applied_tag": "",
+}
+
+
+def _wire_growth(ci, records):
+    """Real planning over in-memory records; stub writes mutate the records."""
+
+    from mining_fixer.plan import build_plan
+
+    state: dict = {"plans": 0, "rows": []}
+
+    def plan_preview(col, cfg, scope_note_ids=None, records=None, **kwargs):
+        state["plans"] += 1
+        values = list(records.values()) if isinstance(records, dict) else list(records or [])
+        plan = build_plan(values, cfg, scope_note_ids=list(scope_note_ids or ()))
+        return types.SimpleNamespace(
+            plan=plan,
+            error=None,
+            records_by_id={r.note_id: r for r in values},
+            scope=tuple(scope_note_ids or ()),
+        )
+
+    def build_batch_decision(col, plan, rows, cfg, **kwargs):
+        state["rows"].append([(w.note_id, w.field) for w in rows])
+        decision = types.SimpleNamespace(
+            row_count=lambda: len(rows),
+            rows=rows,
+            skipped=[],
+            field_writes=[],
+            tags_writes=[],
+            touched_notes=sorted({w.note_id for w in rows}),
+        )
+        return decision
 
     def apply_batch(col, decision, meta, *, take_backup=True, **kwargs):
-        state["applied"].append(take_backup)
-        return ci.BatchResult(writes=decision.row_count(), modified=1)
+        written = 0
+        for write in decision.rows:
+            note = records.get(write.note_id)
+            if note is None:
+                continue
+            # Mutate the shared NoteRecord's field map in place: the
+            # controller's in-memory snapshot holds the same instances.
+            note.fields[write.field] = write.new_value
+            written += 1
+        return ci.BatchResult(writes=written, modified=len(decision.touched_notes))
 
     ci.plan_preview = plan_preview
-    ci.select = lambda plan, ops: types.SimpleNamespace(rows=list(plan.rows))
-    ci.build_batch_decision = lambda col, plan, rows, cfg, **kw: _Decision(len(rows))
+    ci.select = lambda plan, ops: types.SimpleNamespace(rows=list(plan.writes))
+    ci.build_batch_decision = build_batch_decision
     ci.apply_batch = apply_batch
     return state
 
 
-def test_reviewer_fixpoint_regrows_scope_until_fresh_probe_is_clean(controller):
-    ci = controller
-    state = _wire_regrowth(ci)
+def _identity_cascade_records():
+    root_id, duplicate_id = 1_700_000_000_000, 1_700_000_001_000
+    records = {
+        root_id: _growth_record(
+            root_id,
+            expression="強く",
+            reading="",
+            furigana="強[つよ]い",
+            definition="<div>人と人を結ぶ力。</div>",
+        ),
+        duplicate_id: _growth_record(
+            duplicate_id,
+            expression="強い",
+            reading="つよい",
+            furigana="強[つよ]い",
+            definition="",
+        ),
+    }
+    return root_id, duplicate_id, records
 
+
+def test_fixpoint_grows_scope_when_this_applys_writes_make_a_card_fillable(controller):
+    """One Apply is the whole fix: a duplicate that closure only reaches after
+    this run's own write (reading fill → effective identity joins the word
+    group) is fixed in the same run from the in-memory snapshot (Q-A2)."""
+    ci = controller
+    root_id, duplicate_id, records = _identity_cascade_records()
+    state = _wire_growth(ci, records)
+
+    # Probe-time scope: only the root (the duplicate's group key needs the
+    # root's reading, which is empty until this run writes it).
+    first = types.SimpleNamespace(
+        row_count=lambda: 1,
+        rows=[
+            types.SimpleNamespace(
+                note_id=root_id, field="reading", old_value="", new_value="つよい"
+            )
+        ],
+        skipped=[],
+        field_writes=[],
+        tags_writes=[],
+        touched_notes=[root_id],
+    )
     result = ci.apply_plan_to_fixpoint(
         None,
+        _GROWTH_CFG,
+        [root_id],
         {},
-        [1],
-        {"kind": "reviewer"},
-        first_decision=_Decision(1),
+        first_decision=first,
         take_backup=False,
+        initial_records=records,
     )
 
-    # Two writing passes (the previewed row, then the regrown row), the
-    # regrowth probe consulted twice (finds work, then confirms clean),
-    # and no residual left for a second click.
-    assert len(state["applied"]) == 2
-    assert state["fresh_calls"] == 2
-    assert result.writes == 2
     assert result.problems == []
-    # The regrowth probe runs with BOTH expansions on, from the adopted scope.
-    assert len(state["fresh_kwargs"]) == 2
-    assert all(k.get("expand_definition_duplicates") for k in state["fresh_kwargs"])
-    assert (False, [1, 2]) in state["scopes"]
+    assert records[root_id].get("reading") == "つよい"
+    # The duplicate joined through the growth check and its empty Definition
+    # was filled in the same Apply — no second run.
+    assert records[duplicate_id].get("Definition") != ""
+    assert any((duplicate_id, "Definition") in row for row in state["rows"])
+    # Growth re-planned only over the in-memory snapshot (no fresh fetch).
+    assert state["plans"] >= 1
 
 
-def test_reviewer_regrowth_reports_the_residual_at_the_round_bound(controller):
+def test_fixpoint_growth_terminates_when_nothing_grows(controller):
     ci = controller
-    state = _wire_regrowth(ci, fresh_mode="always")
+    root_id, duplicate_id, records = _identity_cascade_records()
+    ci.plan_preview = lambda col, cfg, scope_note_ids=None, **kwargs: types.SimpleNamespace(
+        plan=types.SimpleNamespace(rows=[]), error=None
+    )
+    ci.select = lambda plan, ops: types.SimpleNamespace(rows=[])
+    ci.build_batch_decision = lambda col, plan, rows, cfg, **kw: types.SimpleNamespace(
+        row_count=lambda: 0
+    )
+    ci.apply_batch = lambda *a, **k: ci.BatchResult()
 
     result = ci.apply_plan_to_fixpoint(
         None,
+        _GROWTH_CFG,
+        [root_id],
         {},
-        [1],
-        {"kind": "reviewer"},
-        first_decision=_Decision(1),
+        first_decision=types.SimpleNamespace(row_count=lambda: 0),
         take_backup=False,
+        initial_records=records,
     )
-
-    # The previewed pass plus MAX_APPLY_PASSES regrowth rounds write; the
-    # next fresh probe's row is reported, never silently left behind.
-    assert len(state["applied"]) == 1 + ci.MAX_APPLY_PASSES
-    assert state["fresh_calls"] == 1 + ci.MAX_APPLY_PASSES
-    assert result.writes == 1 + ci.MAX_APPLY_PASSES
-    assert any("regrowth passes" in problem for problem in result.problems)
-
-
-def test_reviewer_regrowth_surfaces_a_fresh_probe_error(controller):
-    ci = controller
-    state = _wire_regrowth(ci, fresh_mode="error")
-
-    result = ci.apply_plan_to_fixpoint(
-        None,
-        {},
-        [1],
-        {"kind": "reviewer"},
-        first_decision=_Decision(1),
-        take_backup=False,
-    )
-
-    assert len(state["applied"]) == 1  # only the previewed pass wrote
-    assert state["fresh_calls"] == 1
-    assert result.problems == ["boom"]
-
-
-def test_reviewer_regrowth_never_writes_an_excluded_row(controller):
-    ci = controller
-    state = _wire_regrowth(ci)
-
-    result = ci.apply_plan_to_fixpoint(
-        None,
-        {},
-        [1],
-        {"kind": "reviewer"},
-        first_decision=_Decision(1),
-        take_backup=False,
-        excluded_keys=frozenset({(2, "Definition")}),
-    )
-
-    assert len(state["applied"]) == 1
-    assert state["fresh_calls"] == 1
-    assert result.writes == 1
+    assert result.writes == 0
     assert result.problems == []
 
 
-def test_preview_and_batch_fixpoint_also_regrow(controller):
-    ci = controller
-    for kind in ("preview", "batch"):
-        state = _wire_regrowth(ci)
+def test_fixpoint_growth_reports_remaining_cards_at_the_round_bound(controller):
+    """A scope that keeps growing past the round bound is reported, never
+    silently left for a second run (Q-A2)."""
 
-        result = ci.apply_plan_to_fixpoint(
-            None,
-            {},
-            [1],
-            {"kind": kind},
-            first_decision=_Decision(1),
-            take_backup=False,
+    ci = controller
+    root_id = 1_700_000_000_000
+    records = {
+        root_id: _growth_record(
+            root_id,
+            expression="縁",
+            reading="えん",
+            furigana="縁[えん]",
+            definition="<div>人と人を結ぶ力。</div>",
         )
+    }
+    # Each closure check discovers one more empty-Definition duplicate of the
+    # same word, as if writes kept joining new cards to the scope.
+    next_id = [root_id + 1000]
+    calls: list[int] = []
 
-        assert len(state["applied"]) == 2
-        assert state["fresh_calls"] == 2
-        assert result.writes == 2
-        assert result.problems == []
+    def fake_growth(records_arg, cfg, scope, **kwargs):
+        calls.append(len(scope))
+        new_id = next_id[0]
+        next_id[0] += 1000
+        records[new_id] = _growth_record(
+            new_id,
+            expression="縁",
+            reading="えん",
+            furigana="縁[えん]",
+            definition="",
+        )
+        return [*scope, new_id], [], [new_id]
 
-
-def test_non_reviewer_fixpoint_keeps_its_frozen_scope(controller):
-    ci = controller
-    state = _wire_regrowth(ci)
-
-    result = ci.apply_plan_to_fixpoint(
-        None, {}, [1], {}, first_decision=_Decision(1), take_backup=False
+    ci._expand_scope_closure = fake_growth
+    ci.plan_preview = lambda col, cfg, scope_note_ids=None, **kwargs: types.SimpleNamespace(
+        plan=types.SimpleNamespace(rows=[]), error=None
+    )
+    ci.select = lambda plan, ops: types.SimpleNamespace(rows=[])
+    ci.build_batch_decision = lambda col, plan, rows, cfg, **kw: types.SimpleNamespace(
+        row_count=lambda: 0
     )
 
-    assert len(state["applied"]) == 1
-    assert state["fresh_calls"] == 0  # no regrowth probe outside the reviewer
-    assert result.writes == 1
-    assert result.problems == []
+    result = ci.apply_plan_to_fixpoint(
+        None,
+        _GROWTH_CFG,
+        [root_id],
+        {},
+        first_decision=types.SimpleNamespace(row_count=lambda: 0),
+        take_backup=False,
+        initial_records=records,
+    )
+
+    assert any("joined the scope" in problem for problem in result.problems)
+    assert len(calls) == 1 + ci.MAX_APPLY_PASSES
 
 
 def test_progress_is_a_noop_without_anki(controller):

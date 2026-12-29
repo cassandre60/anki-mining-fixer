@@ -936,3 +936,64 @@ def test_plan_preview_never_promotes_reference_to_target(controller):
     assert other.note_id in preview.neighbours
     assert preview.scope == (CHILD.note_id, other.note_id)
     assert not [w for w in preview.plan.writes if w.note_id == ref.note_id]
+
+
+def test_band_intervals_merge_near_roots_and_keep_far_mates_separate(controller):
+    """Roots mined minutes apart merge into one band; a word-mate mined
+    months later gets its own band — never one giant min-to-max span
+    (owner report 2026-12-29: a 116-day scope read 172 days / 9,197 notes)."""
+    ci = controller
+    day = 24 * 60 * 60 * 1000
+    root = 1_700_000_000_000
+    mate = root + 60 * day
+    margin = 6 * day
+
+    merged = ci._band_intervals([root, root + 50_000, mate], margin)
+
+    assert merged == [
+        (root - margin, root + 50_000 + margin),
+        (mate - margin, mate + margin),
+    ]
+    # Overlapping/adjacent intervals collapse too.
+    assert ci._merge_intervals([(0, 10), (10, 20), (30, 40)]) == [(0, 20), (30, 40)]
+
+
+def test_bounded_scope_records_reads_each_root_band_not_the_whole_span(controller, monkeypatch):
+    """Two roots months apart read two small bands, never the span between
+    them; a mate fetched by expression contributes its own band only."""
+    ci = controller
+    day = 24 * 60 * 60 * 1000
+    root_a = 1_700_000_000_000
+    root_b = root_a + 100 * day
+    mate = root_a + 200 * day
+    ranges: list[tuple[int, int]] = []
+
+    card_a = NoteRecord(
+        note_id=root_a, notetype_id=42, fields={"Expression": "強い", "Sentence": "強い"}
+    )
+    card_b = NoteRecord(
+        note_id=root_b, notetype_id=42, fields={"Expression": "弱い", "Sentence": "弱い"}
+    )
+    card_mate = NoteRecord(
+        note_id=mate, notetype_id=42, fields={"Expression": "強い", "Sentence": "強い"}
+    )
+
+    def between(col, deck_name, note_type_name, low, high):
+        ranges.append((low, high))
+        return [r for r in (card_a, card_b, card_mate) if low <= r.note_id <= high]
+
+    def matching(col, deck_name, note_type_name, expressions):
+        return [card_mate] if "強い" in expressions else []
+
+    monkeypatch.setattr(ci, "deck_records_between", between)
+    monkeypatch.setattr(ci, "deck_records_matching_expressions", matching)
+
+    records = ci._bounded_scope_records(
+        object(), {"window_days": 3}, "Deck", "Mining", [root_a, root_b]
+    )
+
+    margin = 6 * day
+    # Two root bands plus (at most) one mate band; no span covering the gap.
+    assert all(high - low <= 2 * margin for low, high in ranges)
+    assert max(high - low for low, high in ranges) <= 12 * day
+    assert {r.note_id for r in records} == {root_a, root_b, mate}

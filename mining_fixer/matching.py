@@ -23,7 +23,7 @@ from __future__ import annotations
 import bisect
 import re
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
@@ -35,6 +35,8 @@ from .fieldconfig import (
     looks_yomitan_gloss,
 )
 from .normalize import (
+    MorphToken,
+    effective_word_key,
     norm_sentence_match,
     word_key,
 )
@@ -621,16 +623,36 @@ def kana_spelling_candidates(expression: str, furigana: str) -> list[str]:
     return unique
 
 
-def word_groups(records: list[NoteRecord]) -> dict[tuple[str, str], list[NoteRecord]]:
+def word_groups(
+    records: list[NoteRecord],
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+    *,
+    repair_enabled: bool = True,
+) -> dict[tuple[str, str], list[NoteRecord]]:
     """Group records by (normalized Expression, normalized reading).
 
+    Grouping uses each card's effective (post-repair) identity
+    (``normalize.effective_word_key``): a card mined under an inflected
+    surface spelling joins its dictionary-form siblings in the same group
+    this run's repair will leave it in, so word fills and duplicate donors
+    resolve in the first pass instead of converging on re-plan (QUALITY
+    Q-A2 identity cascades). With ``repair_enabled`` false (the
+    ``batch_repair_expression`` switch off) the raw spelling stands.
     Reading-only grouping is intentionally absent: it mixes distinct words
     that share a reading (氏/詩/師 all read し). Kana-only expressions are
     returned in their own group; callers may treat them as low-trust.
     """
     groups: dict[tuple[str, str], list[NoteRecord]] = {}
     for r in records:
-        key = word_key(r.get("Expression"), r.get("reading"), r.get("furigana"))
+        if repair_enabled:
+            key = effective_word_key(
+                r.get("Expression"),
+                r.get("reading"),
+                r.get("furigana"),
+                morph_tokenizer,
+            )
+        else:
+            key = word_key(r.get("Expression"), r.get("reading"), r.get("furigana"))
         if key is None:
             continue
         groups.setdefault(key, []).append(r)
@@ -719,7 +741,9 @@ def singleton_kanji_guard(
     expression has two or more members. Sense fields must then not be
     auto-filled; media/furigana/reading may still be.
     """
-    key = word_key(candidate.get("Expression"), candidate.get("reading"), candidate.get("furigana"))
+    key = effective_word_key(
+        candidate.get("Expression"), candidate.get("reading"), candidate.get("furigana")
+    )
     if key is None:
         return False
     expr, read = key

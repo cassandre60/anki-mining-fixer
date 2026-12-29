@@ -1594,20 +1594,42 @@ below, never as silent scope creep inside a coding session.
   finds in the same run until that probe is clean (Q-A2). Pinned by
   `test_inflected_root_joins_dictionary_duplicates_in_one_apply`,
   `test_dictionary_root_joins_inflected_duplicate_in_one_apply`,
-  `test_bounded_scope_records_fetch_furigana_base_word_mates` and
-  `test_reviewer_fixpoint_regrows_scope_until_fresh_probe_is_clean`
+  `test_bounded_scope_records_fetch_furigana_base_word_mates`
   (all fail pre-fix). Scope/fetch only — no `PLAN_VERSION` bump, as with
-  the Dec-26 closure.
+  the Dec-26 closure. **Superseded by T82** (the fresh-plan regrowth form
+  was too slow and is replaced by effective-identity grouping and the
+  in-memory closure check).
 
 - **T81 — Regrowth backstop on every Apply path (owner decision
   2026-12-29).** T80 gave the Reviewer click the expansions-on regrowth
-  probe; the Browser preview Apply (meta kind `preview`, now stamped by
-  `preview_dialog`) and the batch Fix (`kind: batch`) get it too, so no
+  probe; the Browser preview Apply and the batch Fix get it too, so no
   Apply path can certify a smaller world than the next run sees and
   offer the same card twice. Regrown rows remain default-selected only;
-  rows the user unchecked in the preview stay excluded. Pinned by
-  `test_preview_and_batch_fixpoint_also_regrow` in
-  `tests/test_apply_fixpoint.py`; QUALITY Q-A2/Q-C4/Q-C12 amended.
+  rows the user unchecked in the preview stay excluded. **Superseded by
+  T82** (kind-based regrowth deleted; the closure check now runs on every
+  Apply with no meta switch).
+
+- **T82 — Clean fixpoint fetch: interval bands, one word identity,
+  shared engines, in-memory closure growth (owner report 2026-12-29:
+  first regrowth fix took 10s and froze Anki).** The regrowth re-probe
+  fed the expanded scope back into the min-to-max span reader, loading
+  172 days / 9,197 notes and cold-starting the engines per plan. Rebuilt
+  from the ground up: `_bounded_scope_records` reads merged ±2-band
+  intervals per root (never the span across far-apart roots), terms
+  word-mates on both the mined Expression and its furigana base, and
+  iterates closure with targeted fetches (mates, plus the band of any
+  newly reached scope member) until stable; `normalize.effective_word_key`
+  is the single post-repair identity used by duplicate expansion, planner
+  word groups, donor resolution and the bridge guard; the furigana/morph
+  engine pair is created once per Apply and shared across every pass;
+  and the fixpoint's termination check re-runs closure over the in-memory
+  snapshot when a pass clears, adopting any root growth with targeted
+  fetches only — the `kind`-gated fresh-plan regrowth path is deleted.
+  Regrown rows remain default-selected only (unchecked preview rows stay
+  excluded). Pinned by `test_band_intervals_*`, `test_bounded_scope_records_reads_each_root_band_not_the_whole_span`,
+  the `effective_word_key` tests in `tests/test_normalize.py`, and the
+  growth tests in `tests/test_apply_fixpoint.py`; QUALITY Q-A2/Q-C4/Q-C12
+  and TEST_STRATEGY amended.
 
 ## Working agreements (from experience)
 
