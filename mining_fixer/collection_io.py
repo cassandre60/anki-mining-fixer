@@ -43,13 +43,13 @@ from .batch import default_ops, select
 from .fieldconfig import MediaExistenceChecker
 from .matching import DAY_MS, MAX_WINDOW_MS, NoteRecord
 from .normalize import (
+    MAX_EXPRESSION_CHARS,
     MorphToken,
     furigana_base,
     mask_furigana_literal_brackets,
     restore_furigana_literal_brackets,
 )
 from .plan import (
-    MAX_EXPRESSION_CHARS,
     OP_ADD_TAGS,
     DetectionReport,
     Plan,
@@ -393,6 +393,78 @@ def deck_records_matching_expressions(
     return _records_for_rows(col, note_type_id, rows)
 
 
+def _band_intervals(ids: Iterable[int], margin: int) -> list[tuple[int, int]]:
+    """Merged ``[id - margin, id + margin]`` intervals for ``ids``, sorted.
+
+    Cards are mined seconds-to-minutes apart, so roots from one selection
+    almost always merge into one interval; word-mates mined months apart
+    stay separate small intervals instead of one giant min-to-max span
+    (owner report 2026-12-29: a Nov→Mar scope loaded 172 days / 9,197
+    notes through the span form).
+    """
+    return _merge_intervals([(int(i) - margin, int(i) + margin) for i in ids])
+
+
+def _merge_intervals(intervals: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Merge overlapping ``[lo, hi]`` intervals into sorted disjoint ones."""
+    merged: list[tuple[int, int]] = []
+    for lo, hi in sorted(intervals):
+        if merged and lo <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+        else:
+            merged.append((lo, hi))
+    return merged
+
+
+def _fetch_band_records(
+    col,
+    deck_name: str,
+    note_type_name: str,
+    intervals: list[tuple[int, int]],
+) -> list[NoteRecord] | None:
+    """Records in each ``[lo, hi]`` id interval, deduplicated by note id.
+
+    ``None`` when a range read reports the deck/note type missing.
+    """
+    loaded: list[NoteRecord] = []
+    present: set[int] = set()
+    for lo, hi in intervals:
+        part = deck_records_between(col, deck_name, note_type_name, lo, hi)
+        if part is None:
+            return None
+        for record in part:
+            if record.note_id not in present:
+                present.add(record.note_id)
+                loaded.append(record)
+    return loaded
+
+
+def _mate_terms(records: Iterable[NoteRecord], ids: set[int]) -> set[str]:
+    """Word-mate fetch terms for the records in ``ids``.
+
+    Each card contributes both its mined ``Expression`` and the base its
+    ``furigana`` records: this run may repair the former into the latter
+    (Q-D12), and word-mates mined under the dictionary form carry only the
+    base — fetching by the mined spelling alone would leave them invisible
+    until a second probe after the repair (Q-A2; card 1726252908976,
+    2026-12-29). Superset fetch; exact checks filter downstream.
+    """
+    terms: set[str] = set()
+    for record in records:
+        if record.note_id not in ids:
+            continue
+        if expr := record.get("Expression"):
+            terms.add(expr)
+        if (base := furigana_base(record.get("furigana"))) and len(base) <= MAX_EXPRESSION_CHARS:
+            terms.add(base)
+    return terms
+
+
+def _within_mate_term_cap(terms: AbstractSet[str]) -> bool:
+    """Whether the targeted word-mate fetch accepts this term set."""
+    return 0 < len(terms) <= 300
+
+
 def _bounded_scope_records(
     col,
     cfg: dict,
@@ -403,44 +475,69 @@ def _bounded_scope_records(
     """Records a scoped plan needs: time bands around the selection plus
     targeted word-mates (QUALITY Q-P1 item 8, Q-C13).
 
-    Scene sources are hard-capped to ±``window_days`` (Q-C2), so reading
-    ±2 bands around the selection span covers them and their neighbours'
-    parent search exactly — the reviewer's proven shape. Word siblings
-    can be mined at any time, so for small selections their records are
-    fetched by Expression substring instead of loading the whole deck;
-    a whole-deck selection's span covers everything anyway and the
-    fetch is skipped. Each wanted card contributes both its mined
-    ``Expression`` and the base its ``furigana`` records: this run may
-    repair the former into the latter (Q-D12), and word-mates mined under
-    the dictionary form carry only the base — fetching by the mined
-    spelling alone would leave them invisible until a second probe after
-    the repair (Q-A2; card 1726252908976, 2026-12-29). Returns ``None``
-    when the deck/note type is missing.
+    Bands are per-root intervals (``_band_intervals``): scene sources are
+    hard-capped to ±``window_days`` (Q-C2), so a ±2-band interval around
+    each root covers its scene parents and neighbours' parent search
+    exactly without reading the months between far-apart roots. Word
+    siblings can be mined at any time, so for small selections their
+    records are fetched by Expression substring instead of loading the
+    whole deck; a whole-deck selection's intervals cover everything
+    anyway and the fetch is skipped by the term cap.
+
+    The fetch is closure-aware: it alternates scope closure over the
+    fetched snapshot with targeted fetches (word-mates of newly joined
+    cards, bands around scope members whose band was never fetched —
+    e.g. neighbours of a far-away duplicate) until a round adds nothing,
+    so the snapshot handed to the planner already contains every card
+    the closure can reach. Returns ``None`` when the deck/note type is
+    missing.
     """
     window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
     margin = REVIEWER_WINDOW_FACTOR * window_ms
     ids = [int(n) for n in scope_note_ids]
-    loaded = deck_records_between(
-        col, deck_name, note_type_name, min(ids) - margin, max(ids) + margin
-    )
+    intervals = _band_intervals(ids, margin)
+    loaded = _fetch_band_records(col, deck_name, note_type_name, intervals)
     if loaded is None:
         return None
-    wanted = set(ids)
-    expressions: set[str] = set()
-    for record in loaded:
-        if record.note_id not in wanted:
-            continue
-        if expr := record.get("Expression"):
-            expressions.add(expr)
-        # The dictionary form this run's Expression repair would leave
-        # behind is a fetch term too (superset fetch; exact checks filter).
-        if (base := furigana_base(record.get("furigana"))) and len(base) <= MAX_EXPRESSION_CHARS:
-            expressions.add(base)
-    if 0 < len(expressions) <= 300:
-        mates = deck_records_matching_expressions(col, deck_name, note_type_name, expressions)
-        if mates:
-            present = {r.note_id for r in loaded}
-            loaded.extend(m for m in mates if m.note_id not in present)
+    checker = MediaExistenceChecker(_media_dir_of(col))
+    try:
+        tok = japanese_support_morph_tokenizer(col)
+    except Exception:
+        tok = None
+    present = {r.note_id for r in loaded}
+    for _round in range(3):
+        sources = PreparedSources.build(loaded, cfg, checker.exists, morph_tokenizer=tok)
+        scope_now, _neighbours, _duplicates = _expand_scope_closure(
+            loaded,
+            cfg,
+            list(ids),
+            expand_neighbours=True,
+            expand_definition_duplicates=True,
+            sources=sources,
+            morph_tokenizer=tok,
+        )
+        additions: list[NoteRecord] = []
+        terms = _mate_terms(loaded, set(scope_now))
+        if _within_mate_term_cap(terms):
+            mates = deck_records_matching_expressions(col, deck_name, note_type_name, terms)
+            for record in mates or []:
+                if record.note_id not in present:
+                    present.add(record.note_id)
+                    additions.append(record)
+        uncovered = [nid for nid in scope_now if not any(lo <= nid <= hi for lo, hi in intervals)]
+        if uncovered:
+            extra_intervals = _band_intervals(uncovered, margin)
+            extra = _fetch_band_records(col, deck_name, note_type_name, extra_intervals)
+            if extra is None:
+                break
+            intervals = _merge_intervals([*intervals, *extra_intervals])
+            for record in extra:
+                if record.note_id not in present:
+                    present.add(record.note_id)
+                    additions.append(record)
+        if not additions:
+            break
+        loaded.extend(additions)
     return loaded
 
 
@@ -695,6 +792,7 @@ def _expand_scope_closure(
     sources: PreparedSources | None,
     progress=None,
     exclude: AbstractSet[int] = frozenset(),
+    morph_tokenizer=None,
 ) -> tuple[list[int], list[int], list[int]]:
     """Grow a selection to its closure under both scope expansions.
 
@@ -732,7 +830,12 @@ def _expand_scope_closure(
                     grew = True
         if expand_definition_duplicates:
             expanded = expand_scope_with_definition_duplicates(
-                records, cfg, scope, sources=sources, progress=progress
+                records,
+                cfg,
+                scope,
+                sources=sources,
+                progress=progress,
+                morph_tokenizer=morph_tokenizer,
             )
             for nid in expanded:
                 if nid not in in_scope and nid not in exclude:
@@ -760,6 +863,8 @@ def plan_preview(
     sources: PreparedSources | None = None,
     progress: Callable[[str, int, int], None] | None = None,
     reference_note_ids: Iterable[int] | None = None,
+    furigana_generator=None,
+    morph_tokenizer=None,
 ) -> Preview:
     """Build the plan for a Browser selection, or for the newest notes.
 
@@ -923,6 +1028,17 @@ def plan_preview(
                 )
             scope_label += f" · reference note {reference_id}"
 
+    # One engine pair per preview/Apply: the factories memoize successful
+    # results per input, so sharing the pair across an Apply's passes pays
+    # each distinct sentence's engine round-trip once instead of per plan.
+    generator = (
+        furigana_generator
+        if furigana_generator is not None
+        else japanese_support_furigana_generator(col)
+    )
+    tokenizer = (
+        morph_tokenizer if morph_tokenizer is not None else japanese_support_morph_tokenizer(col)
+    )
     checker = media_checker or MediaExistenceChecker(_media_dir_of(col))
     if sources is not None and (
         not all(nid in sources.by_id for nid in scope)
@@ -932,7 +1048,9 @@ def plan_preview(
         # from outside the deck is appended to `records` above, so rebuild.
         sources = None
     if sources is None:
-        sources = PreparedSources.build(records, cfg, checker.exists, progress=progress)
+        sources = PreparedSources.build(
+            records, cfg, checker.exists, progress=progress, morph_tokenizer=tokenizer
+        )
 
     selection_scope = list(scope)
     # A named reference is a source, never a target the expansions pull in —
@@ -957,6 +1075,7 @@ def plan_preview(
             sources=sources,
             progress=progress,
             exclude=sticky_references,
+            morph_tokenizer=tokenizer,
         )
     else:
         neighbours = []
@@ -972,7 +1091,12 @@ def plan_preview(
             ]
         if expand_definition_duplicates:
             expanded = expand_scope_with_definition_duplicates(
-                records, cfg, selection_scope, sources=sources, progress=progress
+                records,
+                cfg,
+                selection_scope,
+                sources=sources,
+                progress=progress,
+                morph_tokenizer=tokenizer,
             )
             word_duplicates = [
                 nid
@@ -995,8 +1119,8 @@ def plan_preview(
         cfg,
         scope_note_ids=scope,
         media_exists=checker.exists,
-        furigana_generator=japanese_support_furigana_generator(col),
-        morph_tokenizer=japanese_support_morph_tokenizer(col),
+        furigana_generator=generator,
+        morph_tokenizer=tokenizer,
         neighbour_note_ids=neighbours,
         word_duplicate_note_ids=word_duplicates,
         sources=sources,
@@ -1778,20 +1902,27 @@ def _replan(
     records_by_id: Mapping[int, NoteRecord] | None,
     media_checker: MediaExistenceChecker | None = None,
     reference_note_ids: Iterable[int] | None = None,
+    furigana_generator=None,
+    morph_tokenizer=None,
 ):
     """Re-plan one pass against the live state, preferring the in-memory records.
 
-    Both scope expansions are switched off: the target set was fixed when the
-    user opened the preview (QUALITY Q-C4), so a later pass must not grow it.
-    That includes the same-word duplicate expansion (Q-D18), whose first pass
-    can empty a shell and would otherwise add new targets mid-Apply. The
-    layered calls keep the controller usable with the plain
-    ``plan_preview(col, cfg, scope_note_ids=...)`` signature.
+    Both scope expansions are switched off here: the target set was fixed
+    when the user opened the preview (QUALITY Q-C4), so a pass must not
+    grow it. Scope growth after identity-changing writes is handled once,
+    by the caller's closure check between passes (QUALITY Q-A2), never by
+    widening this re-plan. The layered calls keep the controller usable
+    with the plain ``plan_preview(col, cfg, scope_note_ids=...)`` signature.
 
     ``media_checker`` carries one Apply's shared media cache into every pass,
-    so re-planning does not re-stat the same files four times.
+    so re-planning does not re-stat the same files four times; the engine
+    pair likewise carries its per-input memo caches across passes.
     """
     shared = {"media_checker": media_checker} if media_checker is not None else {}
+    if furigana_generator is not None:
+        shared = {**shared, "furigana_generator": furigana_generator}
+    if morph_tokenizer is not None:
+        shared = {**shared, "morph_tokenizer": morph_tokenizer}
     if reference_note_ids:
         # A named reference stays named for every pass of the fixpoint; the
         # snapshot it rides in on is refreshed per touched note by the caller.
@@ -1814,6 +1945,36 @@ def _replan(
     if media_checker is not None:
         return plan_preview(col, cfg, scope_note_ids=list(scope), media_checker=media_checker)
     return plan_preview(col, cfg, scope_note_ids=list(scope))
+
+
+def _fetch_growth_into(
+    col,
+    cfg: dict,
+    grown_scope: list[int],
+    added: list[int],
+    records_by_id: dict[int, NoteRecord],
+) -> None:
+    """Merge records closure growth needs but the snapshot lacks.
+
+    Fetches only the added cards' own ±2-band intervals and word-mates of
+    the grown scope (one LIKE query) — never a min-to-max span read.
+    Missing deck/type (``None`` reads) simply leaves the snapshot as-is;
+    the grown cards themselves load by id in the next re-plan.
+    """
+    if col is None:
+        return
+    deck_name = str(cfg.get("deck_name") or "")
+    note_type_name = str(cfg.get("note_type_name") or "")
+    window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
+    margin = REVIEWER_WINDOW_FACTOR * window_ms
+    fetched = _fetch_band_records(col, deck_name, note_type_name, _band_intervals(added, margin))
+    for record in fetched or []:
+        records_by_id.setdefault(record.note_id, record)
+    terms = _mate_terms(records_by_id.values(), set(grown_scope))
+    if _within_mate_term_cap(terms):
+        mates = deck_records_matching_expressions(col, deck_name, note_type_name, terms)
+        for record in mates or []:
+            records_by_id.setdefault(record.note_id, record)
 
 
 def apply_plan_to_fixpoint(
@@ -1843,19 +2004,17 @@ def apply_plan_to_fixpoint(
     pass bound is hit, and merges the per-pass undo logs into one so Undo
     reverses the whole Apply.
 
-    Every user-facing Apply (``meta`` kinds ``reviewer``, ``batch`` and
-    ``preview``) additionally regrows its scope at the end: once the
-    frozen-scope passes clear, the same roots are re-probed with both
-    expansions on and freshly fetched bounded records — the world the
-    next probe will see. Rows found there (a write in this Apply changed
-    a card's word/scene identity so new cards joined the scope; card
-    1726252908976, 2026-12-29) are applied in the same run, repeating
-    until the expansions-on probe also finds nothing (QUALITY Q-A2;
-    owner decision 2026-12-29: one Apply is the whole fix on every path,
-    so the preview's scope is the effective-identity closure and the
-    regrowth backstop covers what even that cannot foresee — rows the
-    user unchecked stay excluded). Headless callers without a kind keep
-    the plain frozen-scope loop.
+    Termination is judged over the fetched snapshot, not only the frozen
+    scope: when a pass writes nothing, scope closure is re-run over the
+    in-memory records (refreshed for every touched note). A write in
+    this Apply can join new cards to the scope (an identity cascade;
+    card 1726252908976, 2026-12-29) — growth found there adopts the
+    grown scope (fetching only the added cards' bands/mates) and the
+    passes continue in the same run, so the next probe finds no new
+    target (QUALITY Q-A2). The probe/preview snapshot is fetch-closed
+    (``_bounded_scope_records`` fetches mates and bands until closure
+    is stable), so this check is normally a no-op scan over records
+    already in memory — no fresh plan, no wide re-read.
     """
     combined = BatchResult()
     log_paths: list[Path] = []
@@ -1876,11 +2035,17 @@ def apply_plan_to_fixpoint(
     # verification share it, so each referenced file is stat-ed at most once
     # (a media file cannot appear or vanish mid-Apply).
     media_checker = MediaExistenceChecker(_media_dir_of(col))
-    # Regrowth state (see docstring): a fresh expansions-on preview
-    # awaiting application, and how many regrowth rounds this Apply has run.
-    regrow_scope = str((meta or {}).get("kind") or "") in ("reviewer", "batch", "preview")
-    regrown_preview: Preview | None = None
-    regrow_rounds = 0
+    # One engine pair for the whole Apply (see _replan): shared memo
+    # caches mean each distinct sentence pays its engine round-trip once
+    # per Apply, not once per pass.
+    shared_generator = None
+    shared_tokenizer = None
+    if col is not None:
+        with contextlib.suppress(Exception):
+            shared_generator = japanese_support_furigana_generator(col)
+        with contextlib.suppress(Exception):
+            shared_tokenizer = japanese_support_morph_tokenizer(col)
+    growth_rounds = 0
     pass_index = 0
     while pass_index < MAX_APPLY_PASSES:
         # Notes read while deciding this pass are current when it writes: no
@@ -1889,18 +2054,16 @@ def apply_plan_to_fixpoint(
         if decision is None:
             if progress is not None:
                 progress.update(f"Planning fixes — pass {pass_index + 1}", 0, 0)
-            if regrown_preview is not None:
-                preview = regrown_preview
-                regrown_preview = None
-            else:
-                preview = _replan(
-                    col,
-                    cfg,
-                    scope,
-                    records_by_id,
-                    media_checker,
-                    reference_note_ids=reference_note_ids,
-                )
+            preview = _replan(
+                col,
+                cfg,
+                scope,
+                records_by_id,
+                media_checker,
+                reference_note_ids=reference_note_ids,
+                furigana_generator=shared_generator,
+                morph_tokenizer=shared_tokenizer,
+            )
             if preview.plan is None or preview.error:
                 combined.problems.append(preview.error or "could not rebuild the plan")
                 break
@@ -1916,47 +2079,43 @@ def apply_plan_to_fixpoint(
             decision = build_batch_decision(col, preview.plan, rows, cfg, note_cache=note_cache)
             final_plan = preview.plan
         if not decision.row_count():
-            if regrow_scope and regrown_preview is None:
-                fresh = plan_preview(
-                    col,
-                    cfg,
-                    scope_note_ids=list(scope),
-                    media_checker=media_checker,
-                    expand_neighbours=True,
-                    expand_definition_duplicates=True,
-                    reference_note_ids=reference_note_ids,
+            # Termination check over the snapshot (see docstring): writes
+            # in this Apply may have joined new cards to the scope. The
+            # closure re-run is in-memory over records already fetched;
+            # only genuinely new cards trigger targeted band/mate fetches.
+            snapshot = records_by_id
+            if snapshot is None:
+                cleared = True
+                break
+            if not all(hasattr(record, "get") for record in snapshot.values()):
+                cleared = True
+                break
+            grown_scope, _n, _d = _expand_scope_closure(
+                list(snapshot.values()),
+                cfg,
+                list(scope),
+                expand_neighbours=True,
+                expand_definition_duplicates=True,
+                sources=None,
+                morph_tokenizer=shared_tokenizer,
+                exclude=frozenset(reference_note_ids or ()),
+            )
+            added = [nid for nid in grown_scope if nid not in set(scope)]
+            if not added:
+                cleared = True
+                break
+            if growth_rounds >= MAX_APPLY_PASSES:
+                combined.problems.append(
+                    f"still {len(added)} card(s) joined the scope after "
+                    f"{MAX_APPLY_PASSES} growth passes — press Apply again"
                 )
-                fresh_plan = fresh.plan
-                if fresh.error or fresh_plan is None:
-                    combined.problems.append(fresh.error or "could not rebuild the plan")
-                else:
-                    fresh_rows = select(fresh_plan, default_ops(cfg)).rows
-                    if excluded_keys:
-                        fresh_rows = [
-                            w for w in fresh_rows if (w.note_id, w.field) not in excluded_keys
-                        ]
-                    if fresh_rows and regrow_rounds < MAX_APPLY_PASSES:
-                        # This Apply's own writes joined new cards to the
-                        # scope (identity cascade): adopt the fresh scope
-                        # and keep applying in the same run (Q-A2).
-                        regrow_rounds += 1
-                        regrown_preview = fresh
-                        scope = tuple(getattr(fresh, "scope", ()) or scope)
-                        fresh_records = getattr(fresh, "records_by_id", None)
-                        if fresh_records:
-                            records_by_id = dict(fresh_records)
-                        final_plan = fresh_plan
-                        decision = None
-                        pass_index = 0
-                        continue
-                    if fresh_rows:
-                        combined.problems.append(
-                            f"still {len(fresh_rows)} row(s) to write after "
-                            f"{MAX_APPLY_PASSES} regrowth passes — press Apply again"
-                        )
-                    final_plan = fresh_plan
-            cleared = True
-            break
+                break
+            growth_rounds += 1
+            _fetch_growth_into(col, cfg, grown_scope, added, snapshot)
+            scope = tuple(grown_scope)
+            decision = None
+            pass_index = 0
+            continue
         touched.update(getattr(decision, "touched_notes", ()) or ())
         result = apply_batch(
             col,
@@ -2022,7 +2181,14 @@ def apply_plan_to_fixpoint(
         # The pass bound was hit while the last pass still wrote. Re-plan once
         # and say so; a silent residual would break Q-A2 without a trace.
         preview = _replan(
-            col, cfg, scope, records_by_id, media_checker, reference_note_ids=reference_note_ids
+            col,
+            cfg,
+            scope,
+            records_by_id,
+            media_checker,
+            reference_note_ids=reference_note_ids,
+            furigana_generator=shared_generator,
+            morph_tokenizer=shared_tokenizer,
         )
         if preview.plan is not None:
             final_plan = preview.plan

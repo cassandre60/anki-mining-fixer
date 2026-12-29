@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -99,3 +100,101 @@ def test_markdown_mentioning_a_suppression_is_not_code():
         "+- never write `# " + "noqa` in production code\n"
     )
     assert _CHECK.scan_diff(diff) == []
+
+
+def _removed_test_diff():
+    return """--- a/tests/test_test_integrity_check.py
++++ b/tests/test_test_integrity_check.py
+@@ -10,2 +10,0 @@
+-def test_removed_thing():
+-    assert value == 1
+"""
+
+
+def test_exemption_ledger_requires_an_existing_replacement_test(tmp_path):
+    findings = _CHECK.scan_diff(_removed_test_diff())
+    assert [f.test for f in findings] == ["test_removed_thing", "test_removed_thing"]
+
+    ledger = tmp_path / "exemptions.json"
+    ledger.write_text(
+        json.dumps(
+            [
+                {
+                    "file": "tests/test_test_integrity_check.py",
+                    "test": "test_removed_thing",
+                    "reason": "obsolete with its production path",
+                    "replacement": "test_added_test_is_clean",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    exemptions = _CHECK.load_exemptions(ledger)
+    remaining, used = _CHECK.apply_exemptions(findings, exemptions)
+    assert remaining == []
+    assert [entry.test for entry in used] == ["test_removed_thing"]
+
+    bad = tmp_path / "bad.json"
+    bad.write_text(
+        json.dumps(
+            [
+                {
+                    "file": "tests/test_test_integrity_check.py",
+                    "test": "test_removed_thing",
+                    "reason": "obsolete",
+                    "replacement": "test_does_not_exist",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    try:
+        _CHECK.load_exemptions(bad)
+    except ValueError as exc:
+        assert "replacement test" in str(exc)
+    else:
+        raise AssertionError("a ledger entry with no replacement test must be rejected")
+
+
+def test_exemption_only_waives_findings_of_a_removed_declaration(tmp_path):
+    # Assertions removed from a test that still exists are never waived.
+    diff = """--- a/tests/test_x.py
++++ b/tests/test_x.py
+@@ -1,2 +1,1 @@
+ def test_x():
+-    assert value == 1
+"""
+    findings = _CHECK.scan_diff(diff)
+    ledger = tmp_path / "exemptions.json"
+    ledger.write_text(
+        json.dumps(
+            [
+                {
+                    "file": "tests/test_x.py",
+                    "test": "test_x",
+                    "reason": "not actually removed",
+                    "replacement": "test_added_test_is_clean",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    # Replacement must live in the ledger entry's file; write a temp test file.
+    fake = tmp_path / "test_x.py"
+    fake.write_text("def test_replacement():\n    assert True\n", encoding="utf-8")
+    ledger.write_text(
+        json.dumps(
+            [
+                {
+                    "file": str(fake),
+                    "test": "test_x",
+                    "reason": "not actually removed",
+                    "replacement": "test_replacement",
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+    remaining, used = _CHECK.apply_exemptions(findings, _CHECK.load_exemptions(ledger))
+    assert [f.kind for f in remaining] == ["removed assertion-like line"]
+    assert used == []

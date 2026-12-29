@@ -5,8 +5,11 @@ from __future__ import annotations
 from mining_fixer.normalize import (
     REPAIR_RULES,
     MorphToken,
+    completes_or_normalizes_expression,
     contains_speaker_tag,
     detect_inline_readings,
+    effective_word_key,
+    expression_is_word_like,
     extract_formatted_ruby_slice,
     extract_formatted_slice,
     furigana_base,
@@ -20,6 +23,7 @@ from mining_fixer.normalize import (
     layout_cleanliness,
     layout_strictly_cleaner,
     mask_furigana_literal_brackets,
+    morphological_lemma_normalization,
     norm_reading,
     norm_sentence,
     norm_sentence_match,
@@ -159,6 +163,143 @@ def test_word_key():
     # word group (the live post-apply shape of card 1725239575555).
     assert word_key("堪える", "えるこらえる", "堪える[こらえる]") == ("堪える", "こらえる")
     assert word_key("", "しんさつ") is None
+
+
+def test_expression_is_word_like_rejects_clauses_and_whitespace():
+    assert expression_is_word_like("") is False
+    assert expression_is_word_like("   ") is False
+    assert expression_is_word_like("食べ る") is False
+    assert expression_is_word_like("食べる。") is False
+    assert expression_is_word_like("食べたいかな") is False
+    # Length cap boundary: 25 accepted, 26 rejected.
+    assert expression_is_word_like("あ" * 25) is True
+    assert expression_is_word_like("あ" * 26) is False
+    # The morph oracle rejects clause particles; a noun token does not
+    # misread a surface particle character as a clause.
+    particle = [MorphToken(surface="は", pos="助詞", lemma="は", reading="は")]
+    assert expression_is_word_like("は", lambda _text: particle) is False
+    noun = [MorphToken(surface="は", pos="名詞", lemma="は", reading="は")]
+    assert expression_is_word_like("は", lambda _text: noun) is True
+
+    # A raising or empty tokenizer falls back to the plain shape gate.
+    def raising(_text):
+        raise RuntimeError("no engine")
+
+    assert expression_is_word_like("食べ", raising) is True
+
+
+def test_effective_word_key_uses_the_post_repair_identity():
+    """A mined inflected spelling groups under the dictionary form its
+    furigana records — the identity this run's repair leaves behind
+    (card 1726252908976, 2026-12-29)."""
+    # 強く with 強[つよ]い/つよい becomes 強い: same group as the 強い duplicate.
+    assert effective_word_key("強く", "つよい", "強[つよ]い") == ("強い", "つよい")
+    # Kana completion: ひと握り under 一握[ひとにぎ]り → 一握り.
+    assert effective_word_key("ひと握り", "ひとにぎり", "一握[ひとにぎ]り") == (
+        "一握り",
+        "ひとにぎり",
+    )
+    # Already the dictionary form: unchanged.
+    assert effective_word_key("強い", "つよい", "強[つよ]い") == ("強い", "つよい")
+    # Oracle guard: a furigana that does not describe this word never re-keys.
+    assert effective_word_key("強く", "よわい", "強[つよ]い") == ("強く", "つよい")
+    # With the expression-repair switch off, the mined key stands.
+    assert effective_word_key("強く", "つよい", "強[つよ]い", repair_enabled=False) == (
+        "強く",
+        "つよい",
+    )
+    # No usable furigana: the raw key stands (no empty base identity).
+    assert effective_word_key("強い", "つよい", "") == ("強い", "つよい")
+    # A furigana base carrying sentence punctuation is a clause, not a word.
+    assert effective_word_key("食べ", "たべ", "食べ、[たべ]") == ("食べ", "たべ")
+    # Base exactly on the length cap (25) still qualifies; 26 does not.
+    cap = "一" * 25
+    over = "一" * 26
+    assert effective_word_key("あ" * 25, "いち", f"{cap}[いち]") == (cap, "いち")
+    assert effective_word_key("あ" * 26, "いち", f"{over}[いち]") == ("あ" * 26, "いち")
+
+
+def test_effective_word_key_guards_shape_and_kana_lemma():
+    # A sentence-length furigana base is a clause, never an identity.
+    long_base = "一" * 26
+    assert effective_word_key("短い", "いち", f"{long_base}[いち]") == ("短い", "いち")
+
+    # A kana-only inflected verb needs the tokenizer oracle to prove its
+    # lemma: no tokenizer, the mined spelling stands; with MeCab proving the
+    # lemma, the dictionary form becomes the identity.
+    def tokenize(text):
+        assert text == "くたばって"
+        return [
+            MorphToken(surface="くたばっ", pos="動詞", lemma="くたばる", reading="くたばっ"),
+            MorphToken(surface="て", pos="助詞", lemma="て", reading="て"),
+        ]
+
+    assert effective_word_key("くたばって", "くたばる", "くたばる[くたばる]") == (
+        "くたばって",
+        "くたばる",
+    )
+    assert effective_word_key("くたばって", "くたばる", "くたばる[くたばる]", tokenize) == (
+        "くたばる",
+        "くたばる",
+    )
+    assert morphological_lemma_normalization("くたばって", "くたばる", None) is False
+
+
+def test_morphological_lemma_normalization_rejects_bad_oracles():
+    base_tokens = [
+        MorphToken(surface="くたばっ", pos="動詞", lemma="くたばる", reading="くたばっ"),
+        MorphToken(surface="て", pos="助詞", lemma="て", reading="て"),
+    ]
+    assert morphological_lemma_normalization("", "くたばる", None) is False
+    assert morphological_lemma_normalization("くたばって", "", None) is False
+    assert (
+        morphological_lemma_normalization("くたばる", "くたばる", lambda _t: base_tokens) is False
+    )
+    assert morphological_lemma_normalization("くたばって", "くたばる", lambda _t: []) is False
+    assert (
+        morphological_lemma_normalization(
+            "くたばって", "くたばる", lambda _t: [MorphToken("くたばって", "名詞", "x", "x")]
+        )
+        is False
+    )
+
+    def raising(_text):
+        raise RuntimeError("engine down")
+
+    assert morphological_lemma_normalization("くたばって", "くたばる", raising) is False
+    # Token surfaces must spell the expression.
+    assert (
+        morphological_lemma_normalization(
+            "くたばって",
+            "くたばる",
+            lambda _t: [MorphToken("く", "動詞", "くたばる", "く")],
+        )
+        is False
+    )
+    # Empty lemma with a base that normalizes to an empty reading: the
+    # bool(lemma) guard still rejects it.
+    assert (
+        morphological_lemma_normalization(
+            "くたばって",
+            " ",
+            lambda _t: [MorphToken("くたばって", "動詞", "", "")],
+        )
+        is False
+    )
+
+
+def test_completes_or_normalizes_expression_refuses_non_shapes():
+    assert completes_or_normalizes_expression("ひと握り", "一握り") == (True, "completion")
+    assert completes_or_normalizes_expression("倍にして", "倍にする") == (True, "normalization")
+    # Kanji-dropping kana preference and different-kanji substitution stay refused.
+    assert completes_or_normalizes_expression("気付き", "気づき") == (False, "")
+    assert completes_or_normalizes_expression("美味い", "上手い") == (False, "")
+    # Same kanji set and first character, different order: still refused.
+    assert completes_or_normalizes_expression("花火水", "花水火") == (False, "")
+    # Empty expression/base and differing initial kana are refused.
+    assert completes_or_normalizes_expression("", "") == (False, "")
+    assert completes_or_normalizes_expression("火", "") == (False, "")
+    assert completes_or_normalizes_expression("あ花", "い花") == (False, "")
 
 
 # --- repair_sentence (bulk-fix dimension 2) ---------------------------------

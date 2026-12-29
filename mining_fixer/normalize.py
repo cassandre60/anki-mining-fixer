@@ -24,7 +24,7 @@ import html
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 __all__ = [
@@ -49,6 +49,11 @@ __all__ = [
     "mask_furigana_literal_brackets",
     "restore_furigana_literal_brackets",
     "word_key",
+    "effective_word_key",
+    "expression_is_word_like",
+    "MAX_EXPRESSION_CHARS",
+    "completes_or_normalizes_expression",
+    "morphological_lemma_normalization",
     "strip_renderable",
     "kana_fold",
     "detect_inline_readings",
@@ -438,6 +443,166 @@ def word_key(expression: str, reading: str, furigana: str = "") -> tuple[str, st
     if derived:
         return (expr, kana_fold(derived))
     return (expr, norm_reading(reading))
+
+
+_KANJI_HINT_RE = re.compile(r"[㐀-䶿一-鿿]")
+#: Conservative word-vs-clause gate for expression-derived repairs and
+#: identities (QUALITY Q-D3/Q-D12): whitespace or sentence punctuation
+#: reject immediately, clause endings are refused, length is capped to
+#: allow legitimate long compound words (ベーコンチーズバーガー) while
+#: keeping full sentences out.
+MAX_EXPRESSION_CHARS = 25
+_CLAUSE_PUNCT_RE = re.compile(r"[。、，．,.!?！？…]")
+_CLAUSE_ENDINGS_RE = re.compile(
+    r"(?:たいかな|ようになりたい|かもしれない|だろう|でしょうか|ですね|ですよ)$"
+)
+
+
+def expression_is_word_like(
+    expression: str,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+) -> bool:
+    """Could this Expression be a single mined word or compound?
+
+    Rejects whitespace, sentence punctuation, obvious clause endings, and
+    anything longer than ``MAX_EXPRESSION_CHARS``. Legitimate long words
+    (such as katakana compounds like ベーコンチーズバーガー) are accepted.
+    """
+    text = (expression or "").strip()
+    if not text:
+        return False
+    if any(ch.isspace() for ch in text):
+        return False
+    if _CLAUSE_PUNCT_RE.search(text):
+        return False
+    if _CLAUSE_ENDINGS_RE.search(text):
+        return False
+    if morph_tokenizer is not None:
+        try:
+            tokens = morph_tokenizer(text)
+            if tokens:
+                has_clause_particles = any(
+                    tok.pos in ("助詞", "助動詞")
+                    and tok.surface in ("は", "が", "を", "たい", "かな", "だろう")
+                    for tok in tokens
+                )
+                if has_clause_particles:
+                    return False
+        except Exception:
+            pass
+    return len(text) <= MAX_EXPRESSION_CHARS
+
+
+def completes_or_normalizes_expression(expression: str, base: str) -> tuple[bool, str]:
+    """Check if base is a valid kanji completion or dictionary lemma normalization.
+
+    Returns (is_valid, kind) where kind is "completion" or "normalization".
+    - "completion": base adds kanji that expression wrote in kana (ひと握り → 一握り).
+    - "normalization": base is the uninflected dictionary headword sharing the same
+      kanji stem in identical order (倍にして → 倍にする, 決まってる → 決まる).
+    Refuses kanji-dropping kana preference (気付き → 気づき), different-kanji
+    substitutions (美味い → 上手い), and reversed kanji order (花火 → 火花).
+    """
+    expr_kanji = _KANJI_HINT_RE.findall(expression)
+    base_kanji = _KANJI_HINT_RE.findall(base)
+    set_expr = set(expr_kanji)
+    set_base = set(base_kanji)
+
+    # 1. Kanji completion: base strictly extends expression's kanji set
+    if set_expr < set_base:
+        return True, "completion"
+    if not expression:
+        return False, ""
+    if not base:
+        return False, ""
+    # 2. Inflection normalization: same kanji set in the same order, sharing the initial stem
+    if set_expr != set_base:
+        return False, ""
+    if expr_kanji != base_kanji:
+        return False, ""
+    if expression[0] == base[0]:
+        return True, "normalization"
+    return False, ""
+
+
+def morphological_lemma_normalization(
+    expression: str,
+    base: str,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None,
+) -> bool:
+    """True when MeCab proves ``expression`` inflects to dictionary ``base``.
+
+    Kana-only verbs have no kanji stem for the spelling checks above. The
+    injected offline tokenizer is the oracle: its first verb token must carry
+    the expression's surface, and its lemma must equal ``base``. Pure.
+    """
+    if not expression:
+        return False
+    if not base:
+        return False
+    if expression == base:
+        return False
+    if morph_tokenizer is None:
+        return False
+    try:
+        tokens = list(morph_tokenizer(expression))
+    except Exception:
+        return False
+    if not tokens or tokens[0].pos != "動詞":
+        return False
+    if "".join(token.surface for token in tokens) != expression:
+        return False
+    lemma = tokens[0].lemma.strip()
+    return bool(lemma) and kana_fold(norm_reading(lemma)) == kana_fold(norm_reading(base))
+
+
+def effective_word_key(
+    expression: str,
+    reading: str,
+    furigana: str = "",
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+    *,
+    repair_enabled: bool = True,
+) -> tuple[str, str] | None:
+    """Word-identity key after this run's own Expression repair (Q-A2/Q-D12).
+
+    ``repair_expression`` rewrites a surface ``Expression`` to the dictionary
+    form its own ``furigana`` records (強く → 強い), which changes the card's
+    ``word_key`` mid-Apply. Grouping scope expansion, planner word groups and
+    duplicate donors by the pre-repair spelling would leave dictionary-form
+    duplicates for a second run (owner report 2026-12-29, card 1726252908976),
+    so every grouping uses this key: the furigana base when it differs from
+    the mined spelling, is headword-shaped (length cap, no sentence
+    punctuation), the furigana describes this word (derived reading equals
+    the normalized reading — the Q-D12 oracle guard), and the shape checks
+    pass (kanji completion/normalization, or a MeCab-verified kana lemma).
+    The repair *write* itself stays guarded by the full planner checks;
+    grouping is the same identity the planner's groups use everywhere.
+    With ``repair_enabled`` false no rewrite is owed and the raw key stands.
+    """
+    key = word_key(expression, reading, furigana)
+    if key is None:
+        return key
+    if not repair_enabled:
+        return key
+    expr_plain = strip_renderable(expression).strip()
+    base = furigana_base(furigana)
+    if not base:
+        return key
+    if not expression_is_word_like(base):
+        return key
+    derived = reading_from_furigana(furigana)
+    if derived is None:
+        return key
+    if derived != norm_reading(reading):
+        return key
+    if _KANJI_HINT_RE.search(base):
+        valid, _kind = completes_or_normalizes_expression(expr_plain, base)
+        if not valid:
+            return key
+    elif not morphological_lemma_normalization(expr_plain, base, morph_tokenizer):
+        return key
+    return word_key(base, reading, furigana) or key
 
 
 def furigana_base(furigana: str) -> str:

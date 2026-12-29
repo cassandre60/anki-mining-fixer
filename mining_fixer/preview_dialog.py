@@ -810,7 +810,6 @@ class PreviewDialog(QDialog):
             decision,
             {
                 "run": plan.version,
-                "kind": "preview",
                 "deck": self.cfg.get("deck_name"),
                 "scope": list(self.preview.scope),
                 "rows": decision.row_count(),

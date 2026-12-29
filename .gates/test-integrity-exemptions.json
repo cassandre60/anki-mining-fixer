@@ -1,0 +1,38 @@
+[
+  {
+    "file": "tests/test_apply_fixpoint.py",
+    "test": "test_reviewer_fixpoint_regrows_scope_until_fresh_probe_is_clean",
+    "replacement": "test_fixpoint_grows_scope_when_this_applys_writes_make_a_card_fillable",
+    "reason": "The kind-gated fresh-plan regrowth probe was deleted (T82, owner perf report 2026-12-29); coverage moved to the in-memory closure-growth test over real records."
+  },
+  {
+    "file": "tests/test_apply_fixpoint.py",
+    "test": "test_reviewer_regrowth_reports_the_residual_at_the_round_bound",
+    "replacement": "test_fixpoint_growth_reports_remaining_cards_at_the_round_bound",
+    "reason": "Same residual-at-the-bound invariant, re-pinned against the rebuilt in-memory growth rounds (T82)."
+  },
+  {
+    "file": "tests/test_apply_fixpoint.py",
+    "test": "test_reviewer_regrowth_surfaces_a_fresh_probe_error",
+    "replacement": "test_fixpoint_growth_reports_remaining_cards_at_the_round_bound",
+    "reason": "The fresh-probe error surface disappeared with the deleted regrowth re-probe; the in-memory closure check has no separate error path, and growth-failure reporting is pinned by the round-bound test (T82)."
+  },
+  {
+    "file": "tests/test_apply_fixpoint.py",
+    "test": "test_reviewer_regrowth_never_writes_an_excluded_row",
+    "replacement": "test_fixpoint_populates_merged_log_path_and_respects_excluded_keys",
+    "reason": "Excluded preview rows stay excluded in the shared row filter; the old regrowth fake is gone (T82), existing excluded-keys controller coverage remains."
+  },
+  {
+    "file": "tests/test_apply_fixpoint.py",
+    "test": "test_preview_and_batch_fixpoint_also_regrow",
+    "replacement": "test_fixpoint_grows_scope_when_this_applys_writes_make_a_card_fillable",
+    "reason": "There is no kind switch any more: closure growth runs on every Apply path, pinned by the behaviour test over records (T82)."
+  },
+  {
+    "file": "tests/test_apply_fixpoint.py",
+    "test": "test_non_reviewer_fixpoint_keeps_its_frozen_scope",
+    "replacement": "test_fixpoint_growth_terminates_when_nothing_grows",
+    "reason": "The reviewer-only gate was removed with the kind switch; the frozen pass loop and no-growth termination are pinned by the replacement test (T82)."
+  }
+]
