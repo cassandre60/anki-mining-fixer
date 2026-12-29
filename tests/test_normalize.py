@@ -1811,3 +1811,23 @@ def test_extract_formatted_ruby_slice_line_boundary_fallback():
         extract_formatted_ruby_slice("前置き。漢字[かんじ]です次", norm_sentence_match("漢字です"))
         is None
     )
+
+
+def test_layout_cleanliness_lexicographic_allows_space_merged_lines():
+    cleaned = (
+        "この美術館 なくなっちゃうんですか？<br>"
+        "（老人）ええ\u3000前のオーナーの会社が倒産して<br>"
+        "あの真中オーナーに売ったんです"
+    )
+    raw = (
+        "この美術館<br>なくなっちゃうんですか？<br>"
+        "ええ\u3000前のオーナーの会社が<br>倒産して<br>"
+        "あの真中オーナーに売ったんです"
+    )
+    assert layout_cleanliness(cleaned) == (1, 2, 2)
+    assert layout_cleanliness(raw) == (3, 4, 1)
+    assert layout_strictly_cleaner(cleaned, raw)
+    assert not layout_strictly_cleaner(raw, cleaned)
+    # Break count still dominates padding spaces when mid-clause breaks tie.
+    assert layout_strictly_cleaner("一。 二。", "一。<br>二。")
+    assert not layout_strictly_cleaner("一。<br>二。", "一。 二。")

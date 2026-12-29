@@ -99,7 +99,7 @@ __all__ = [
     "scope_from_selection",
 ]
 
-PLAN_VERSION = 33
+PLAN_VERSION = 34
 
 OP_FILL = "fill"
 OP_REPLACE_SOURCE = "replace_source"
@@ -406,13 +406,43 @@ def _shared_audio_matches(
                     )
         if chosen is None:
             # Anchor at the earliest-created sibling (first card mined from
-            # the scene) unless the candidate is itself that card: a
-            # hand-edited reference is never overwritten in reverse, and the
-            # anchor is stable across fixpoint passes. Outlier layouts on
-            # later siblings (an inconsistent dump) cannot block it.
+            # the scene) unless the candidate is itself that card or already
+            # holds a strictly cleaner layout: a hand-edited reference is never
+            # overwritten in reverse, and the anchor is stable across fixpoint
+            # passes. Outlier layouts on later siblings (an inconsistent dump)
+            # cannot block it.
             earliest = min(sibling_layouts, key=lambda item: item[0].note_id)
-            if earliest[0].note_id < candidate.note_id and earliest[2] != c_layout:
+            if (
+                earliest[0].note_id < candidate.note_id
+                and earliest[2] != c_layout
+                and not layout_strictly_cleaner(
+                    candidate.get("Sentence"), earliest[0].get("Sentence"), repair_rules
+                )
+            ):
                 chosen = earliest
+        if chosen is None:
+            # Fallback: a sibling whose layout is strictly cleaner than the
+            # candidate's (e.g. merged mid-clause breaks when mods tied)
+            # ports cleanly and acyclically.
+            cleaner = [
+                item
+                for item in sibling_layouts
+                if layout_strictly_cleaner(
+                    item[0].get("Sentence"), candidate.get("Sentence"), repair_rules
+                )
+            ]
+            if cleaner:
+                scored = [
+                    (layout_cleanliness(item[0].get("Sentence"), repair_rules), item)
+                    for item in cleaner
+                ]
+                best_score = min(score for score, _item in scored)
+                cleanest = [item for score, item in scored if score == best_score]
+                if len({item[2] for item in cleanest}) == 1:
+                    chosen = min(
+                        cleanest,
+                        key=lambda item: (-item[0].mod, item[1], item[0].note_id),
+                    )
         if chosen is not None:
             parent, gap_ms, _layout = chosen
             matches.append(
@@ -2829,7 +2859,13 @@ def _slice_formatting_writes_for(
         if anchor:
             new_sentence = _single_bold(base_sentence, anchor, (), morph_tokenizer)
         else:
-            new_sentence = _single_bold(base_sentence, "", placeable, morph_tokenizer)
+            anchored_slice = _fragment_anchored_sentence(
+                base_sentence, target, repair_rules
+            ) or _bold_context_anchored_sentence(base_sentence, target, morph_tokenizer)
+            if anchored_slice is not None:
+                new_sentence = anchored_slice
+            else:
+                new_sentence = _single_bold(base_sentence, "", placeable, morph_tokenizer)
         if strip_renderable(new_sentence) != strip_renderable(base_sentence):
             continue
         if not _sentence_has_tested_bold(new_sentence, placeable, target, morph_tokenizer):
@@ -2931,6 +2967,98 @@ def _slice_formatting_writes_for(
             )
         )
     return writes, None
+
+
+def _all_word_spans(sentence: str, word: str) -> list[tuple[int, int]]:
+    """Every safe ``[start, end)`` occurrence of ``word`` under width folding.
+
+    Skips hits inside HTML tags (``<...>``). Pure.
+    """
+    target = _fold(word)
+    if not target:
+        return []
+    folded, spans = _width_span_map(sentence)
+    out: list[tuple[int, int]] = []
+    for m in re.finditer(re.escape(target), folded):
+        raw_start, raw_end = spans[m.start()][0], spans[m.end() - 1][1]
+        if sentence.rfind("<", 0, raw_start) <= sentence.rfind(">", 0, raw_start):
+            out.append((raw_start, raw_end))
+    return out
+
+
+def _bold_context_anchored_sentence(
+    parent_sentence: str,
+    candidate: NoteRecord,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+) -> str | None:
+    """Locate ``candidate``'s single valid ``<b>`` span inside ``parent_sentence``.
+
+    Used when a word-mined card (empty ``cloze-*``) already bolds its tested
+    word in ``Sentence`` and that word appears multiple times in the parent
+    (e.g. ``前の<b>オーナー</b>の会社が…あの真中オーナーに``). Matches the
+    speaker-marker-free text before and after ``<b>word</b>`` so only an
+    unambiguous occurrence is bolded — never guessed. Pure.
+    """
+    cand_sentence = candidate.get("Sentence") or ""
+    if _has_complex_bold_markup(cand_sentence) or _has_complex_bold_markup(parent_sentence):
+        return None
+    bold_matches = list(_BOLD_RE.finditer(cand_sentence))
+    if len(bold_matches) != 1:
+        return None
+    match = bold_matches[0]
+    bold_clean = strip_renderable(match.group(1)).strip()
+    known = {_fold(c) for c in _placeable_bold_candidates(candidate)}
+    expr = strip_renderable(candidate.get("Expression")).strip()
+    is_tested = _fold(bold_clean) in known or (
+        morph_tokenizer is not None
+        and _is_morph_match(
+            bold_clean,
+            expr,
+            candidate.get("reading") or "",
+            morph_tokenizer,
+            candidate.get("furigana"),
+        )
+    )
+    if not is_tested:
+        return None
+    cb = strip_slice_speaker_markers(norm_sentence_match(cand_sentence[: match.start()]))
+    ca = strip_slice_speaker_markers(norm_sentence_match(cand_sentence[match.end() :]))
+    if not cb and not ca:
+        return None
+    parent_unbolded = _BOLD_RE.sub(lambda m: m.group(1), parent_sentence)
+    spans = _all_word_spans(parent_unbolded, bold_clean)
+    entries = [
+        (
+            start,
+            end,
+            strip_slice_speaker_markers(norm_sentence_match(parent_unbolded[:start])),
+            strip_slice_speaker_markers(norm_sentence_match(parent_unbolded[end:])),
+        )
+        for start, end in spans
+    ]
+    contiguous = [
+        (start, end) for start, end, pb, pa in entries if pb.endswith(cb) and pa.startswith(ca)
+    ]
+    if len(contiguous) == 1:
+        start, end = contiguous[0]
+        return (
+            parent_unbolded[:start] + f"<b>{parent_unbolded[start:end]}</b>" + parent_unbolded[end:]
+        )
+    if len(cb) + len(ca) >= MIN_FRAGMENT_CHARS:
+        subseq = [
+            (start, end)
+            for start, end, pb, pa in entries
+            if (not cb or is_ordered_subsequence(cb, pb))
+            and (not ca or is_ordered_subsequence(ca, pa))
+        ]
+        if len(subseq) == 1:
+            start, end = subseq[0]
+            return (
+                parent_unbolded[:start]
+                + f"<b>{parent_unbolded[start:end]}</b>"
+                + parent_unbolded[end:]
+            )
+    return None
 
 
 def _fragment_anchored_sentence(
@@ -3296,6 +3424,7 @@ def _scene_writes_for(
             None
             if unique_anchor
             else _fragment_anchored_sentence(parent_sentence, candidate, repair_rules)
+            or _bold_context_anchored_sentence(parent_sentence, candidate, morph_tokenizer)
         )
         if unique_anchor or fragment_bold is not None:
             checked = bool(cfg.get("replaces_autocheck", True)) and trusted
@@ -3341,8 +3470,13 @@ def _scene_writes_for(
                     fragment_bold,
                     _trusted_cloze_body(candidate, morph_tokenizer),
                     tuple(_placeable_bold_candidates(candidate)),
+                    morph_tokenizer,
                 )
-                bold_badge = "bold-added-to-cloze-word"
+                bold_badge = (
+                    "bold-added-to-cloze-word"
+                    if candidate.get("cloze-body")
+                    else "bold-retargeted-to-expression"
+                )
             if bold_badge:
                 badges.append(bold_badge)
             # Repair the text the expansion writes: the parent's subtitle dump

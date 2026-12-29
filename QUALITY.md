@@ -489,7 +489,11 @@ first, with the reason.
   layout different from its own, that layout is offered; disambiguating
   newer edits are never ignored. Otherwise the anchor layout is offered
   when it differs from the candidate's; a candidate that is itself the
-  earliest-created card never receives in reverse. The receiving port
+  earliest-created card (or already holds a strictly cleaner layout than the
+  earliest sibling) never receives in reverse. When neither newer agreement nor
+  an earlier anchor applies, a strictly cleaner same-audio sibling whose
+  cleanest layout is unique is offered so equal-`mod` manual line cleanups on
+  later-created siblings still port. The receiving port
   ships **checked** (badged `neighbour-modified-more-recently` when the
   anchor is older) when its source group is trusted — the candidate is
   the card the user pointed at and every surface previews the exact write
@@ -497,7 +501,13 @@ first, with the reason.
   and read as "nothing to fix" (third act). A competing payload group
   still diverges unchecked, and neighbour ports keep the `mod` demotion.
   An equal-`mod` source stays divergent against a competing payload
-  group. Paired
+  group. When a word-mined card (`cloze-*` empty) already carries a valid
+  single `<b>` span whose word appears more than once in the parent/donor
+  sentence (owner report 2026-12-29, 倒産 1743250030349 → オーナー
+  1743250066935), `_bold_context_anchored_sentence` locates the unique
+  matching occurrence via its surrounding speaker-marker-free text instead of
+  failing with `fragment-not-recoverable`, refusing ambiguity or missing
+  context without guessing. Paired
   `Sentence (furigana)` must match both
   base text and line-break layout (`furigana_format_matches`) before being
   copied, else it is regenerated in the same pass.
@@ -508,8 +518,11 @@ first, with the reason.
   card's own words (after configured repairs, once, contiguous or with only
   short parenthesised speaker tags inserted — `normalize.extract_formatted_slice`
   refuses ambiguity, missing boundaries and missing keys) in a **strictly
-  cleaner layout** (`normalize.layout_cleanliness`: fewer mid-clause single
-  breaks, fewer breaks, fewer padding spaces) the overlapping text inherits
+  cleaner layout** (`normalize.layout_strictly_cleaner`: lexicographic strict
+  order over `layout_cleanliness` `(mid_clause_breaks, breaks, padding_spaces)`,
+  so joining lines with a space — e.g. `この美術館<br>なくなっちゃう…` →
+  `この美術館 なくなっちゃう…` — still dominates despite the added space while
+  remaining strictly acyclic) the overlapping text inherits
   that layout: speakers/paragraph breaks come along, while the card keeps its
   own audio, its extra lines are excluded and its own tested word is bolded
   (`slice-formatting-ported`, `ports-scene-formatting`). Speaker tags are
@@ -595,8 +608,11 @@ first, with the reason.
   `test_extract_formatted_slice_*`, `test_layout_cleanliness_*`,
   `test_slice_formatting_self_overlap_key_helpers_guard_edges`,
   `test_extract_formatted_ruby_slice_*`,
-  `test_earliest_created_sibling_anchors_layout_against_an_outlier` and
-  `test_earliest_created_card_never_receives_layout_in_reverse`.
+  `test_earliest_created_sibling_anchors_layout_against_an_outlier`,
+  `test_earliest_created_card_never_receives_layout_in_reverse`,
+  `test_slice_formatting_word_mined_repeated_word_inherits_speaker_and_breaks`,
+  `test_slice_formatting_longer_donor_ports_repeated_word_by_context`, and
+  `test_slice_formatting_shared_audio_cleaner_sibling_and_context_anchor_guards`.
   The morphological anchor's reading clause mirrors `_is_morph_match` (token
   reading equals the card's reading **and** a kanji is shared with the
   `Expression` — never reading-only): an alternate spelling whose lemma is

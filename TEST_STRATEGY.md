@@ -266,6 +266,7 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   `test_slice_formatting_port_overlapping_slice_replaces_only_shared_section`,
   `test_slice_formatting_port_overlapping_slice_refuses_ambiguity_and_containment`,
   `test_layout_cleanliness_partial_order_dominates_without_cycles`,
+  `test_layout_cleanliness_lexicographic_allows_space_merged_lines`,
   `test_extract_formatted_ruby_slice_keeps_annotations_and_rejects_bad_shape`,
   `test_extract_formatted_ruby_slice_line_boundary_fallback`),
   and `tests/test_plan.py` (`test_slice_formatting_ports_cleaner_layout_and_speakers_without_overwriting_audio`,
@@ -283,7 +284,10 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   `test_slice_layout_detection_flags_glued_trailing_self_overlap_target`,
   `test_slice_formatting_expansion_carries_glued_tail_target_and_sibling`,
   `test_slice_layout_detection_flags_cleaner_donor_in_bounded_context`,
-  `test_detect_preview_flags_slice_candidate_in_batch_window`) —
+  `test_detect_preview_flags_slice_candidate_in_batch_window`,
+  `test_slice_formatting_word_mined_repeated_word_inherits_speaker_and_breaks`,
+  `test_slice_formatting_longer_donor_ports_repeated_word_by_context`,
+  `test_slice_formatting_shared_audio_cleaner_sibling_and_context_anchor_guards`) —
   all fail on the pre-change planner.
 - **The expanded rule set and convergence** are pinned in
   `tests/test_normalize.py` (a line-opening speaker tag's break joins; a
