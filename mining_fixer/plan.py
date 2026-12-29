@@ -4180,7 +4180,7 @@ def _effective_word_key(record: NoteRecord, cfg: dict) -> tuple[str, str] | None
     key = word_key(record.get("Expression"), record.get("reading"), record.get("furigana"))
     if key is None or not bool(cfg.get("batch_repair_expression", True)):
         return key
-    expression = strip_renderable(record.get("Expression") or "").strip()
+    expression = strip_renderable(record.get("Expression")).strip()
     furigana = record.get("furigana")
     base = furigana_base(furigana)
     if not base:
