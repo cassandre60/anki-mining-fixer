@@ -1679,17 +1679,16 @@ def layout_cleanliness(text: str, rules: Iterable[str] = ()) -> tuple[int, int, 
 
 
 def layout_strictly_cleaner(donor: str, target: str, rules: Iterable[str] = ()) -> bool:
-    """True when ``donor``'s layout strictly dominates ``target``'s.
+    """True when ``donor``'s layout is strictly cleaner than ``target``'s.
 
-    Partial order over :func:`layout_cleanliness`: every component must be no
-    worse and at least one strictly better. Strict dominance is acyclic, so a
-    ported card can never be ported back on a later pass (QUALITY Q-A2).
+    Lexicographic strict order over :func:`layout_cleanliness`
+    ``(mid_clause_breaks, breaks, padding_spaces)``: fewer mid-clause breaks
+    wins even when joining lines with a space raises ``padding_spaces`` (e.g.
+    ``この美術館<br>なくなっちゃう…`` → ``この美術館 なくなっちゃう…``).
+    Strict total order is acyclic, so a ported card can never be ported back on
+    a later pass (QUALITY Q-A2).
     """
-    donor_metrics = layout_cleanliness(donor, rules)
-    target_metrics = layout_cleanliness(target, rules)
-    return all(donor_metrics[i] <= target_metrics[i] for i in range(3)) and any(
-        donor_metrics[i] < target_metrics[i] for i in range(3)
-    )
+    return layout_cleanliness(donor, rules) < layout_cleanliness(target, rules)
 
 
 def _text_clusters(text: str, start: int, end: int) -> list[tuple[str, int, int]]:

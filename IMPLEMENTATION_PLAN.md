@@ -1631,6 +1631,30 @@ below, never as silent scope creep inside a coding session.
   growth tests in `tests/test_apply_fixpoint.py`; QUALITY Q-A2/Q-C4/Q-C12
   and TEST_STRATEGY amended.
 
+- **T83 — Context-anchored bolding and space-merged cleanliness for scene formatting porting (owner report 2026-12-29: 倒産 1743250030349 → オーナー 1743250066935; `PLAN_VERSION` 33→34).**
+  Word-mined cards with empty `cloze-*` whose tested word repeats in the
+  sentence (two occurrences of `オーナー`) previously failed `_expansion_anchor`
+  and `_fragment_anchored_sentence`, demoting the formatting/speaker port as
+  `fragment-not-recoverable` unchecked (`<b>倒産</b>` left in place) and
+  blocking `_slice_formatting_writes_for`. In addition, merging `<br>` breaks
+  into a space (`この美術館 なくなっちゃう…`) raised `padding_spaces` by one,
+  causing component-wise `layout_strictly_cleaner` to reject the cleaner layout.
+  Added `plan._bold_context_anchored_sentence` (anchors the card's single valid
+  bold span via surrounding speaker-marker-free text, refusing ambiguity or
+  missing context, wired into `_scene_writes_for` and
+  `_slice_formatting_writes_for`), switched `normalize.layout_strictly_cleaner`
+  to lexicographic strict order `(mid_clause_breaks, breaks, padding_spaces)`,
+  and added a strictly-cleaner equal-`mod` fallback (while preventing a
+  strictly cleaner card from being pulled back onto a dirtier earliest sibling)
+  in `_shared_audio_matches`. Pinned by
+  `test_layout_cleanliness_lexicographic_allows_space_merged_lines` in
+  `tests/test_normalize.py` and
+  `test_slice_formatting_word_mined_repeated_word_inherits_speaker_and_breaks`,
+  `test_slice_formatting_longer_donor_ports_repeated_word_by_context`, and
+  `test_slice_formatting_shared_audio_cleaner_sibling_and_context_anchor_guards`
+  in `tests/test_plan.py`. QUALITY Q-D16, ARCHITECTURE, and TEST_STRATEGY
+  updated.
+
 ## Working agreements (from experience)
 
 - One user request = one workstream: finish, verify on a copy, commit, push,

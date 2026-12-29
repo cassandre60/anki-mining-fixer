@@ -113,7 +113,7 @@
   },
   {
     "file": "mining_fixer/plan.py",
-    "line": 411,
+    "line": 416,
     "original": "<",
     "replacement": "<=",
     "reason": "earliest comes from sibling_layouts, where _shared_audio_matches skips parent.note_id == candidate.note_id, so a sibling note id can never equal candidate.note_id; <= is identical to <"

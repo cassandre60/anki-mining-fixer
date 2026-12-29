@@ -8868,3 +8868,518 @@ def test_slice_formatting_expansion_carries_glued_tail_target_and_sibling():
         assert expected_bold in sentence.new_value
         assert "scene-neighbour" in sentence.badges
         assert "slice-formatting-ported" in sentence.badges
+
+
+def test_slice_formatting_word_mined_repeated_word_inherits_speaker_and_breaks():
+    # Live regression (倒産 1743250030349 -> オーナー 1743250066935): both
+    # share Sentence Audio and have empty cloze-*; the target word オーナー
+    # appears twice in the sentence, and the donor added （老人） and merged
+    # lines with a space. The target's own <b>オーナー</b> context anchors the
+    # unique occurrence so the fix ships checked in one Apply.
+    audio = "[sound:ep8_293893.mp3]"
+    tosan = rec(
+        1743250030349,
+        {
+            "Expression": "倒産",
+            "reading": "とうさん",
+            "furigana": "倒産[とうさん]",
+            "Sentence": (
+                "この美術館 なくなっちゃうんですか？<br>"
+                "（老人）ええ\u3000前のオーナーの会社が<b>倒産</b>して<br>"
+                "あの真中オーナーに売ったんです"
+            ),
+            "Sentence (furigana)": (
+                "この 美術館[びじゅつかん] なくなっちゃうんですか？<br>"
+                "（老人） ええ\u3000 前[まえ]のオーナーの 会社[かいしゃ]が 倒産[とうさん]して<br>"
+                "あの 真中[まんなか]オーナーに 売[う]ったんです"
+            ),
+            "Sentence Audio": audio,
+            "Picture": '<img src="ep8.webp">',
+            "Source": "Ep8 (4m56s)",
+            "cloze-prefix": "",
+            "cloze-body": "",
+            "cloze-suffix": "",
+        },
+        tags=("Cards_For_The_Afterlife", "yomitan"),
+        mod=1798559288,
+    )
+    owner = rec(
+        1743250066935,
+        {
+            "Expression": "オーナー",
+            "reading": "オーナー",
+            "furigana": "オーナー",
+            "Sentence": (
+                "この美術館<br>なくなっちゃうんですか？<br>"
+                "ええ\u3000前の<b>オーナー</b>の会社が<br>"
+                "倒産して<br>あの真中オーナーに売ったんです"
+            ),
+            "Sentence (furigana)": (
+                "この 美術館[びじゅつかん]<br>なくなっちゃうんですか？<br>"
+                "ええ\u3000 前[まえ]のオーナーの 会社[かいしゃ]が<br>"
+                " 倒産[とうさん]して—<br>あの 真中[まんなか]オーナーに 売[う]ったんです"
+            ),
+            "Sentence Audio": audio,
+            "Picture": '<img src="ep8.webp">',
+            "Source": "Ep8 (4m56s)",
+            "cloze-prefix": "",
+            "cloze-body": "",
+            "cloze-suffix": "",
+        },
+        tags=("yomitan",),
+        mod=1798559473,
+    )
+    records = [tosan, owner]
+    cfg = _slice_cfg(batch_regenerate_furigana=False)
+    for selected_id in (owner.note_id, tosan.note_id):
+        expanded = expand_scope_with_neighbours(records, cfg, [selected_id])
+        assert set(expanded) == {tosan.note_id, owner.note_id}
+        neighbours = [nid for nid in expanded if nid != selected_id]
+        plan = build_plan(
+            records,
+            cfg,
+            scope_note_ids=expanded,
+            neighbour_note_ids=neighbours,
+            media_exists=lambda _name: True,
+        )
+        sent = next(w for w in plan.writes if w.note_id == owner.note_id and w.field == "Sentence")
+        assert sent.default_checked
+        assert sent.source_note_id == tosan.note_id
+        assert sent.new_value == (
+            "この美術館 なくなっちゃうんですか？<br>"
+            "（老人）ええ\u3000前の<b>オーナー</b>の会社が倒産して<br>"
+            "あの真中オーナーに売ったんです"
+        )
+        assert "bold-retargeted-to-expression" in sent.badges
+        ruby = next(
+            w for w in plan.writes if w.note_id == owner.note_id and w.field == FURIGANA_FIELD
+        )
+        assert ruby.default_checked
+        assert ruby.new_value == tosan.get(FURIGANA_FIELD)
+
+    # One Apply is the whole fix: re-planning after applying is a no-op.
+    first_plan = build_plan(
+        records,
+        cfg,
+        scope_note_ids=[owner.note_id, tosan.note_id],
+        neighbour_note_ids=[tosan.note_id],
+        media_exists=lambda _name: True,
+    )
+    after = _slice_applied(records, first_plan)
+    again = build_plan(
+        after,
+        cfg,
+        scope_note_ids=[owner.note_id, tosan.note_id],
+        neighbour_note_ids=(),
+        media_exists=lambda _name: True,
+    )
+    assert not [w for w in again.writes if w.note_id == owner.note_id]
+
+
+def test_slice_formatting_longer_donor_ports_repeated_word_by_context():
+    from mining_fixer.plan import detect_issues
+
+    donor = _slice_card(
+        2001,
+        "倒産",
+        "とうさん",
+        "倒産[とうさん]",
+        (
+            "この美術館 なくなっちゃうんですか？<br>"
+            "（老人）ええ\u3000前のオーナーの会社が<b>倒産</b>して<br>"
+            "あの真中オーナーに売ったんです<br>続きの台詞です"
+        ),
+        (
+            "この 美術館[びじゅつかん] なくなっちゃうんですか？<br>"
+            "（老人） ええ\u3000 前[まえ]のオーナーの 会社[かいしゃ]が 倒産[とうさん]して<br>"
+            "あの 真中[まんなか]オーナーに 売[う]ったんです<br> 続[つづ]きの 台詞[せりふ]です"
+        ),
+        "donor_longer.mp3",
+    )
+    target = _slice_card(
+        2000,
+        "オーナー",
+        "オーナー",
+        "オーナー",
+        (
+            "この美術館<br>なくなっちゃうんですか？<br>"
+            "ええ\u3000前の<b>オーナー</b>の会社が<br>"
+            "倒産して<br>あの真中オーナーに売ったんです"
+        ),
+        (
+            "この 美術館[びじゅつかん]<br>なくなっちゃうんですか？<br>"
+            "ええ\u3000 前[まえ]のオーナーの 会社[かいしゃ]が<br>"
+            " 倒産[とうさん]して<br>あの 真中[まんなか]オーナーに 売[う]ったんです"
+        ),
+        "target_short.mp3",
+    )
+    cfg = _slice_cfg(batch_regenerate_furigana=False)
+    report = detect_issues([target], cfg, context_records=[target, donor])
+    assert "slice-layout" in report.flags_by_note[target.note_id]
+    plan = build_plan(
+        [target, donor],
+        cfg,
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+    )
+    sent = next(w for w in plan.writes if w.note_id == target.note_id and w.field == "Sentence")
+    assert sent.default_checked
+    assert sent.source_note_id == donor.note_id
+    assert "slice-formatting-ported" in sent.badges
+    assert sent.new_value == (
+        "この美術館 なくなっちゃうんですか？<br>"
+        "（老人）ええ\u3000前の<b>オーナー</b>の会社が倒産して<br>"
+        "あの真中オーナーに売ったんです"
+    )
+    assert "続きの台詞です" not in sent.new_value
+    after = _slice_applied([target, donor], plan)
+    again = build_plan(
+        after,
+        cfg,
+        scope_note_ids=[target.note_id],
+        media_exists=lambda _name: True,
+    )
+    assert not again.writes
+
+
+def test_slice_formatting_shared_audio_cleaner_sibling_and_context_anchor_guards():
+    from mining_fixer.plan import _all_word_spans, _bold_context_anchored_sentence
+
+    audio = "[sound:same_scene.mp3]"
+    dirty_earliest = _slice_card(
+        3000,
+        "オーナー",
+        "オーナー",
+        "オーナー",
+        (
+            "この美術館<br>なくなっちゃうんですか？<br>"
+            "ええ\u3000前の<b>オーナー</b>の会社が<br>"
+            "倒産して<br>あの真中オーナーに売ったんです"
+        ),
+        "",
+        "same_scene.mp3",
+        mod=1000,
+    )
+    clean_later = _slice_card(
+        3010,
+        "倒産",
+        "とうさん",
+        "倒産[とうさん]",
+        (
+            "この美術館 なくなっちゃうんですか？<br>"
+            "ええ\u3000前のオーナーの会社が<b>倒産</b>して<br>"
+            "あの真中オーナーに売ったんです"
+        ),
+        "",
+        "same_scene.mp3",
+        mod=1000,
+    )
+    cfg = _slice_cfg(batch_regenerate_furigana=False)
+    # Dirty earliest selected with equal mod receives the strictly cleaner later layout.
+    plan = build_plan(
+        [dirty_earliest, clean_later],
+        cfg,
+        scope_note_ids=[dirty_earliest.note_id],
+        media_exists=lambda _name: True,
+    )
+    sent = next(
+        w for w in plan.writes if w.note_id == dirty_earliest.note_id and w.field == "Sentence"
+    )
+    assert sent.default_checked
+    assert sent.source_note_id == clean_later.note_id
+    assert sent.new_value == (
+        "この美術館 なくなっちゃうんですか？<br>"
+        "ええ\u3000前の<b>オーナー</b>の会社が倒産して<br>"
+        "あの真中オーナーに売ったんです"
+    )
+    # A clean later card is never pulled back onto a dirtier earliest sibling.
+    after = _slice_applied([dirty_earliest, clean_later], plan)
+    dirty_earlier = _slice_card(
+        2990,
+        "売る",
+        "うる",
+        "売[う]る",
+        dirty_earliest.get("Sentence").replace("<b>オーナー</b>", "オーナー"),
+        "",
+        "same_scene.mp3",
+        mod=1000,
+    )
+    clean_selected = after[1]
+    assert not [
+        w
+        for w in build_plan(
+            [dirty_earlier, clean_selected],
+            cfg,
+            scope_note_ids=[clean_selected.note_id],
+            media_exists=lambda _name: True,
+        ).writes
+        if w.note_id == clean_selected.note_id and w.field == "Sentence"
+    ]
+
+    # Context anchor guards: never guess when bold is missing, foreign,
+    # complex, context-free, or matches multiple occurrences.
+    unbolded = _slice_card(
+        3020,
+        "オーナー",
+        "オーナー",
+        "オーナー",
+        "前のオーナーの会社と真中オーナーに売った",
+        "",
+        audio,
+    )
+    assert _bold_context_anchored_sentence(clean_later.get("Sentence"), unbolded) is None
+
+    foreign_bold = _slice_card(
+        3021,
+        "オーナー",
+        "オーナー",
+        "オーナー",
+        "前の<b>会社</b>が倒産して",
+        "",
+        audio,
+    )
+    assert _bold_context_anchored_sentence(clean_later.get("Sentence"), foreign_bold) is None
+
+    complex_bold = _slice_card(
+        3022,
+        "オーナー",
+        "オーナー",
+        "オーナー",
+        "前の<b>オー<br>ナー</b>の会社",
+        "",
+        audio,
+    )
+    assert _bold_context_anchored_sentence(clean_later.get("Sentence"), complex_bold) is None
+    assert _bold_context_anchored_sentence("<b>a<br>b</b>オーナー", dirty_earliest) is None
+
+    no_context = _slice_card(3023, "オーナー", "オーナー", "オーナー", "<b>オーナー</b>", "", audio)
+    assert _bold_context_anchored_sentence(clean_later.get("Sentence"), no_context) is None
+
+    ambiguous = _slice_card(
+        3024, "オーナー", "オーナー", "オーナー", "前の<b>オーナー</b>", "", audio
+    )
+    assert _bold_context_anchored_sentence("前のオーナーと前のオーナー", ambiguous) is None
+    assert _bold_context_anchored_sentence("関係ない文章", dirty_earliest) is None
+
+    # Ordered-subsequence fallback resolves inserted lines when unique, refuses ties.
+    inserted_line_parent = (
+        "前のオーナーの<br>追加されたセリフです<br>会社が倒産して真中オーナーに売った"
+    )
+    cand_with_after = _slice_card(
+        3025,
+        "オーナー",
+        "オーナー",
+        "オーナー",
+        "前の<b>オーナー</b>の会社が倒産して",
+        "",
+        audio,
+    )
+    assert _bold_context_anchored_sentence(inserted_line_parent, cand_with_after) == (
+        "前の<b>オーナー</b>の<br>追加されたセリフです<br>会社が倒産して真中オーナーに売った"
+    )
+    # Leading inserted line with empty-before vs non-empty-after, and empty-after context.
+    assert (
+        _bold_context_anchored_sentence(
+            "冒頭追加の台詞<br>前のオーナーの会社が倒産して<br>真中オーナー",
+            cand_with_after,
+        )
+        == "冒頭追加の台詞<br>前の<b>オーナー</b>の会社が倒産して<br>真中オーナー"
+    )
+    cand_no_before = _slice_card(
+        3027,
+        "オーナー",
+        "オーナー",
+        "オーナー",
+        "<b>オーナー</b>の会社が倒産して",
+        "",
+        audio,
+    )
+    assert (
+        _bold_context_anchored_sentence(
+            "冒頭追加<br>オーナーの会社が倒産して真中オーナー",
+            cand_no_before,
+        )
+        == "冒頭追加<br><b>オーナー</b>の会社が倒産して真中オーナー"
+    )
+    assert (
+        _bold_context_anchored_sentence(
+            "冒頭追加<br>前のオーナーの<br>途中追加<br>会社が倒産して真中オーナー",
+            cand_with_after,
+        )
+        == "冒頭追加<br>前の<b>オーナー</b>の<br>途中追加<br>会社が倒産して真中オーナー"
+    )
+    cand_no_after = _slice_card(
+        3028,
+        "オーナー",
+        "オーナー",
+        "オーナー",
+        "前の会社の<b>オーナー</b>",
+        "",
+        audio,
+    )
+    assert (
+        _bold_context_anchored_sentence(
+            "前の会社の<br>途中<br>オーナーだ",
+            cand_no_after,
+        )
+        == "前の会社の<br>途中<br><b>オーナー</b>だ"
+    )
+    assert (
+        _bold_context_anchored_sentence(
+            "前の会社の<br>途中<br>オーナーと真中オーナー",
+            cand_no_after,
+        )
+        is None
+    )
+    # Morph bold with morph_tokenizer=None does not raise/match; with morph_tokenizer,
+    # non-empty reading distinguishes from fallback and wrong bold stays rejected.
+    morph_only = _slice_card(
+        3038,
+        "慣れる",
+        "なれる",
+        "慣[な]れる",
+        "死体に<b>慣れてる</b>と慣れてる人",
+        "",
+        audio,
+    )
+    assert _bold_context_anchored_sentence("死体に慣れてると慣れてる人", morph_only) is None
+    assert (
+        _bold_context_anchored_sentence(
+            "死体に会社と慣れる",
+            foreign_bold,
+            morph_tokenizer=_glued_tokenizer,
+        )
+        is None
+    )
+    # Complex bold on only one side is refused cleanly.
+    assert _bold_context_anchored_sentence("<b>a<br>b</b>オーナー", dirty_earliest) is None
+    assert _bold_context_anchored_sentence("前のオーナー", complex_bold) is None
+    # Contiguous match requires BOTH sides to match contiguously (not just one).
+    # Keep total context below MIN_FRAGMENT_CHARS so the subsequence fallback stays off,
+    # and make each parent occurrence match on exactly one side (only one occurrence in
+    # the parent has pb.endswith(cb) or pa.startswith(ca), never both on the same one).
+    one_side_tiny = _slice_card(
+        3040, "オーナー", "オーナー", "オーナー", "前<b>オーナー</b>の", "", audio
+    )
+    assert (
+        _bold_context_anchored_sentence(
+            "前オーナーを別のオーナーと",
+            one_side_tiny,
+        )
+        is None
+    )
+
+    # Reading field passed to _is_morph_match when Expression alone has no match
+    # (alternate-kanji surface whose lemma != expr, matched by reading + shared kanji).
+    def alt_kanji_tokenizer(text):
+        if text == "日射し":
+            return [MorphToken("日射し", "名詞", "日射し", "ヒザシ")]
+        return []
+
+    alt_kanji_cand = _slice_card(
+        3041, "日差し", "ひざし", "日差[ひざ]し", "強い<b>日射し</b>と日射し", "", audio
+    )
+    assert (
+        _bold_context_anchored_sentence(
+            "（老人）強い日射しと日射しだ", alt_kanji_cand, morph_tokenizer=alt_kanji_tokenizer
+        )
+        == "（老人）強い<b>日射し</b>と日射しだ"
+    )
+    # Verify reading="" (falsy) fails for alternate-kanji when Expression alone can't match.
+    alt_kanji_no_reading = _slice_card(
+        3042, "日差し", "", "", "強い<b>日射し</b>と日射し", "", audio
+    )
+    assert (
+        _bold_context_anchored_sentence(
+            "（老人）強い日射しと日射しだ",
+            alt_kanji_no_reading,
+            morph_tokenizer=alt_kanji_tokenizer,
+        )
+        is None
+    )
+    # Contiguous match works even when total context is below MIN_FRAGMENT_CHARS.
+    tiny_ctx = _slice_card(
+        3035, "オーナー", "オーナー", "オーナー", "前の<b>オーナー</b>の", "", audio
+    )
+    assert (
+        _bold_context_anchored_sentence("前のオーナーの真中オーナー", tiny_ctx)
+        == "前の<b>オーナー</b>の真中オーナー"
+    )
+    # Morph bold works even when only morph_tokenizer identifies it (not in known spellings).
+    # Also verify exact MIN_FRAGMENT_CHARS boundary (length 3 context enters subsequence fallback).
+    exact_min_ctx = _slice_card(
+        3036, "オーナー", "オーナー", "オーナー", "前の<b>オーナー</b>の", "", audio
+    )
+    assert (
+        _bold_context_anchored_sentence("前の<br>間<br>オーナーの真中オーナー", exact_min_ctx)
+        == "前の<br>間<br><b>オーナー</b>の真中オーナー"
+    )
+    # When one side is empty and the other is below MIN_FRAGMENT_CHARS, subsequence stays off.
+    short_only_before = _slice_card(
+        3037, "オーナー", "オーナー", "オーナー", "前の<b>オーナー</b>", "", audio
+    )
+    assert _bold_context_anchored_sentence("前の間オーナー真中オーナー", short_only_before) is None
+    assert (
+        _bold_context_anchored_sentence("前のオーナー会社と前のオーナー会社", cand_with_after)
+        is None
+    )
+
+    # Two tying cleanest siblings disagreeing on break positions refuse to guess;
+    # a strictly cleaner sibling outranks a merely-cleaner intermediate one.
+    tie_a = _slice_card(3030, "a", "a", "a", "一。二。<br>三。四。", "", "tie.mp3", mod=1000)
+    tie_b = _slice_card(3031, "b", "b", "b", "一。<br>二。三。四。", "", "tie.mp3", mod=1000)
+    tie_target = _slice_card(
+        3029, "二", "に", "二[に]", "一。<br><b>二</b>。<br>三。<br>四。", "", "tie.mp3", mod=1000
+    )
+    assert not [
+        w
+        for w in build_plan(
+            [tie_target, tie_a, tie_b],
+            cfg,
+            scope_note_ids=[tie_target.note_id],
+            media_exists=lambda _name: True,
+        ).writes
+        if w.note_id == tie_target.note_id and w.field == "Sentence"
+    ]
+    mid_clean = _slice_card(
+        3032, "a", "a", "a", "一。<br>二。三。<br>四。", "", "tie.mp3", mod=1000
+    )
+    best_clean = _slice_card(3033, "b", "b", "b", "一。二。三。四。", "", "tie.mp3", mod=1000)
+    picked = next(
+        w
+        for w in build_plan(
+            [tie_target, mid_clean, best_clean],
+            cfg,
+            scope_note_ids=[tie_target.note_id],
+            media_exists=lambda _name: True,
+        ).writes
+        if w.note_id == tie_target.note_id and w.field == "Sentence"
+    )
+    assert picked.source_note_id == best_clean.note_id
+
+    # Short context (< MIN_FRAGMENT_CHARS) does not fire the subsequence fallback.
+    short_ctx = _slice_card(
+        3034, "オーナー", "オーナー", "オーナー", "前の<b>オーナー</b>", "", audio
+    )
+    assert _bold_context_anchored_sentence("前のXオーナーとオーナー", short_ctx) is None
+
+    # HTML attribute occurrences are skipped by _all_word_spans, and morph bold anchors.
+    assert _all_word_spans('<span title="オーナー">前のオーナー</span>', "オーナー") == [(21, 25)]
+    assert _all_word_spans("オーナー", "") == []
+    morph_cand = _slice_card(
+        3026,
+        "慣れる",
+        "なれる",
+        "慣[な]れる",
+        "死体に<b>慣れてる</b>と慣れてる人",
+        "",
+        audio,
+    )
+    assert (
+        _bold_context_anchored_sentence(
+            "（老人）死体に慣れてると慣れてる人が言った",
+            morph_cand,
+            morph_tokenizer=_glued_tokenizer,
+        )
+        == "（老人）死体に<b>慣れてる</b>と慣れてる人が言った"
+    )
