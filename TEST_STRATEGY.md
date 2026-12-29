@@ -388,7 +388,15 @@ the canonical golden parent/child fixture (`tests/fixtures/golden_scene.json`).
   `tests/test_preview_scope.py` (re-probe from any scope member after the
   fixpoint: no new targets, no selected rows — the class-F fixed-scope
   residual cannot see a neighbour-of-a-duplicate cascade, because its
-  scope is every fixture record and the expansions never run), and in the
+  scope is every fixture record and the expansions never run), including
+  identity cascades, where this run's own `repair_expression` changes a
+  card's `word_key` and joins duplicates the first probe could not fetch
+  (`test_inflected_root_joins_dictionary_duplicates_in_one_apply`,
+  `test_dictionary_root_joins_inflected_duplicate_in_one_apply` in
+  `tests/test_preview_scope.py`, the furigana-base fetch terms in
+  `tests/test_background_plan.py`, and the reviewer regrowth rounds in
+  `tests/test_apply_fixpoint.py` — owner report 2026-12-29, card
+  1726252908976), and in the
   property tests (re-running a plan is a no-op); the audit
   extends it from a fixed fixture to a whole selection, because a cross-run
   cascade only appears *across* cards. Measured 0 rows on the newest 300

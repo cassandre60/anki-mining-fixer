@@ -4157,6 +4157,43 @@ def expand_scope_with_neighbours(
     return base_scope + sorted(added)
 
 
+def _effective_word_key(record: NoteRecord, cfg: dict) -> tuple[str, str] | None:
+    """Word-identity key this run's own writes will leave behind (Q-A2).
+
+    ``repair_expression`` rewrites a surface ``Expression`` to the dictionary
+    form its own ``furigana`` records (Q-D12: 強く → 強い). That rewrite
+    changes the card's ``word_key``, so a same-word duplicate mined under the
+    dictionary form belongs to the selection's group *after* this run's
+    first pass — grouping by the pre-repair spelling would leave it for a
+    second Apply on the same card (owner report 2026-12-29, card
+    1726252908976: fixing 強く joined the 強い duplicates only on re-probe).
+    Scope expansion therefore groups by the post-repair identity: the
+    furigana base when it differs from the Expression, is word-like, and
+    the furigana describes this word (its derived reading equals the
+    note's normalized reading — the Q-D12 oracle guard). Shape validation
+    (kanji completion / morphological lemma) stays with the planner's
+    repair write; grouping here is a superset for scope only, and a card
+    grouped but never repaired simply receives no cross-spelling fill.
+    With ``batch_repair_expression`` off no rewrite is owed, so the raw
+    key stands.
+    """
+    key = word_key(record.get("Expression"), record.get("reading"), record.get("furigana"))
+    if key is None or not bool(cfg.get("batch_repair_expression", True)):
+        return key
+    expression = strip_renderable(record.get("Expression") or "").strip()
+    furigana = record.get("furigana")
+    base = furigana_base(furigana)
+    if not base or base == expression:
+        return key
+    derived = reading_from_furigana(furigana)
+    reading = norm_reading(record.get("reading"))
+    if derived is None or not reading or derived != reading:
+        return key
+    if not _expression_is_word_like(base):
+        return key
+    return word_key(base, record.get("reading"), furigana) or key
+
+
 def expand_scope_with_definition_duplicates(
     records: Sequence[NoteRecord],
     cfg: dict,
@@ -4179,7 +4216,12 @@ def expand_scope_with_definition_duplicates(
     report 2026-12-16 — the raw-empty-only predicate left note
     1750435145095's shell `Definition` for a second Apply). Cards with a
     usable definition are never added; neither are opted-out cards (Q-C5)
-    or cards of another note type.
+    or cards of another note type. Grouping uses each card's effective
+    (post-repair) word identity (:func:`_effective_word_key`), so a selected
+    card whose own ``Expression`` this run repairs joins its dictionary-form
+    duplicates in the same Apply instead of on re-probe (Q-A2; card
+    1726252908976, 2026-12-29, and symmetrically for a duplicate that is
+    itself the inflected spelling).
 
     The choice is deterministic and independent of the selection: a card is
     added when the rule would write it, never because it merely shares a word.
@@ -4193,7 +4235,12 @@ def expand_scope_with_definition_duplicates(
         return base_scope
     if len(base_scope) >= len(by_id):
         return base_scope  # whole deck selected: no duplicate can be added
-    groups = word_groups(list(records)) if sources is None else sources.groups
+    snapshot = sources.records if sources is not None else tuple(records)
+    groups: dict[tuple[str, str], list[NoteRecord]] = {}
+    for record in snapshot:
+        effective = _effective_word_key(record, cfg)
+        if effective is not None:
+            groups.setdefault(effective, []).append(record)
     optout = cfg.get("optout_tag", "no-autofill")
     seen = set(base_scope)
     added: set[int] = set()
@@ -4204,9 +4251,7 @@ def expand_scope_with_definition_duplicates(
         ):
             progress("Finding same-word duplicates", position, total_selected)
         selected = by_id[sid]
-        key = word_key(
-            selected.get("Expression"), selected.get("reading"), selected.get("furigana")
-        )
+        key = _effective_word_key(selected, cfg)
         if key is None:
             continue
         group = groups.get(key)
