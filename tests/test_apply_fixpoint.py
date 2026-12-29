@@ -789,6 +789,48 @@ def test_fixpoint_growth_terminates_when_nothing_grows(controller):
     )
     assert result.writes == 0
     assert result.problems == []
+    assert plans == []  # cleared path never triggers a residual re-plan
+
+
+def test_fixpoint_growth_adds_a_scene_neighbour(controller):
+    """Closure growth uses neighbour expansion too: a same-audio sibling in
+    the fetched snapshot joins the scope and is planned in the same Apply."""
+    ci = controller
+    root_id = 1_700_000_000_000
+    neighbour_id = root_id + 1_000
+    audio = "[sound:scene.mp3]"
+    records = {
+        root_id: _growth_record(
+            root_id,
+            expression="縁",
+            reading="えん",
+            furigana="縁[えん]",
+            definition="<div>人と人を結ぶ力。</div>",
+        ),
+        neighbour_id: _growth_record(
+            neighbour_id,
+            expression="別",
+            reading="べつ",
+            furigana="別[べつ]",
+            definition="<div>別のもの。</div>",
+        ),
+    }
+    for nid in (root_id, neighbour_id):
+        records[nid].fields["Sentence"] = "こんにちは、元気ですか"
+        records[nid].fields["Sentence Audio"] = audio
+    state = _wire_growth(ci, records)
+
+    result = ci.apply_plan_to_fixpoint(
+        None,
+        _GROWTH_CFG,
+        [root_id],
+        {},
+        first_decision=types.SimpleNamespace(row_count=lambda: 0),
+        take_backup=False,
+        initial_records=records,
+    )
+    assert any(neighbour_id in scope for scope in state["scopes"])
+    assert result.problems == []
 
 
 def test_fixpoint_growth_reports_remaining_cards_at_the_round_bound(controller):
