@@ -1655,6 +1655,27 @@ below, never as silent scope creep inside a coding session.
   in `tests/test_plan.py`. QUALITY Q-D16, ARCHITECTURE, and TEST_STRATEGY
   updated.
 
+- **T84 — Finite-ending insert-only expansions stay answer-side (owner
+  report 2026-12-30, card 1740083446249; Q-A12).** The Reviewer button
+  appeared on the question side for 行く行く because its expansion only
+  rewraps one line and inserts the hesitation `んっ` inside an already
+  correctly bold, noun-final block (…院長夫人, no terminal punctuation,
+  every scene sibling alike): `んっ` was missing from the interjection
+  list and no exemption applied. The front gate now judges the stored
+  sentence's own completeness — an insert-only expansion under the
+  containment key into a sentence ending finitely (terminal punctuation
+  or a finite subtitle ending, never a continuative て/で/を/に/は/が/と/へ
+  fragment ending) is answer-side enrichment whatever it inserts, while
+  rewrites of stored text and fragment completions still mark the front;
+  `んっ` also joins the interjection vocabulary. Pinned by
+  `test_a_hesitation_inserted_inside_a_finite_sentence_is_answer_side`
+  and the metamorphic `test_insert_only_expansions_into_a_finite_sentence_stay_answer_side`
+  (hesitation tokens and a whole inserted line; red pre-fix) in
+  `tests/test_reviewer_status.py`; QUALITY Q-A12, MVP and TEST_STRATEGY
+  amended. Verified read-only on the live card's bounded window: status
+  stays answer-side `NEEDS` (both expansion rows retained), `front=False`.
+  Restart Anki after merge/pull to pick up the change.
+
 ## Working agreements (from experience)
 
 - One user request = one workstream: finish, verify on a copy, commit, push,

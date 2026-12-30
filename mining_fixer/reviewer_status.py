@@ -173,7 +173,7 @@ _FRONT_BOLD_RE = re.compile(r"<(?:b(?:\s|>)|strong\b)", re.IGNORECASE)
 #: check cannot see through, so the verdict stays conservative.
 _BOLD_SPAN_RE = re.compile(r"<(?:b|strong)>([^<]{1,80})</(?:b|strong)>", re.IGNORECASE)
 _BOLD_OPEN_RE = re.compile(r"<(?:b|strong)\b[^>]*>", re.IGNORECASE)
-_INSERTED_INTERJECTIONS = frozenset({"あ", "あっ", "え", "えっ", "うん", "はい"})
+_INSERTED_INTERJECTIONS = frozenset({"あ", "あっ", "え", "えっ", "うん", "んっ", "はい"})
 _INSERTED_READING_RE = re.compile(r"[\(（][ぁ-ゖァ-ヺー・ヽヾ]+[\)）]")
 #: A parenthesized or bracketed insertion is attribution/presentation — a
 #: speaker tag (`（釘崎）`), a stage direction (`(ドアが開く音)`), a reading —
@@ -223,6 +223,22 @@ _OPENING_CHARS = frozenset("「『(")
 #: however it starts; finite endings (んだ, だ, ぞ…) are complete dialog.
 _CONTINUATIVE_END_CHARS = frozenset("てでをにはがとへ")
 _WHITESPACE_RE = re.compile(r"\s+")
+
+
+def _ends_at_finite_ending(sentence: str) -> bool:
+    """True when the rendered sentence ends as a finished utterance.
+
+    Finite means the last rendered character is not a continuative
+    fragment marker (:data:`_CONTINUATIVE_END_CHARS`): terminal
+    punctuation, a finite verb/adjective/copula ending (…た, …んだ, …だ),
+    and noun-final subtitle lines (…院長夫人, note 1740083446249) all count;
+    a clause still awaiting its complement (…形で, …人生を) does not. This
+    is the same fragment-ending definition the preserved-span check uses,
+    so the two paths cannot disagree about whether the stored front is
+    already complete as mined.
+    """
+    rendered = strip_renderable(sentence).strip().rstrip("」』）)]\"'”’")
+    return bool(rendered) and rendered[-1] not in _CONTINUATIVE_END_CHARS
 
 
 def _containment_key(text: str) -> str:
@@ -278,12 +294,17 @@ def _normalized_expansion_is_answer_side(sentence: str, new_value: str) -> bool:
     contiguity while leaving every stored character in place. Diffing the
     containment keys instead folds the formatting-only rewrites that ride
     along (`<div>` -> `<br>`, the space moved out of `<b>恋人 </b>`) away,
-    so they cannot manufacture a front defect either. The two shapes mirror
+    so they cannot manufacture a front defect either. The shapes mirror
     the raw-diff paths in ``_nonessential_expansion_of_readable_front``:
     insert-only around a sentence that already ends at a boundary
-    (following scene lines are enrichment), or every insertion itself
-    nonessential (a speaker tag, a reading). A material rewrite or a
-    deletion is a replace/delete opcode and still fails.
+    (following scene lines are enrichment), insert-only into a sentence
+    that already ends finitely — every stored character survives whatever
+    is inserted inside or around the block, so the stored front is
+    complete as mined (note 1740083446249: the hesitation `んっ` inserted
+    inside a noun-final block ending 院長夫人, with no terminal
+    punctuation), or every insertion itself nonessential (a speaker tag,
+    a reading). A material rewrite or a deletion is a replace/delete
+    opcode and still fails, as is completing a fragment ending.
     """
     old_key = _containment_key(sentence)
     new_key = _containment_key(new_value)
@@ -291,7 +312,7 @@ def _normalized_expansion_is_answer_side(sentence: str, new_value: str) -> bool:
         return False
     opcodes = SequenceMatcher(None, old_key, new_key, autojunk=False).get_opcodes()
     if (
-        _ends_at_sentence_boundary(sentence)
+        _ends_at_finite_ending(sentence)
         and any(tag != "equal" for tag, *_ in opcodes)
         and all(tag in ("equal", "insert") for tag, *_ in opcodes)
     ):
@@ -320,9 +341,11 @@ def _nonessential_expansion_of_readable_front(target: NoteRecord, row: PlannedWr
     Also true when the expansion preserves the stored sentence at a
     sentence-boundary span under normalization (see
     ``_expansion_preserves_stored_sentence``), or when the stored sentence
-    already ends at a sentence boundary and the expansion only inserts
-    text around it — following scene lines, a backchannel or speaker line,
-    line breaks (notes 1739217195419, 1792677735046, 1747138594429). The
+    already ends at a sentence boundary or with a finite ending and the
+    expansion only inserts text around or inside it — following scene
+    lines, a backchannel or speaker line, a hesitation interjection inside
+    the block, line breaks (notes 1739217195419, 1792677735046,
+    1747138594429, 1740083446249). The
     stored front
     is complete and reviewable as mined; the expansion is answer-side
     enrichment, not a fragment repair. A speaker tag inserted inside the

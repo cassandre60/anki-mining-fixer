@@ -571,3 +571,21 @@ Durable, verified facts. Append; do not duplicate. Prune when superseded.
   Verified by: six new tests red on the pre-fix tree and green after, plus a
   read-only bounded-window reproduction on the live card (`front=True` →
   `False`, answer-side `NEEDS` retained, false bold row gone).
+- [2026-12-30, Muse Ember 1.1 Free] Note 1740083446249 (行く行く) drew the
+  front button: its expansion only rewraps one line and inserts `んっ` inside
+  the correctly bold stored block, which ends noun-final (院長夫人, no
+  terminal punctuation — every scene sibling alike); `んっ` was absent from
+  `_INSERTED_INTERJECTIONS` and the boundary/preserved-span exemptions need
+  contiguity or terminal punctuation. Owner principle restated: the question
+  side is emergency-only for the current card's own unreviewable front — a
+  sibling's longer sentence never makes a complete front broken. Durable
+  rule: judge `expand_sentence` by stored completeness — insert-only under
+  the containment key into a finitely ending sentence (never a continuative
+  て/で/を/に/は/が/と/へ ending) is answer-side whatever is inserted;
+  rewrites and fragment completions stay front.
+  Verified by: `test_a_hesitation_inserted_inside_a_finite_sentence_is_answer_side`
+  and `test_insert_only_expansions_into_a_finite_sentence_stay_answer_side`
+  (both red pre-fix by direct reproduction: `front=True` for every sweep
+  case, `False` after), the existing rewrite/fragment-completion retention
+  tests, and a read-only bounded-window reproduction on the live card
+  (`front=True` → `False`, answer-side `NEEDS` with both rows retained).
