@@ -1293,12 +1293,17 @@ decision 2026-12-15).
     an expansion that preserves an already correctly bold sentence (stored,
     or rendered by a complete cloze trio) at a sentence-boundary span under
     normalization — following scene lines, a backchannel or speaker line,
-    line breaks, formatting-only rewrites around a complete sentence, and a
+    line breaks, formatting-only rewrites around a complete sentence, a
     speaker tag inserted inside the stored block with only formatting-only
-    rewrites beside it (judged on the containment-key diff, where the
-    formatting folds away)
+    rewrites beside it, and an insert-only expansion (under normalization)
+    of a correctly bold sentence that ends finitely — terminal punctuation
+    or a finite subtitle ending (…た, …んだ, …だ, noun-final lines), never
+    a continuative fragment ending (て/で/を/に/は/が/と/へ) — whatever it
+    inserts inside or around the block (a hesitation interjection inside
+    the block, note 1740083446249) (judged on the containment-key diff,
+    where the formatting folds away)
     are answer-side enrichment (notes 1739217195419, 1792677735046,
-    1747138594429, 1735563869593), a blank
+    1747138594429, 1735563869593, 1740083446249), a blank
     front (`fill` into `Sentence` while `Expression` is empty), or a headword
     the front shows instead of a sentence (`repair_expression` while `Sentence`
     is empty). A neighbour's repair, a back-only or cosmetic row, and a
