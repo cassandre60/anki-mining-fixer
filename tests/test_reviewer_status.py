@@ -983,28 +983,45 @@ def test_the_needs_control_carries_the_fix_message():
     assert " disabled" not in html
 
 
-def test_the_ask_control_is_clickable_on_the_answer_side_only():
-    """Q-A15: before any click no plan exists, so the control is a plain
-    ask — clickable, answer-side only, never a front interruption."""
-    status = rs.ask(7)
-    assert status.state is rs.State.NEEDS
-    assert status.label == "Fix this card"
-    assert status.clickable is True
-    assert status.front is False
-    assert rs.should_show(status) is True
-    assert rs.should_show_on_question(status) is False
-    html = rs.render_control(status)
-    assert "Fix this card" in html
+def test_the_flagged_control_names_self_and_neighbours():
+    """Q-A15/T86: the fast back-card check produces a clickable answer-side
+    status naming this card and/or its same-line neighbours."""
+    self_status = rs.flagged(7, self_needs=True)
+    assert self_status.state is rs.State.NEEDS
+    assert self_status.label == "Fix this card"
+    assert self_status.clickable is True
+    assert self_status.front is False
+    assert rs.should_show(self_status) is True
+    assert rs.should_show_on_question(self_status) is False
+    html = rs.render_control(self_status)
     assert "onclick=\"pycmd('mining_fixer:reviewer:fix:7')\"" in html
-    assert "checks this card when clicked" in html
+    assert "quick check flagged work" in html
+
+    neighbour_status = rs.flagged(7, self_needs=False, neighbour_notes=2)
+    assert neighbour_status.label == "Fix 2 neighbours"
+    both = rs.flagged(7, self_needs=True, neighbour_notes=1)
+    assert both.label == "Fix this card + 1 neighbour"
+    clean = rs.flagged(7, self_needs=False, neighbour_notes=0)
+    assert clean.state is rs.State.CLEAN
+    assert rs.render_control(clean) == ""
 
 
 def test_the_clean_control_is_hidden():
     assert rs.render_control(rs.Status(rs.State.CLEAN, 7, "Nothing to fix ✓")) == ""
 
 
-def test_the_checking_control_is_hidden():
-    assert rs.render_control(rs.checking(7)) == ""
+def test_the_checking_control_is_visible_and_disabled():
+    """Owner decision 2026-12-30 (T86): the back shows 'Checking…' inside the
+    button while the fast quick check runs; it is never clickable."""
+    status = rs.checking(7)
+    assert status.label == "Checking…"
+    assert status.clickable is False
+    assert rs.should_show(status) is True
+    assert rs.should_show_on_question(status) is False
+    html = rs.render_control(status)
+    assert "Checking…" in html
+    assert " disabled" in html
+    assert "onclick" not in html
 
 
 def test_the_fixed_control_stays_visible():

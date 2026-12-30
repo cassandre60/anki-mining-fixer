@@ -50,6 +50,7 @@ from .normalize import (
     restore_furigana_literal_brackets,
 )
 from .plan import (
+    ACTIONABLE_CATEGORIES,
     OP_ADD_TAGS,
     DetectionReport,
     Plan,
@@ -67,6 +68,7 @@ __all__ = [
     "DetectionPreview",
     "MiningApplyProgress",
     "Preview",
+    "ReviewerCheck",
     "addon_name",
     "apply_decision",
     "apply_plan_to_fixpoint",
@@ -88,6 +90,9 @@ __all__ = [
     "read_state",
     "records_by_ids",
     "restore_from_log",
+    "reviewer_check",
+    "reviewer_check_in_background",
+    "reviewer_neighbourhood_records",
     "write_detection_report",
     "write_run_log",
 ]
@@ -150,6 +155,23 @@ class Preview:
     #: using reference card). They are sources only — loaded regardless of
     #: the scene time window — and are never targets unless also selected.
     reference_note_ids: tuple[int, ...] = ()
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class ReviewerCheck:
+    """Result of the fast back-card quick check (QUALITY Q-A15, T86).
+
+    Engine-free and local: only ``detect_issues`` over the current note and
+    its same-subtitle-line neighbours, within one ``window_days`` band of
+    the note (no ±2 bands, no word-mate fetch, no MeCab/furigana engines).
+    ``self_flags`` and ``neighbour_flags`` hold only actionable categories;
+    the click runs the real plan over the same neighbourhood.
+    """
+
+    scope: tuple[int, ...] = ()
+    self_flags: tuple[str, ...] = ()
+    neighbour_flags: dict[int, tuple[str, ...]] = field(default_factory=dict)
     error: str | None = None
 
 
@@ -1321,40 +1343,124 @@ def detect_preview_in_background(
         return False
 
 
-#: The Reviewer click plan reads this many scene windows around the current card.
-#: One window finds the card's same-line neighbours; the second covers those
-#: neighbours' own parent search, so the click's fixpoint replans the same
-#: world. Note ids are creation timestamps in milliseconds.
+#: Kept for the batch detection context window and fixpoint growth; the
+#: Reviewer path itself reads one ``window_days`` band only (T86).
 REVIEWER_WINDOW_FACTOR = 2
 
 
+def reviewer_neighbourhood_records(col, cfg: dict, note_id: int) -> list[NoteRecord] | None:
+    """The current card and its same-subtitle-line neighbours, nothing else.
+
+    One ``window_days`` band around the note (note ids are creation
+    timestamps; ±3 days at the shipped default) fetched with one SQL read,
+    then the pure neighbour expansion. No ±2-band margin (that was only for
+    neighbours' own parent search), no word-mate fetch across the deck, no
+    engines. Returns only the expanded scope records, so the click plan's
+    ``PreparedSources`` indexes this line (~5–15 notes) rather than a whole
+    window of unrelated cards. ``None`` when deck/note type is missing;
+    an empty list when the reviewed note is gone or another note type.
+    """
+    deck_name = str(cfg.get("deck_name") or "")
+    note_type_name = str(cfg.get("note_type_name") or "")
+    nid = int(note_id)
+    window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
+    loaded = deck_records_between(col, deck_name, note_type_name, nid - window_ms, nid + window_ms)
+    if loaded is None:
+        return None
+    by_id = {r.note_id: r for r in loaded}
+    if nid not in by_id:
+        note_type_id = col.models.id_for_name(note_type_name)
+        for record in records_by_ids(col, [nid]):
+            if note_type_id is not None and record.notetype_id == note_type_id:
+                loaded.append(record)
+                by_id[nid] = record
+    if nid not in by_id:
+        return []
+    if bool(cfg.get("fix_neighbours", True)):
+        scope_ids = expand_scope_with_neighbours(loaded, cfg, [nid])
+    else:
+        scope_ids = [nid]
+    return [by_id[i] for i in scope_ids if i in by_id]
+
+
+def reviewer_check(col, cfg: dict, note_id: int) -> ReviewerCheck:
+    """Fast, engine-free quick check for the back-card control (Q-A15/T86).
+
+    Reads the current note + its same-line neighbours (one narrow band) and
+    runs :func:`plan.detect_issues` over just those records — no MeCab, no
+    furigana generation, no word-mate fetch, no ±2-band read. Flags are the
+    planner's actionable own-field categories; the click runs the real plan
+    over the same limited neighbourhood.
+    """
+    deck_name = str(cfg.get("deck_name") or "")
+    note_type_name = str(cfg.get("note_type_name") or "")
+    records = reviewer_neighbourhood_records(col, cfg, note_id)
+    if records is None:
+        return ReviewerCheck(error=f"Deck “{deck_name}” or note type “{note_type_name}” not found.")
+    nid = int(note_id)
+    if not records or nid not in {r.note_id for r in records}:
+        return ReviewerCheck(error="the reviewed card is not in the configured deck/note type.")
+    report = detect_issues(records, cfg, context_records=records)
+    actionable = frozenset(ACTIONABLE_CATEGORIES)
+    scope = tuple(r.note_id for r in records)
+    flagged = {
+        rid: tuple(flag for flag in report.flags_by_note.get(rid, ()) if flag in actionable)
+        for rid in scope
+    }
+    return ReviewerCheck(
+        scope=scope,
+        self_flags=flagged.get(nid, ()),
+        neighbour_flags={rid: flags for rid, flags in flagged.items() if rid != nid and flags},
+    )
+
+
+def reviewer_check_in_background(
+    parent,
+    cfg: dict,
+    note_id: int,
+    on_success: Callable[[ReviewerCheck], None],
+    on_failure: Callable[[Exception], None],
+) -> bool:
+    """Run :func:`reviewer_check` off the UI thread; ``False`` if unavailable.
+
+    Still the one collection worker (the read needs the collection), but the
+    operation is tiny: one band by note id plus pure field checks. The
+    control shows ``Checking…`` while it runs.
+    """
+    try:
+        from aqt.operations import QueryOp
+
+        if mw is None or getattr(mw, "col", None) is None:
+            return False
+        QueryOp(
+            parent=parent,
+            op=lambda col: reviewer_check(col, cfg, note_id),
+            success=on_success,
+        ).failure(on_failure).run_in_background()
+        return True
+    except Exception as exc:
+        print(f"Mining Fixer: reviewer quick check unavailable: {exc}")
+        return False
+
+
 def plan_reviewer_preview(col, cfg: dict, note_id: int) -> Preview:
-    """Plan one reviewed card from a bounded read, never the whole deck.
+    """Plan the reviewed card and its same-line neighbours only.
 
-    The target and its same-subtitle-line neighbours live inside one
-    ``window_days`` band around the card (note ids are creation timestamps).
-    Reading ``±2`` bands covers the neighbours' own parent search as well, so
-    the click's fixpoint sees a stable world. A card outside the configured
-    deck is still planned: :func:`plan_preview` loads the selected note itself.
-
-    The read is the small-selection shape (:func:`_bounded_scope_records`,
-    QUALITY Q-P1 item 8): the scene bands plus targeted word-mate fetches,
-    so a same-word duplicate mined months later is visible and the
-    definition-duplicate expansion runs here too (owner decision
-    2026-12-16, QUALITY Q-D18 — a reviewer Fix on 1744829889727 used to
-    leave same-word 1750435145095's shell definitions and empty ruby for
-    a second Apply on that card). Green still means "nothing left in
-    this scene plus its definition duplicates", not a deck-wide claim
-    (Q-A12): scene sources remain window-capped exactly as in the Tools
-    preview.
+    Uses :func:`reviewer_neighbourhood_records` (one ``window_days`` band,
+    no ±2 margin, no word-mate fetch) and disables the same-word duplicate
+    expansion so one click fixes exactly the cards the back-card quick check
+    looked at (owner decision 2026-12-30, T86). A card outside the configured
+    deck is still planned through the same read (its own record is appended).
     """
     deck_name = str(cfg.get("deck_name") or "")
     note_type_name = str(cfg.get("note_type_name") or "")
     note_id = int(note_id)
-    records = _bounded_scope_records(col, cfg, deck_name, note_type_name, [note_id])
+    records = reviewer_neighbourhood_records(col, cfg, note_id)
     if records is None:
         return Preview(error=f"Deck “{deck_name}” or note type “{note_type_name}” not found.")
-    return plan_preview(col, cfg, [note_id], records=records)
+    if not records:
+        return Preview(error=f"Note {note_id} is not in the configured deck/note type.")
+    return plan_preview(col, cfg, [note_id], records=records, expand_definition_duplicates=False)
 
 
 def plan_reviewer_in_background(
@@ -1367,11 +1473,10 @@ def plan_reviewer_in_background(
     """Run :func:`plan_reviewer_preview` off the UI thread; ``False`` if unavailable.
 
     ``QueryOp`` serialises collection reads with other collection work. Only
-    the bounded scene window is read, so the click's plan never queues a
-    whole-deck plan behind the next card's render. This entry point is only
-    ever called from the learner's click (QUALITY Q-A14). Returns ``False``
-    (without raising) when Anki's task manager is unavailable, so the caller
-    can fall back to a synchronous bounded plan.
+    the current card and its same-line neighbours are read, so the click's
+    plan never queues a whole-deck plan behind the next card's render.
+    Returns ``False`` (without raising) when Anki's task manager is
+    unavailable, so the caller can fall back to a synchronous bounded plan.
     """
     try:
         from aqt.operations import QueryOp

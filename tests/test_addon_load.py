@@ -764,15 +764,15 @@ def _configure_reviewer_mw(loaded_addon, mid=42, config=None):
     aqt_mod.mw.addonManager = types.SimpleNamespace(getConfig=lambda name: values)
 
 
-def test_reviewer_hooks_register_no_card_show_probe(loaded_addon):
+def test_reviewer_hooks_register_only_the_answer_quick_check(loaded_addon):
     hooks = sys.modules["aqt"].gui_hooks
     assert loaded_addon._on_js_message in hooks.webview_did_receive_js_message
     assert loaded_addon._on_card_will_show in hooks.card_will_show
     assert loaded_addon._on_operation_did_execute in hooks.operation_did_execute
-    # Q-A15: showing a card must never start work, so no card-show hook is
-    # registered at all — the click is the only planner trigger.
+    # Q-A15/T86: the back-card quick check runs on the answer side only —
+    # the question side never prefetches or probes.
+    assert loaded_addon._on_reviewer_did_show_answer in hooks.reviewer_did_show_answer
     assert hooks.reviewer_did_show_question == []
-    assert hooks.reviewer_did_show_answer == []
 
 
 def test_card_will_show_leaves_other_render_paths_alone(loaded_addon):
@@ -780,16 +780,18 @@ def test_card_will_show_leaves_other_render_paths_alone(loaded_addon):
         assert loaded_addon._on_card_will_show("<div>card</div>", None, kind) == ("<div>card</div>")
 
 
-def test_card_will_show_renders_the_ask_control_on_the_answer_only(loaded_addon):
-    """Q-A15: with no cached status the answer carries the ask-first button
-    (planning happens only on its click); the question stays untouched."""
+def test_card_will_show_renders_checking_on_the_answer_only(loaded_addon):
+    """Q-A15/T86: with no cached status the answer shows the visible
+    'Checking…' chip while the fast quick check runs; the question stays
+    untouched (never a question-side prefetch)."""
     _configure_reviewer_mw(loaded_addon)
     out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
     assert "<div>answer</div>" in out
-    assert "Fix this card" in out
+    assert "Checking…" in out
     assert "<button" in out
-    assert "onclick" in out
-    assert out.index("Fix this card") < out.index("<div>answer</div>")
+    assert " disabled" in out
+    assert "onclick" not in out
+    assert out.index("Checking…") < out.index("<div>answer</div>")
 
     out = loaded_addon._on_card_will_show("<div>question</div>", _reviewer_card(), "reviewQuestion")
     assert out == "<div>question</div>"
@@ -1008,6 +1010,84 @@ def test_no_unsolicited_planning_on_render_operation_or_status_message(loaded_ad
     assert loaded_addon._STATUS_CACHE == {}
 
 
+def test_reviewer_answer_hook_requests_the_fast_check(loaded_addon, monkeypatch):
+    """Q-A15/T86: revealing the answer starts the back-card quick check."""
+    _configure_reviewer_mw(loaded_addon)
+    calls: list[int] = []
+    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+    loaded_addon._on_reviewer_did_show_answer(_reviewer_card())
+    assert calls == [123]
+
+
+def test_reviewer_question_show_triggers_no_check(loaded_addon, monkeypatch):
+    hooks = sys.modules["aqt"].gui_hooks
+    assert hooks.reviewer_did_show_question == []
+    _configure_reviewer_mw(loaded_addon)
+    calls: list[int] = []
+    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+    loaded_addon._on_card_will_show("<div>question</div>", _reviewer_card(), "reviewQuestion")
+    assert calls == []
+
+
+def test_request_status_uses_the_fast_quick_check_not_the_fixer(loaded_addon, monkeypatch):
+    """Q-A15/T86: the back-card check is the engine-free quick check; it
+    must not invoke the full plan or the whole-deck planner."""
+    _configure_reviewer_mw(loaded_addon)
+    aqt_mod = sys.modules["aqt"]
+    aqt_mod.mw.reviewer = types.SimpleNamespace(
+        card=types.SimpleNamespace(nid=123), state="answer", web=None
+    )
+    collection_io = importlib.import_module("mining_fixer.collection_io")
+    calls: list[int] = []
+
+    def quick(parent, cfg, note_id, on_success, on_failure):
+        calls.append(note_id)
+        return True
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("the quick check must not call the full planner")
+
+    monkeypatch.setattr(collection_io, "reviewer_check_in_background", quick)
+    monkeypatch.setattr(collection_io, "plan_reviewer_in_background", forbidden)
+    monkeypatch.setattr(collection_io, "plan_preview_in_background", forbidden)
+
+    loaded_addon._request_status(123)
+
+    assert calls == [123]
+    assert loaded_addon._STATUS_IN_FLIGHT == 123
+
+
+def test_status_done_shows_flagged_and_clean_controls(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    sys.modules["aqt"].mw.state = "review"
+    _, evals = _reviewer_stub("answer")
+    rs = loaded_addon.reviewer_status
+    check = types.SimpleNamespace(
+        self_flags=("bold",), neighbour_flags={456: ("ruby-mismatch",)}, error=None
+    )
+    loaded_addon._STATUS_IN_FLIGHT = 123
+    loaded_addon._STATUS_EPOCH_AT_START = loaded_addon._STATUS_EPOCH
+    loaded_addon._status_done(123, check)
+    cached = loaded_addon._cached_status(123)
+    assert cached is not None
+    assert cached.state is rs.State.NEEDS
+    assert cached.label == "Fix this card + 1 neighbour"
+    assert evals and ("outerHTML" in evals[-1] or "insertAdjacentHTML" in evals[-1])
+
+    clean_evals = []
+    sys.modules["aqt"].mw.reviewer.web = types.SimpleNamespace(
+        eval=lambda js: clean_evals.append(js)
+    )
+    loaded_addon._STATUS_IN_FLIGHT = 123
+    loaded_addon._STATUS_EPOCH_AT_START = loaded_addon._STATUS_EPOCH
+    loaded_addon._status_done(
+        123, types.SimpleNamespace(self_flags=(), neighbour_flags={}, error=None)
+    )
+    cached = loaded_addon._cached_status(123)
+    assert cached is not None and cached.state is rs.State.CLEAN
+    assert clean_evals and "el.remove()" in clean_evals[-1]
+
+
 def test_reviewer_fix_uses_the_bounded_reviewer_planner(loaded_addon, monkeypatch):
     """Q-A12: the click fast path also plans the bounded scene window."""
     _configure_reviewer_mw(loaded_addon)
@@ -1093,14 +1173,14 @@ def test_reviewer_cache_is_dropped_on_every_watched_epoch_change_ask_first(loade
     assert_kept()
 
 
-def test_a_live_edit_withdraws_the_fixed_chip_without_reprobing(loaded_addon, monkeypatch):
+def test_a_live_edit_withdraws_the_fixed_chip_and_shows_checking_after(loaded_addon, monkeypatch):
     """Saving an edit on the live card must not leave a stale ``Fixed ✓`` —
     and must not start planning either (Q-A15).
 
     The editor's save fires ``operation_did_execute`` with ``note_text``; the
     handler drops the confirmation and removes the chip from the card already
-    on screen. The next render shows the ask-first control again; only a
-    click plans.
+    on screen. The next render shows ``Checking…`` again (the quick check
+    re-runs when an answer is shown, not from the edit notification).
     """
     _configure_reviewer_mw(loaded_addon)
     sys.modules["aqt"].mw.state = "review"
@@ -1123,10 +1203,10 @@ def test_a_live_edit_withdraws_the_fixed_chip_without_reprobing(loaded_addon, mo
     assert len(evals) == 1
     assert "el.remove()" in evals[0]
     # And the next render of the same card no longer resurrects the claim:
-    # it shows the ask-first control instead.
+    # it shows the checking chip until the answer-side quick check runs.
     out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
     assert "Fixed ✓" not in out
-    assert "Fix this card" in out
+    assert "Checking…" in out
 
 
 def test_a_live_edit_on_the_question_removes_a_front_fixed_chip_without_reprobing(
