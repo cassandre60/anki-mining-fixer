@@ -1319,6 +1319,34 @@ def test_status_done_updates_the_control_and_hides_a_clean_plan(loaded_addon):
     assert clean_evals and "el.remove()" in clean_evals[-1]
 
 
+def test_cached_preview_requires_both_epoch_and_note_match(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    preview = _review_preview(self_row=True)
+    loaded_addon._PREVIEW_SLOT = (loaded_addon._STATUS_EPOCH - 1, 123, preview)
+    assert loaded_addon._cached_preview(123) is None
+    loaded_addon._PREVIEW_SLOT = (loaded_addon._STATUS_EPOCH, 999, preview)
+    assert loaded_addon._cached_preview(123) is None
+    loaded_addon._PREVIEW_SLOT = (loaded_addon._STATUS_EPOCH, 123, preview)
+    assert loaded_addon._cached_preview(123) is preview
+
+
+def test_status_done_never_caches_an_error_preview(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    sys.modules["aqt"].mw.state = "review"
+    _reviewer_stub("answer")
+    from mining_fixer.plan import Plan
+
+    preview = types.SimpleNamespace(
+        plan=Plan(), records_by_id={}, neighbours=(), word_duplicates=(), error="boom"
+    )
+    loaded_addon._STATUS_IN_FLIGHT = 123
+    loaded_addon._STATUS_EPOCH_AT_START = loaded_addon._STATUS_EPOCH
+    loaded_addon._status_done(123, preview)
+    assert loaded_addon._PREVIEW_SLOT is None
+    cached = loaded_addon._cached_status(123)
+    assert cached is not None and cached.state is loaded_addon.reviewer_status.State.ERROR
+
+
 def test_reviewer_click_reuses_the_cached_narrow_preview(loaded_addon, monkeypatch):
     """Q-A15/T87: the click reuses the exact preview the button came from."""
     _configure_reviewer_mw(loaded_addon)
