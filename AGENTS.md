@@ -114,6 +114,15 @@ enriched siblings. Two halves:
     `card.load()`, `editor.set_note(card.note(reload=True))`), closing or
     switching away from the browser flushes stale pre-fix fields back to SQLite,
     silently reverting the fix (the ばあちゃん defect).
+13. **Nothing runs unasked (QUALITY Q-A15).** The add-on must never plan,
+    detect, scan, or otherwise do collection work except in direct response
+    to an explicit learner action (control click, context menu, Tools entry,
+    shortcut, dialog button). Card-show hooks, status bridge messages,
+    collection-change notifications, profile-open hooks and timers may only
+    read config/render state and maintain in-memory caches. A background
+    probe added "to have the answer ready" is a defect — the Browser
+    "Processing…" incident (2026-12-30) is the standing example. If a feature
+    seems to need unsolicited work, stop and ask the owner first.
 
 ## 3. Environment (verified on the author's machine)
 

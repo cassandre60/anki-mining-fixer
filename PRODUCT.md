@@ -47,23 +47,25 @@ anything and without risking a field they have hand-edited.
    add-on touching the live collection at all.
 4. **Read the run.** Every run also produces a Markdown report (per-card
    table) and a JSON plan log (every old value) for auditing outside Anki.
-5. **Fix while reviewing.** A configured card carries a small control rendered
-   by the add-on (never by editing the card template), floating in the
-   reviewer's bottom-right corner so it takes no layout space. The answer side
-   shows it **only when the add-on has work to do** — the card or a same-line
-   neighbour needs a row. The question side shows it only when the card's **own
-   front** is broken: the bold on the mined word is missing, wrong or
-   duplicated, the sentence is a material fragment or blank, or the front shows
-   a headword instead of a sentence. An expansion that only adds nonessential
-   interjections or parenthesized readings to an already correctly bold
-   sentence is answer-side, as is an expansion that preserves a correctly
-   bold (or cloze-trio-rendered) sentence at a sentence boundary (extra
-   scene lines after it are enrichment, not a fragment repair). A neighbour's
-   repair or a back-only fix
-   never interrupts the question. Nothing to fix, no source sibling, a guard,
-   or a locked card shows no control at all. One click applies the same fix the
-   dialogs apply; the control then stays as a green **Fixed ✓** on that side
-   until the next card.
+5. **Fix while reviewing — ask first, nothing runs unasked (Q-A15).** A
+   configured card carries a small control rendered by the add-on (never by
+   editing the card template), floating in the reviewer's bottom-right corner
+   so it takes no layout space. The answer side shows it before anything is
+   known: no plan is computed until the learner clicks, and that click plans
+   and applies the same fix the dialogs apply (the card and its same-line
+   neighbours). The question side shows a control only from a clicked fix's
+   cached status when the card's **own front** is broken: the bold on the
+   mined word is missing, wrong or duplicated, the sentence is a material
+   fragment or blank, or the front shows a headword instead of a sentence.
+   An expansion that only adds nonessential interjections or parenthesized
+   readings to an already correctly bold sentence is answer-side, as is an
+   expansion that preserves a correctly bold (or cloze-trio-rendered)
+   sentence at a sentence boundary (extra scene lines after it are
+   enrichment, not a fragment repair). A neighbour's repair or a back-only
+   fix never interrupts the question. After a click, nothing-to-fix, no
+   source sibling, a guard, or a locked card leaves no control drawn. The
+   control then stays as a green **Fixed ✓** on that side until the next
+   card.
 6. **Change settings.** Tools → *Mining Fixer: settings...* opens one window
    for the reviewer control, the fix dimensions, the sentence-repair rules,
    scope, tags, the shortcut and the advanced field lists. It writes the same
@@ -84,10 +86,11 @@ anything and without risking a field they have hand-edited.
   word and never overwrites a value (a run started from any duplicate of the
   word fixes the broken one too), and tags only grow).
 - **Preview before apply.** Nothing is written until the user accepts rows.
-  The one exception is the Reviewer control: clicking it *is* the acceptance.
-  It appears only when actionable, names the writes and same-line neighbours
-  it will apply, and every write stays logged and undoable — the same plan the
-  preview would show, not a second policy.
+  The one exception is the Reviewer control: clicking it *is* the acceptance
+  (and the request that starts its planning — nothing runs unasked, Q-A15).
+  After the click it names the writes and same-line neighbours it applied,
+  and every write stays logged and undoable — the same plan the preview
+  would show, not a second policy.
 - **Report, don't guess.** Ambiguity (two plausible bold targets, divergent
   parents, unreadable provenance) becomes a visible reason or warning.
 - **Offline.** No network access of any kind.

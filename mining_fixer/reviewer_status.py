@@ -16,7 +16,9 @@ The status is the *real* plan, not a guess: the entry point feeds in the same
 propagation added. Green means the planner has no row left to write for the
 card (or its same-line neighbours). ``Status.front`` says whether the card's
 own selected rows repair the question side; a neighbour-only or back-only row
-never sets it.
+never sets it. Before any click the answer side carries :func:`ask` instead —
+no plan has been computed, and none is computed until the learner clicks
+(QUALITY Q-A15).
 """
 
 from __future__ import annotations
@@ -148,6 +150,21 @@ def _count(n: int, noun: str) -> str:
 def applied(note_id: int, notes: int, writes: int, *, front: bool = False) -> Status:
     detail = f"{_count(notes, 'card')} · {_count(writes, 'change')} · {_UNDO_HINT}"
     return Status(State.FIXED, note_id, "Fixed ✓", detail, writes=writes, front=front)
+
+
+def ask(note_id: int) -> Status:
+    """The ask-first control shown on the answer side until clicked.
+
+    No plan has been computed for this status (QUALITY Q-A15): the click is
+    the request, and only then does the planner run. ``front`` stays false,
+    so this status never renders on the question side.
+    """
+    return Status(
+        State.NEEDS,
+        note_id,
+        "Fix this card",
+        f"checks this card when clicked · {_UNDO_HINT}",
+    )
 
 
 def should_show(status: Status) -> bool:
@@ -600,20 +617,6 @@ def parse_message(message: str) -> tuple[str, int] | None:
         if raw.isascii() and raw.isdigit():
             return kind, int(raw)
     return None
-
-
-def render_placeholder(note_id: int) -> str:
-    """An invisible hook for the status update while the card is being checked.
-
-    The placeholder is part of the rendered side (front or back), so Anki's
-    own render cannot race with the later JavaScript update; it is replaced by
-    the control (or removed) as soon as the plan arrives. It never draws
-    anything.
-    """
-    return (
-        f'<div id="{ELEMENT_ID}" data-nid="{note_id}" data-state="checking"'
-        f' style="display:none" aria-hidden="true"></div>'
-    )
 
 
 def render_control(status: Status) -> str:

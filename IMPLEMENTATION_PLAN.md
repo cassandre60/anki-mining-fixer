@@ -1327,6 +1327,27 @@ below, never as silent scope creep inside a coding session.
   behaviour tests, all failing pre-fix, plus direct unit tests closing
   the first CI mutation pass's survivors in the new lines — no
   exemptions, ratchet unchanged at 0).
+- **T84 — Ask-first Reviewer control: no unsolicited work (owner decision
+  2026-12-30; QUALITY Q-A15, AGENTS rule 13).** The per-card background probe
+  (T37/T42/T43/T50) occupied Anki's single collection worker on every
+  reviewed card and, after a Browser editor save re-triggered it, delayed the
+  next save behind a "Processing…" dialog — work the learner never asked
+  for. The probe is deleted: no `reviewer_did_show_*` hooks are registered,
+  `_request_status` with its coalescing and cached-preview slot is gone, a
+  status bridge message plans nothing, and `operation_did_execute` only
+  invalidates in memory and withdraws a stale `Fixed ✓`. The answer side
+  renders `reviewer_status.ask` (same floating bottom-right control, same
+  label) with no plan computed; the click plans
+  (`plan_reviewer_in_background`, bounded window unchanged) and applies, and
+  the resulting real status is cached for the epoch. Post-click statuses are
+  unchanged; the question side shows a control only from a clicked fix's
+  cached front-defect status. `reviewer_control` remains the off switch.
+  Pinned in `tests/test_addon_load.py` (hook absence; render, operation
+  notifications and status messages never call the planners; live-edit
+  withdrawal without re-probing) and `tests/test_reviewer_status.py`
+  (`ask` answer-side only). Needs the owner's live pass (Ring 3): review
+  cards and confirm no planning runs until a click, Browser editing shows no
+  Processing dialog, and a click still fixes in place.
 - **B9 — Dictionary spelling for kana expressions** (owner ask 2026-11-16;
   text in [`FUTURE_FEATURES.md`](FUTURE_FEATURES.md) §F2, design in
   [`BULK_FIX.md`](BULK_FIX.md) dimension 4 / slice 4). Rewrite a kana-only
