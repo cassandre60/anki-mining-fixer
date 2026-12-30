@@ -136,5 +136,29 @@
     "test": "test_the_checking_control_is_hidden",
     "replacement": "test_the_checking_control_is_visible_and_disabled",
     "reason": "T86 makes Checking\u2026 visible and disabled inside the button while the back-card quick check runs; the replacement pins that behavior."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_status_done_flags_self_only_or_neighbour_only",
+    "replacement": "test_status_done_is_derived_from_the_exact_plan",
+    "reason": "T87 replaces the heuristic flagged status test with exact-plan mapping (self/neighbour/clean/left cases all from status_from_plan)."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_status_done_names_same_line_neighbours_in_click_scope",
+    "replacement": "test_status_done_plan_names_clicked_neighbour_only_when_it_has_rows",
+    "reason": "T87 derives the label from selected plan rows: neighbour named iff the cached plan has rows for it."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_request_status_uses_the_fast_quick_check_not_the_fixer",
+    "replacement": "test_request_status_uses_the_narrow_reviewer_planner",
+    "reason": "T87 deletes the heuristic detector from the status path; the replacement pins the exact narrow plan_reviewer_in_background and forbids the heuristic and whole-deck planners."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_status_done_shows_flagged_and_clean_controls",
+    "replacement": "test_status_done_updates_the_control_and_hides_a_clean_plan",
+    "reason": "T87 statuses come from the exact Plan/Preview; the replacement pins control update for a needs plan and removal for a clean/left plan."
   }
 ]
