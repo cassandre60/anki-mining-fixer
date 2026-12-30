@@ -162,9 +162,10 @@ def flagged(
     """Status from the fast back-card quick check (QUALITY Q-A15, T86).
 
     The quick check flags the current card and/or its same-line neighbours
-    from their own fields (engine-free); the button names what the click
-    will plan and fix. ``front`` stays false — the quick check runs on the
-    answer side only.
+    from their own fields (engine-free); the button names the same-line
+    neighbours the click will plan and fix (not only the flagged ones, so
+    the label matches the click's scope). ``front`` stays false — the quick
+    check runs on the answer side only.
     """
     extras = ""
     if neighbour_notes:
@@ -175,7 +176,7 @@ def flagged(
         label = f"Fix {_count(neighbour_notes, 'neighbour')}"
     else:
         return clean(note_id)
-    detail = f"quick check flagged work{extras} · click to fix · {_UNDO_HINT}"
+    detail = f"quick check flagged work{extras} · click fixes these cards · {_UNDO_HINT}"
     return Status(
         State.NEEDS,
         note_id,

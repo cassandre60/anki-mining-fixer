@@ -1363,7 +1363,9 @@ below, never as silent scope creep inside a coding session.
   MeCab/furigana/`PreparedSources`. `reviewer_did_show_answer` runs the one
   visible quick check (at most one in flight, cached per epoch, no question
   prefetch, no operation re-probe); `reviewer_status.checking` is now visible
-  and disabled, and `reviewer_status.flagged` names the card/neighbours.
+  and disabled, and `reviewer_status.flagged` names the same-line
+  neighbours in the click scope (even clean ones the quick check did not
+  flag, so the label matches what a click plans).
   `plan_reviewer_preview` now plans that same narrow neighbourhood snapshot
   with `expand_definition_duplicates=False` (faster click, fixes exactly the
   checked cards). Docs: Q-A15 exception, Q-A12, Q-P1 item 6, Q-D18 reviewer

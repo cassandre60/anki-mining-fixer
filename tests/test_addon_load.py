@@ -1117,6 +1117,24 @@ def test_status_done_flags_self_only_or_neighbour_only(loaded_addon):
     assert evals
 
 
+def test_status_done_names_same_line_neighbours_in_click_scope(loaded_addon):
+    """T86: the label names every same-line neighbour the click will plan
+    (even one the quick check did not flag), so it matches click scope."""
+    _configure_reviewer_mw(loaded_addon)
+    sys.modules["aqt"].mw.state = "review"
+    _reviewer_stub("answer")
+    check = types.SimpleNamespace(
+        self_flags=("bold",), neighbour_flags={}, scope=(123, 456), error=None
+    )
+    loaded_addon._STATUS_IN_FLIGHT = 123
+    loaded_addon._STATUS_EPOCH_AT_START = loaded_addon._STATUS_EPOCH
+    loaded_addon._status_done(123, check)
+    cached = loaded_addon._cached_status(123)
+    assert cached is not None
+    assert cached.label == "Fix this card + 1 neighbour"
+    assert cached.neighbour_notes == 1
+
+
 def test_status_done_stale_left_card_never_requests_pending(loaded_addon, monkeypatch):
     _configure_reviewer_mw(loaded_addon)
     _, _ = _reviewer_stub("answer")
