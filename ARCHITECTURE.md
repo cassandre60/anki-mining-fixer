@@ -105,22 +105,26 @@ preview (Q-C4).
 control injected at render time (`gui_hooks.card_will_show`, kind
 `reviewAnswer`), floating in the reviewer's bottom-right corner so it takes
 no layout space and depends on no template-specific element. Rendering
-itself does no collection work (Q-A15): it shows `Checking…` (visible,
-disabled) until `reviewer_did_show_answer` runs the narrow back-card plan
+itself does no collection work (Q-A15): on the answer it shows `Checking…`
+(visible, disabled) until `reviewer_did_show_answer` (or the question hook
+that already started the same plan) finishes the narrow status plan
 (`collection_io.plan_reviewer_in_background` → `plan_reviewer_preview`,
-T87), then shows the clickable plan status only when that plan selects rows
-or removes it when clean. The plan reads one `window_days` band around the
-current note (`reviewer_neighbourhood_records` → `deck_records_between`, no
-±2-band margin, no word-mate fetch), plans only the card and its
+T87/T89), then shows the clickable plan status only when that plan selects
+rows or removes it when clean. `reviewer_did_show_question` runs the same
+narrow plan invisibly on the question side so a front-broken card gets its
+front button before the answer. The plan reads one `window_days` band around
+the current note (`reviewer_neighbourhood_records` → `deck_records_between`,
+no ±2-band margin, no word-mate fetch), keeps any same-word recovery source
+from that band as a non-target record (Q-D14), plans only the card and its
 same-subtitle-line neighbours (`expand_definition_duplicates=False`), and
 maps `batch.select` through `reviewer_status.status_from_plan`; at most one
 in flight, cached per collection epoch, and the cached `Preview` is reused
-by the click so the button and click are the same exact plan. The question
-side never triggers a plan; a cached status is injected there only when
-its `Status.front` says the card's **own front** is critically broken
-(bold on the mined word missing/wrong/duplicated, a material fragment/blank
-sentence, headword-only front), so a back-only, cosmetic, neighbour-only or
-listening front stays answer-side. A card outside the configured deck is
+by the answer/click so the button and click are the same exact plan. On the
+question a status is injected only when its `Status.front` says the card's
+**own front** is critically broken (bold on the mined word
+missing/wrong/duplicated, a material fragment/blank sentence, headword-only
+front), so a back-only, cosmetic, neighbour-only or listening front stays
+answer-side. A card outside the configured deck is
 still added by id. The status cache lives for the current collection epoch
 and is dropped in `_bump_status_epoch` on content writes and deck-membership
 changes, not on a rating; the operation handler only invalidates in memory

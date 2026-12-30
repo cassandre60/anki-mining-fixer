@@ -821,15 +821,15 @@ def _configure_reviewer_mw(loaded_addon, mid=42, config=None):
     aqt_mod.mw.addonManager = types.SimpleNamespace(getConfig=lambda name: values)
 
 
-def test_reviewer_hooks_register_only_the_answer_quick_check(loaded_addon):
+def test_reviewer_hooks_register_the_narrow_status_check_on_both_sides(loaded_addon):
     hooks = sys.modules["aqt"].gui_hooks
     assert loaded_addon._on_js_message in hooks.webview_did_receive_js_message
     assert loaded_addon._on_card_will_show in hooks.card_will_show
     assert loaded_addon._on_operation_did_execute in hooks.operation_did_execute
-    # Q-A15/T86: the back-card quick check runs on the answer side only —
-    # the question side never prefetches or probes.
+    # Q-A15/T89: the same narrow plan runs when either side is shown, so a
+    # front-broken card gets its front button before the answer is revealed.
+    assert loaded_addon._on_reviewer_did_show_question in hooks.reviewer_did_show_question
     assert loaded_addon._on_reviewer_did_show_answer in hooks.reviewer_did_show_answer
-    assert hooks.reviewer_did_show_question == []
 
 
 def test_card_will_show_leaves_other_render_paths_alone(loaded_addon):
@@ -1076,14 +1076,34 @@ def test_reviewer_answer_hook_requests_the_fast_check(loaded_addon, monkeypatch)
     assert calls == [123]
 
 
-def test_reviewer_question_show_triggers_no_check(loaded_addon, monkeypatch):
-    hooks = sys.modules["aqt"].gui_hooks
-    assert hooks.reviewer_did_show_question == []
+def test_reviewer_question_show_requests_the_narrow_check(loaded_addon, monkeypatch):
+    """T89: revealing the question starts the same narrow plan, so a broken
+    front shows its button without waiting for the answer; rendering the
+    question itself still starts no work."""
     _configure_reviewer_mw(loaded_addon)
     calls: list[int] = []
     monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+    loaded_addon._on_reviewer_did_show_question(_reviewer_card())
+    assert calls == [123]
+    calls.clear()
     loaded_addon._on_card_will_show("<div>question</div>", _reviewer_card(), "reviewQuestion")
     assert calls == []
+
+
+def test_question_hook_injects_a_front_button_when_the_plan_lands(loaded_addon):
+    """T89 regression: the question side gets the front button on first show
+    once the narrow plan selects a front repair."""
+    _configure_reviewer_mw(loaded_addon)
+    sys.modules["aqt"].mw.state = "review"
+    _, evals = _reviewer_stub("question")
+    loaded_addon._STATUS_IN_FLIGHT = 123
+    loaded_addon._STATUS_EPOCH_AT_START = loaded_addon._STATUS_EPOCH
+    loaded_addon._status_done(123, _review_preview(self_row=True))
+    cached = loaded_addon._cached_status(123)
+    assert cached is not None and cached.front is True
+    assert evals and ("insertAdjacentHTML" in evals[-1] or "outerHTML" in evals[-1])
+    out = loaded_addon._on_card_will_show("<div>question</div>", _reviewer_card(), "reviewQuestion")
+    assert "Fix this card" in out
 
 
 def test_answer_hook_clears_other_cards_fixed_slot_and_skips_current_fixed(

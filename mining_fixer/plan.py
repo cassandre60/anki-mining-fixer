@@ -96,6 +96,7 @@ __all__ = [
     "detect_issues",
     "expand_scope_with_neighbours",
     "is_listening_front",
+    "same_word_scene_sources",
     "scope_from_selection",
 ]
 
@@ -2114,6 +2115,134 @@ def _cached_norm_sentence_match(record: NoteRecord, cache: dict[int, str] | None
     return cached
 
 
+def _word_present_in_sentence(
+    target: NoteRecord,
+    sentence: str,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+) -> bool:
+    """True when any spelling of the target's word occurs in ``sentence``.
+
+    Checks the furigana spelling candidates, the trusted cloze body, the
+    reading and the raw Expression, width/kana-folded like the sentence
+    matcher, plus morphological lemmas when a tokenizer is supplied. Pure.
+    """
+    candidates: list[str] = []
+    for cand in kana_spelling_candidates(
+        target.get("Expression") or "", target.get("furigana") or ""
+    ):
+        if cand and cand not in candidates:
+            candidates.append(cand)
+    body = _trusted_cloze_body(target, morph_tokenizer)
+    if body and body not in candidates:
+        candidates.append(body)
+    reading = kana_fold(norm_reading(target.get("reading") or ""))
+    if len(reading) >= 2 and reading not in candidates:
+        candidates.append(reading)
+    expr_plain = strip_renderable(target.get("Expression") or "").strip()
+    if expr_plain and expr_plain not in candidates:
+        candidates.append(expr_plain)
+    folded_sentence = kana_fold(norm_sentence_match(sentence))
+    if any(cand and kana_fold(norm_sentence_match(cand)) in folded_sentence for cand in candidates):
+        return True
+    if morph_tokenizer is not None and candidates:
+        try:
+            tokens = morph_tokenizer(strip_renderable(sentence))
+        except Exception:
+            tokens = ()
+        lemmas = {
+            kana_fold(norm_sentence_match(tok.lemma)) for tok in tokens if getattr(tok, "lemma", "")
+        }
+        return any(kana_fold(norm_sentence_match(cand)) in lemmas for cand in candidates if cand)
+    return False
+
+
+def _same_word_scene_matches(
+    target: NoteRecord,
+    group: Sequence[NoteRecord],
+    *,
+    window_ms: int,
+    min_len: int,
+    cache: dict[int, str] | None = None,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+) -> list[SceneMatch]:
+    """Same-word siblings whose fuller sentence recovers a mis-mined card.
+
+    A card whose own ``Sentence`` contains none of the tested word's spellings
+    (the mined subtitle block was wrong) can be recovered from a sibling of
+    the same word within the scene window whose sentence contains the card's
+    own sentence and carries the word, provided both name the same non-empty
+    ``Source``. The sibling need not carry scene audio: containment in its
+    sentence proves the same block. Pure.
+    """
+    sentence = target.get("Sentence") or ""
+    if is_empty(sentence):
+        return []
+    source = (target.get("Source") or "").strip()
+    if not source:
+        return []
+    if _word_present_in_sentence(target, sentence, morph_tokenizer):
+        return []
+    parents = {
+        other.note_id: other
+        for other in group
+        if other.note_id != target.note_id
+        and (other.get("Source") or "").strip() == source
+        and _word_present_in_sentence(target, other.get("Sentence") or "", morph_tokenizer)
+    }
+    if not parents:
+        return []
+    return find_scene_parents(target, parents, window_ms, min_len, cache)
+
+
+def same_word_scene_sources(
+    target: NoteRecord,
+    records: Sequence[NoteRecord],
+    cfg: dict,
+    *,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+) -> list[NoteRecord]:
+    """Same-word scene sources for a mis-mined card, from a bounded read.
+
+    Used by the Reviewer's narrow plan so the same-word sibling whose fuller
+    sentence recovers the reviewed card stays in the local record set without
+    indexing the whole band (QUALITY Q-A15/T87). Pure.
+    """
+    key = effective_word_key(
+        target.get("Expression"),
+        target.get("reading"),
+        target.get("furigana"),
+        morph_tokenizer,
+        repair_enabled=bool(cfg.get("batch_repair_expression", True)),
+    )
+    if key is None:
+        return []
+    window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
+    min_len = int(cfg.get("min_sentence_len", 6))
+    group = [
+        record
+        for record in records
+        if record.note_id != target.note_id
+        and effective_word_key(
+            record.get("Expression"),
+            record.get("reading"),
+            record.get("furigana"),
+            morph_tokenizer,
+            repair_enabled=bool(cfg.get("batch_repair_expression", True)),
+        )
+        == key
+    ]
+    return [
+        match.parent
+        for match in _same_word_scene_matches(
+            target,
+            group,
+            window_ms=window_ms,
+            min_len=min_len,
+            morph_tokenizer=morph_tokenizer,
+        )
+    ]
+
+
 def _word_recovered_scene_writes(
     target: NoteRecord,
     episodes: dict[str, list[NoteRecord]],
@@ -2200,29 +2329,7 @@ def _word_recovered_scene_writes(
     # inflected 着なさい, or a morphological lemma match), or must be a
     # dictionary-entry line (此の度 — この‐たび【×此の度】).
     looks_like_dictionary = bool(re.search(r"[【】]|‐|〔|⦅", sentence))
-    # kana-fold both sides: the Expression may be written すぺくとらむ while
-    # the sentence has スペクトラム — the word IS present, so the sentence is
-    # not a mis-mine and must not be replaced by some other scene that merely
-    # mentions it (author's 自閉症すぺくとらむ).
-    folded_sentence = kana_fold(norm_sentence_match(sentence))
-    expr_plain = strip_renderable(target.get("Expression") or "").strip()
-    present_checks = list(candidates)
-    if expr_plain and expr_plain not in present_checks:
-        present_checks.append(expr_plain)
-    word_present = any(
-        cand and kana_fold(norm_sentence_match(cand)) in folded_sentence for cand in present_checks
-    )
-    if not word_present and morph_tokenizer is not None and present_checks:
-        try:
-            tokens = morph_tokenizer(strip_renderable(sentence))
-        except Exception:
-            tokens = ()
-        lemmas = {
-            kana_fold(norm_sentence_match(tok.lemma)) for tok in tokens if getattr(tok, "lemma", "")
-        }
-        word_present = any(
-            kana_fold(norm_sentence_match(cand)) in lemmas for cand in present_checks if cand
-        )
+    word_present = _word_present_in_sentence(target, sentence, morph_tokenizer)
     if not looks_like_dictionary and word_present:
         return [], "no-parent-that-fills"
 
@@ -5312,6 +5419,31 @@ def build_plan(
                 )
                 if recovered:
                     scene_writes, reason = recovered, None
+                else:
+                    target_key = key_by_id.get(target.note_id)
+                    same_word_group = groups.get(target_key, []) if target_key is not None else []
+                    same_word_matches = _same_word_scene_matches(
+                        target,
+                        same_word_group,
+                        window_ms=window_ms,
+                        min_len=min_len,
+                        cache=cache,
+                        morph_tokenizer=morph_tokenizer,
+                    )
+                    if same_word_matches:
+                        scene_writes, reason = _scene_writes_for(
+                            target,
+                            same_word_matches,
+                            cfg,
+                            ruby_regeneration_available=furigana_tier
+                            and furigana_generator is not None,
+                            cache=cache,
+                            morph_tokenizer=morph_tokenizer,
+                            preferred_source_ids=preferred_source_ids,
+                            neighbour_set=neighbour_set,
+                            layout_cache=layout_cache,
+                            reference_source_ids=reference_set,
+                        )
             if reason:
                 reasons[target.note_id] = reason
         if (

@@ -60,6 +60,7 @@ from .plan import (
     detect_issues,
     expand_scope_with_definition_duplicates,
     expand_scope_with_neighbours,
+    same_word_scene_sources,
     scope_from_selection,
 )
 
@@ -1380,7 +1381,15 @@ def reviewer_neighbourhood_records(col, cfg: dict, note_id: int) -> list[NoteRec
         scope_ids = expand_scope_with_neighbours(loaded, cfg, [nid])
     else:
         scope_ids = [nid]
-    return [by_id[i] for i in scope_ids if i in by_id]
+    records = [by_id[i] for i in scope_ids if i in by_id]
+    target = by_id.get(nid)
+    if target is not None:
+        present = {record.note_id for record in records}
+        for source in same_word_scene_sources(target, loaded, cfg):
+            if source.note_id not in present:
+                records.append(source)
+                present.add(source.note_id)
+    return records
 
 
 def reviewer_check(col, cfg: dict, note_id: int) -> ReviewerCheck:

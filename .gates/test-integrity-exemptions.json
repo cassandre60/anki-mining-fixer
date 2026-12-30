@@ -1,5 +1,17 @@
 [
   {
+    "file": "tests/test_addon_load.py",
+    "test": "test_reviewer_hooks_register_only_the_answer_quick_check",
+    "replacement": "test_reviewer_hooks_register_the_narrow_status_check_on_both_sides",
+    "reason": "Owner report 2026-12-30 (T89): the front button regression restored the narrow status plan on the question hook too; the replacement pins both hooks and the new integration test pins the injected front button."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_reviewer_question_show_triggers_no_check",
+    "replacement": "test_reviewer_question_show_requests_the_narrow_check",
+    "reason": "Owner report 2026-12-30 (T89): the question side now runs the same narrow plan (no visible checking chip) so a broken front gets its button; the replacement keeps the assertion that rendering itself starts no work."
+  },
+  {
     "file": "tests/test_apply_fixpoint.py",
     "test": "test_reviewer_fixpoint_regrows_scope_until_fresh_probe_is_clean",
     "replacement": "test_fixpoint_grows_scope_when_this_applys_writes_make_a_card_fillable",
@@ -80,8 +92,8 @@
   {
     "file": "tests/test_addon_load.py",
     "test": "test_reviewer_control_hooks_are_registered",
-    "replacement": "test_reviewer_hooks_register_only_the_answer_quick_check",
-    "reason": "Card-show hooks are deleted (Q-A15); the replacement pins filter/bridge/operation registration plus empty card-show hook lists."
+    "replacement": "test_reviewer_hooks_register_the_narrow_status_check_on_both_sides",
+    "reason": "Card-show hooks are deleted (Q-A15); the replacement pins filter/bridge/operation registration plus the question and answer status hooks."
   },
   {
     "file": "tests/test_addon_load.py",
@@ -104,8 +116,8 @@
   {
     "file": "tests/test_addon_load.py",
     "test": "test_reviewer_hooks_register_no_card_show_probe",
-    "replacement": "test_reviewer_hooks_register_only_the_answer_quick_check",
-    "reason": "T86 restores the answer-side hook only (fast visible quick check) and keeps the question hook absent; the replacement pins both."
+    "replacement": "test_reviewer_hooks_register_the_narrow_status_check_on_both_sides",
+    "reason": "T89 restores the narrow status hook on both sides (T86/T87 history); the replacement pins the question and answer hooks."
   },
   {
     "file": "tests/test_addon_load.py",

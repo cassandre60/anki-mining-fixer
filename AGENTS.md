@@ -118,13 +118,16 @@ enriched siblings. Two halves:
     Q-A15).** The add-on must never plan, detect, scan, or otherwise do
     collection work except in direct response to an explicit learner action
     (control click, context menu, Tools entry, shortcut, dialog button) or
-    the single fast, visible **back-card status plan**: when a configured
-    card's answer side is shown, one narrow real plan covers that card and
-    its same-subtitle-line neighbours only (one `window_days` band, no ±2
-    margin, no word-mate fetch, no question prefetch, no operation
-    re-check), showing `Checking…` in the button and caching the plan; the
-    button is shown iff that same cached plan selects rows (no heuristic
-    detector may gate the button — the 土竜 false-positive bug, T87).
+    the single fast **card status plan**: when a configured card's question
+    or answer side is shown, one narrow real plan covers that card and its
+    same-subtitle-line neighbours plus same-word recovery sources only (one
+    `window_days` band, no ±2 margin, no word-mate fetch, no operation
+    re-check), caching the plan; the answer side shows `Checking…` in the
+    button, the question side stays untouched until a front-broken status
+    lands and then shows the front button (owner regression report
+    2026-12-30, T89); the button is shown iff that same cached plan selects
+    rows (no heuristic detector may gate the button — the 土竜 false-positive
+    bug, T87).
     Everything else — card-show, status bridge,
     collection-change notifications, profile-open hooks, timers — may only
     read config/render state and maintain in-memory caches. Any wider or

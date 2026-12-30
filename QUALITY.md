@@ -377,6 +377,17 @@ first, with the reason.
   - at least **two** same-episode cards must match, and their sentences must
     be byte-identical or **nested** (the same block at different clips) — the
     tighter clip wins; a genuinely different scene is refused;
+  - **same-word containment fallback (owner report 2026-12-30, card
+    1773854432334 / note 1773854432330):** a mis-mined card whose own
+    `Sentence` is contained in a same-word sibling's fuller `Sentence` (same
+    effective word identity, same non-empty `Source`, within `±window_days`)
+    whose sentence carries the tested word is recovered from that sibling
+    even when the sibling has no scene audio and the `Source` is not a
+    timestamped episode; the expansion bolds the tested word and stays
+    checked (`expands-sentence`, `source-note:<id>`). The containment proof
+    replaces the episode+audio agreement for this shape; a different or
+    empty `Source`, an unrelated block, an empty target `Sentence`, or a
+    target that already carries the word still refuse;
   - the write is checked (`recovered-sentence`, `word-in-sentence` badges),
     cleans both the recovered sentence and its paired ruby with the configured
     repair rules, checks `eligible_source` on every scene fill (Q-D8), and
@@ -1271,13 +1282,14 @@ decision 2026-12-15).
   (`gui_hooks.card_will_show`, `kind` `reviewAnswer` or `reviewQuestion`,
   `reviewer_status.render_control`); the card template and fields are never
   edited. Rules:
-  - **The side follows the defect.** The answer side runs the narrow
-    back-card plan (Q-A15/T87): `Checking…` while it runs, then the
-    clickable status only when that exact plan selects rows, otherwise
-    nothing. After a click it shows any selected row (`reviewAnswer`). The
-    question side (`reviewQuestion`) shows a control only from a cached
-    status whose gate below says the card's **own front** is critically
-    broken (no question-side plan ever runs): the bold on the mined
+  - **The side follows the defect.** The same narrow plan runs when either
+    side is shown (Q-A15/T87/T89): the answer side shows `Checking…` while
+    it runs, then the clickable status only when that exact plan selects
+    rows, otherwise nothing; the question side (`reviewQuestion`) stays
+    untouched while the same plan runs, then shows a control only when the
+    gate below says the card's **own front** is critically broken. After a
+    click it shows any selected row (`reviewAnswer`). The front gate is: the
+    bold on the mined
     word is missing, on the wrong word, or duplicated (a `bold_cloze_word` row
     adds, relocates or de-duplicates it — a second bold carrying visible text
     renders alongside the tested word, so de-duplication is a front repair
@@ -1318,15 +1330,17 @@ decision 2026-12-15).
     `CHECKING` is visible (disabled `Checking…` button), `NEEDS` is visible
     iff the cached plan selects rows, `FIXING` and `FIXED` show
     during/after a click; `CLEAN`, `LEFT`, `LOCKED`, and `ERROR` draw
-    **nothing visible**. The question side never shows `CHECKING` (no plan
-    is started there). Hiding is presentation, not a second policy — the
-    click applies the same `batch.select` rows.
-  - **A status never leaks across sides.** The answer-side plan status is
-    cached for the answer, and injected into the question only when
-    `Status.front` is set. The clicked fix's own lifecycle
+    **nothing visible**. The question side never shows `CHECKING` (the plan
+    runs invisibly there and the front button appears only when a
+    front-broken status lands). Hiding is presentation, not a second policy —
+    the click applies the same `batch.select` rows.
+  - **A status never leaks across sides.** The narrow plan status is cached
+    for the card and injected into the question only when `Status.front` is
+    set; the answer hook reuses the cached status/preview when the question
+    hook already planned it. The clicked fix's own lifecycle
     (`FIXING` → `FIXED`/clean) is the sole override, so it updates the side
-    where the click happened. The question side never triggers a plan
-    (Q-A15/T87), so it can only acquire a status from a prior answer/cache.
+    where the click happened. The question hook starts the same narrow plan
+    (T89), never a wider one.
   - **Floating, no layout space.** The chip is fixed to the bottom-right
     corner with relative units and no template-specific selector. It takes no
     layout space and does not depend on the template's own controls, so a
@@ -1342,25 +1356,31 @@ decision 2026-12-15).
     (Q-A15/T87). An answer (scheduling only) does not end the confirmation.
     A failed or no-op click hides the chip and reports in the
     console/tooltip instead.
-  - **Back-card status is derived from the exact narrow plan (T87).** When
-    the answer side is shown, `reviewer_did_show_answer` starts one
+  - **Card status is derived from the exact narrow plan (T87/T89).** When
+    either side is shown, `reviewer_did_show_question` /
+    `reviewer_did_show_answer` starts one
     `collection_io.plan_reviewer_in_background` (at most one in flight,
-    cached per epoch). It reads one `window_days` band around the card (no
-    ±2-band margin, no word-mate fetch) via
+    cached per epoch; the answer hook reuses the question hook's cached
+    result). It reads one `window_days` band around the card (no ±2-band
+    margin, no word-mate fetch) via
     `collection_io.reviewer_neighbourhood_records` and plans this card +
-    its same-subtitle-line neighbours only (`expand_definition_duplicates=False`).
+    its same-subtitle-line neighbours only (`expand_definition_duplicates=False`);
+    the same band read also keeps any same-word recovery source
+    (Q-D14 same-word containment fallback) in the local record set as a
+    source, never as a target, so no extra read or word-mate fetch happens.
     The status is mapped from that plan with `_status_from_preview` /
     `reviewer_status.status_from_plan`; the answer side renders
     `Checking…` while it runs (`reviewer_status.checking`, visible and
     disabled), then shows the status only iff `batch.select` selects rows
     (label names the card and the neighbours with selected rows), or
-    removes the chip otherwise. The preview is cached with the status and
-    the click reuses it, so the button and the click are the same plan — a
-    shown button can never be followed by "nothing to fix" (the 土竜
-    card-1730396660944 regression, 2026-12-30: the deleted heuristic
-    `detect_issues` gate flagged `bold` on a card whose real plan had zero
-    writes; no heuristic detector may gate the button). The question side
-    never triggers a plan, and `operation_did_execute` never re-plans.
+    removes the chip otherwise. The question side renders no checking chip
+    and injects the status only when `Status.front` is true. The preview is
+    cached with the status and the click reuses it, so the button and the
+    click are the same plan — a shown button can never be followed by
+    "nothing to fix" (the 土竜 card-1730396660944 regression, 2026-12-30:
+    the deleted heuristic `detect_issues` gate flagged `bold` on a card
+    whose real plan had zero writes; no heuristic detector may gate the
+    button). `operation_did_execute` never re-plans.
   - **Off the UI thread, and never stale.** The back-card plan and the
     click plan are the same cached preview per note for one collection epoch
     and dropped on
@@ -1456,13 +1476,16 @@ decision 2026-12-15).
   explicit learner action — clicking the Reviewer control, the
   Browser/Reviewer context-menu actions, the Tools entries, the configured
   shortcut, or the preview/batch dialogs' own buttons — or (b) the single
-  **back-card status plan** when a configured card's answer side is shown.
-  That check is deliberately narrow and visible: one `window_days` band
-  around the current note, same-subtitle-line neighbours only, the real
-  narrow plan (`plan_reviewer_in_background` → `plan_reviewer_preview`;
-  one plan in flight, cached per epoch, with `Checking…` shown while it
-  runs), no question-side prefetch, no operation-triggered re-check, no
-  timers/profile hooks, no full-deck read. **Exactness law (2026-12-30,
+  **card status plan** when a configured card's question or answer side is
+  shown (owner regression report 2026-12-30, T89). That check is
+  deliberately narrow: one `window_days` band around the current note,
+  same-subtitle-line neighbours plus same-word recovery sources only, the
+  real narrow plan (`plan_reviewer_in_background` → `plan_reviewer_preview`;
+  one plan in flight, cached per epoch and reused by the answer/click;
+  `Checking…` is shown on the answer side only, the question side stays
+  untouched until a front-broken status lands), no ±2-band margin, no
+  word-mate fetch, no operation-triggered re-check, no timers/profile hooks,
+  no full-deck read. **Exactness law (2026-12-30,
   T87):** the status is derived from the same plan the click reuses; the
   button is shown iff that plan selects rows, and its label names exactly
   the card and same-line neighbours with selected rows; no heuristic
@@ -1478,14 +1501,18 @@ decision 2026-12-15).
   the learner never asked for — removed in T84; the owner then asked for a
   visible check when viewing the back card (T86), narrowed to this card +
   same-line neighbours. T87 replaces T86's heuristic detect gate with the
-  exact narrow plan after the 土竜 false positive. Any wider or hidden
-  background probe is a defect and needs the owner's explicit say-so.
-  Pinned by `tests/test_addon_load.py` (answer hook only, no question hook;
-  status uses `plan_reviewer_in_background`, never a heuristic detector or
-  the whole-deck planner; button status derived from the exact plan; click
-  reuses the cached preview; render/operation/status messages start no
-  work) and `tests/test_reviewer_status.py` (`checking` visible/disabled)
-  and `tests/test_background_plan.py` (one band, narrowed click plan).
+  exact narrow plan after the 土竜 false positive; T89 restores the
+  question-side status plan (same narrow plan, no checking chip) after the
+  owner reported the front button regression (card 浮かされる). Any wider
+  or hidden background probe is a defect and needs the owner's explicit
+  say-so. Pinned by `tests/test_addon_load.py` (both hooks registered;
+  question hook requests the narrow plan and injects the front button when
+  it lands; status uses `plan_reviewer_in_background`, never a heuristic
+  detector or the whole-deck planner; button status derived from the exact
+  plan; click reuses the cached preview; render/operation/status messages
+  start no work) and `tests/test_reviewer_status.py` (`checking`
+  visible/disabled) and `tests/test_background_plan.py` (one band, narrowed
+  click plan, same-word source record).
 
 ## Performance & Latency
 
@@ -1521,10 +1548,12 @@ decision 2026-12-15).
   6. **Bounded reviewer window:** reviewer status and click planning
      (`collection_io.plan_reviewer_preview`) read only one `window_days`
      note-id band around the current card and keep only that card + its
-     same-subtitle-line neighbours (`reviewer_neighbourhood_records`) — no
-     ±2-band margin, no word-mate fetch, no full-deck read. The status is
-     the exact narrow plan and the click reuses its cached preview (T87).
-     No whole-deck `build_plan` ever runs for the Reviewer.
+     same-subtitle-line neighbours plus any same-word recovery source from
+     the same band as a non-target record (`reviewer_neighbourhood_records`,
+     Q-D14) — no ±2-band margin, no word-mate fetch, no full-deck read. The
+     same narrow plan runs once per shown card (question hook, reused by the
+     answer hook and click) and the click reuses its cached preview
+     (T87/T89). No whole-deck `build_plan` ever runs for the Reviewer.
   7. **The reading/morphology engines run only when a write is actually
      possible:** `_furigana_write_for` checks the user-context (Q-D11) and
      already-describes-the-sentence guards *before* calling the furigana

@@ -278,17 +278,19 @@ nothing left to do get the `auto-filled` tag; a half-fixed card does not.
 - **On a mining card: a small control on the back — fast check, then fix.**
   When you reveal the back of a configured card, a small chip in the
   bottom-right corner says **Checking…** while the add-on plans this card
-  and its same-line neighbours only (one narrow time band; no
-  question-side prefetch, no deck-wide scan, no fixing). If the plan has
-  nothing to write the chip disappears; otherwise it names the card and/or
-  same-line neighbours the plan will write. One click applies that exact
-  cached plan — the same fix the dialogs apply for that checked neighbourhood;
-  the chip stays as a green **Fixed ✓** until you move to the next card,
-  then it clears. A second click writes nothing. Undo is the usual
-  `Tools → Mining Fixer: undo last run`. The chip takes no layout space and
-  does not depend on the template's structure.
-  (A chip can also appear on the front after a front fix clicked there —
-  the front itself is never checked or interrupted on its own.)
+  and its same-line neighbours only (one narrow time band, plus same-word
+  recovery sources from that band; no deck-wide scan, no fixing). If the plan
+  has nothing to write the chip disappears; otherwise it names the card
+  and/or same-line neighbours the plan will write. One click applies that
+  exact cached plan — the same fix the dialogs apply for that checked
+  neighbourhood; the chip stays as a green **Fixed ✓** until you move to the
+  next card, then it clears. A second click writes nothing. Undo is the
+  usual `Tools → Mining Fixer: undo last run`. The chip takes no layout
+  space and does not depend on the template's structure.
+  The same narrow plan runs when the question is shown (invisibly); if the
+  card's own front is broken (for example no bold on the mined word), the
+  fix button appears on the front before you reveal the answer. A
+  back-only fix or a neighbour's fix never interrupts the front.
   To turn the control off, set `"reviewer_control": false` in the add-on
   config — **Tools → Mining Fixer: settings...** exposes the same key.
 

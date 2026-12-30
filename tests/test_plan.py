@@ -64,6 +64,7 @@ from mining_fixer.plan import (
     detect_issues,
     expand_scope_with_definition_duplicates,
     expand_scope_with_neighbours,
+    same_word_scene_sources,
     scope_from_selection,
 )
 
@@ -2938,6 +2939,151 @@ def test_word_recovery_refuses_short_kana_substring_inside_other_word():
     )
     plan = build_plan([target, a, b], CFG, scope_note_ids=[1])
     assert not [w for w in plan.writes if "recovered-sentence" in w.badges]
+
+
+def _same_word_recovery_records(
+    target_sentence: str,
+    sibling_sentence: str,
+    *,
+    target_source: str = "異界と日本人",
+    sibling_source: str = "異界と日本人",
+    sibling_expression: str = "いとも",
+) -> tuple[NoteRecord, NoteRecord]:
+    target = rec(
+        1,
+        {
+            "Expression": "いとも",
+            "furigana": "いとも",
+            "Sentence": target_sentence,
+            "Sentence Audio": "",
+            "Picture": "",
+            "Sentence (furigana)": "",
+            "Source": target_source,
+            "cloze-prefix": "",
+            "cloze-body": "",
+            "cloze-suffix": "",
+        },
+    )
+    sibling = rec(
+        2,
+        {
+            "Expression": sibling_expression,
+            "furigana": sibling_expression,
+            "Sentence": sibling_sentence,
+            "Sentence Audio": "",
+            "Picture": "",
+            "Sentence (furigana)": "",
+            "Source": sibling_source,
+            "cloze-prefix": "",
+            "cloze-body": "",
+            "cloze-suffix": "",
+        },
+    )
+    return target, sibling
+
+
+def test_mis_mined_sentence_recovers_from_same_word_sibling_without_audio():
+    # Owner report 2026-12-30 (card 1773854432334 / note 1773854432330,
+    # いとも): the mined Sentence is an earlier fragment of the scene and
+    # contains none of the word, so no bold row was planned and the Reviewer
+    # showed no front button although the front had no bold. A same-word
+    # sibling with the fuller sentence and the same Source recovers it.
+    target_sentence = "ある日、まったく知らない男が長谷雄の邸を訪れ、双六の勝負をしようという。"
+    sibling_sentence = (
+        target_sentence + "長谷雄が上れないでいると、また下りてきて長谷雄を担ぎ、"
+        "いとも簡単に門の楼上に上る。"
+    )
+    target, sibling = _same_word_recovery_records(target_sentence, sibling_sentence)
+    plan = build_plan([target, sibling], CFG, scope_note_ids=[1])
+    rows = [w for w in plan.writes if w.note_id == 1 and w.field == "Sentence"]
+    assert len(rows) == 1
+    assert rows[0].op == OP_EXPAND_SENTENCE
+    assert rows[0].default_checked is True
+    assert "<b>いとも</b>" in rows[0].new_value
+    assert "source-note:2" in rows[0].badges
+    from mining_fixer import reviewer_status
+    from mining_fixer.batch import default_ops, select
+
+    selection = select(plan, default_ops(CFG))
+    status = reviewer_status.status_from_plan(plan, selection, 1, target=target)
+    assert status.front is True
+
+
+def test_same_word_recovery_refuses_a_different_source():
+    target_sentence = "ある日、まったく知らない男が長谷雄の邸を訪れ、双六の勝負をしようという。"
+    sibling_sentence = target_sentence + "いとも簡単に門の楼上に上る。"
+    target, sibling = _same_word_recovery_records(
+        target_sentence, sibling_sentence, sibling_source="別の本"
+    )
+    plan = build_plan([target, sibling], CFG, scope_note_ids=[1])
+    assert not [w for w in plan.writes if w.note_id == 1 and w.source_note_id == 2]
+
+
+def test_same_word_recovery_refuses_an_empty_source():
+    target_sentence = "ある日、まったく知らない男が長谷雄の邸を訪れ、双六の勝負をしようという。"
+    sibling_sentence = target_sentence + "いとも簡単に門の楼上に上る。"
+    target, sibling = _same_word_recovery_records(
+        target_sentence, sibling_sentence, target_source="", sibling_source=""
+    )
+    plan = build_plan([target, sibling], CFG, scope_note_ids=[1])
+    assert not [w for w in plan.writes if w.note_id == 1 and w.source_note_id == 2]
+
+
+def test_same_word_recovery_skips_a_sentence_that_already_has_the_word():
+    target_sentence = "いとも簡単に門の楼上に上る。"
+    sibling_sentence = target_sentence + "この男は朱雀門の鬼だったのである。"
+    target, sibling = _same_word_recovery_records(target_sentence, sibling_sentence)
+    plan = build_plan([target, sibling], CFG, scope_note_ids=[1])
+    assert not [
+        w for w in plan.writes if w.note_id == 1 and w.field == "Sentence" and w.source_note_id == 2
+    ]
+
+
+def test_same_word_recovery_refuses_an_unrelated_sibling_sentence():
+    target_sentence = "ある日、まったく知らない男が長谷雄の邸を訪れ、双六の勝負をしようという。"
+    sibling_sentence = "まったく別の場面で、いとも簡単に門の楼上に上る。"
+    target, sibling = _same_word_recovery_records(target_sentence, sibling_sentence)
+    plan = build_plan([target, sibling], CFG, scope_note_ids=[1])
+    assert not [w for w in plan.writes if w.note_id == 1 and w.source_note_id == 2]
+
+
+def test_same_word_recovery_requires_the_word_in_the_sibling():
+    target_sentence = "ある日、まったく知らない男が長谷雄の邸を訪れ、双六の勝負をしようという。"
+    sibling_sentence = target_sentence + "この男は朱雀門の鬼だったのである。"
+    target, sibling = _same_word_recovery_records(target_sentence, sibling_sentence)
+    plan = build_plan([target, sibling], CFG, scope_note_ids=[1])
+    assert not [w for w in plan.writes if w.note_id == 1 and w.source_note_id == 2]
+
+
+def test_same_word_recovery_refuses_an_empty_target_sentence():
+    target_sentence = ""
+    sibling_sentence = "いとも簡単に門の楼上に上る。"
+    target, sibling = _same_word_recovery_records(target_sentence, sibling_sentence)
+    plan = build_plan([target, sibling], CFG, scope_note_ids=[1])
+    assert not [w for w in plan.writes if w.note_id == 1 and w.source_note_id == 2]
+
+
+def test_same_word_scene_sources_selects_only_same_word_same_source_extensions():
+    target_sentence = "ある日、まったく知らない男が長谷雄の邸を訪れ、双六の勝負をしようという。"
+    sibling_sentence = target_sentence + "いとも簡単に門の楼上に上る。"
+    target, sibling = _same_word_recovery_records(target_sentence, sibling_sentence)
+    other_word = rec(
+        3,
+        {
+            **sibling.fields,
+            "Expression": "別の語",
+            "furigana": "別の語",
+        },
+    )
+    other_source = rec(
+        4,
+        {
+            **sibling.fields,
+            "Source": "別の本",
+        },
+    )
+    sources = same_word_scene_sources(target, [target, sibling, other_word, other_source], CFG)
+    assert [record.note_id for record in sources] == [2]
 
 
 def test_word_recovery_keeps_media_unchecked_when_sentence_demoted():
