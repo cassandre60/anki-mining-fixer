@@ -277,13 +277,12 @@ nothing left to do get the `auto-filled` tag; a half-fixed card does not.
 
 - **On a mining card: a small control on the back — fast check, then fix.**
   When you reveal the back of a configured card, a small chip in the
-  bottom-right corner says **Checking…** while the add-on does a quick,
-  local check of **this card and its same-line neighbours** (one narrow time
-  band; no question-side prefetch, no deck-wide scan, no fixing). If
-  nothing needs repair the chip disappears; if something does it becomes
-  **Fix this card** (naming the same-line neighbours the click will also
-  plan). One click plans and
-  applies the same fix the dialogs apply for that checked neighbourhood;
+  bottom-right corner says **Checking…** while the add-on plans this card
+  and its same-line neighbours only (one narrow time band; no
+  question-side prefetch, no deck-wide scan, no fixing). If the plan has
+  nothing to write the chip disappears; otherwise it names the card and/or
+  same-line neighbours the plan will write. One click applies that exact
+  cached plan — the same fix the dialogs apply for that checked neighbourhood;
   the chip stays as a green **Fixed ✓** until you move to the next card,
   then it clears. A second click writes nothing. Undo is the usual
   `Tools → Mining Fixer: undo last run`. The chip takes no layout space and

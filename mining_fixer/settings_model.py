@@ -76,9 +76,9 @@ FRIENDLY_GROUPS: tuple[Group, ...] = (
             Setting(
                 "reviewer_control",
                 "Show the fix control on the back of a card",
-                "The back runs a fast check of this card and its same-line "
-                "neighbours and shows a fix button only when something needs "
-                "repair; nothing else runs in the background.",
+                "The back makes one narrow plan of this card and its "
+                "same-line neighbours and shows a fix button only when that "
+                "plan has work; nothing else runs in the background.",
             ),
             Setting(
                 "shortcut_fix",

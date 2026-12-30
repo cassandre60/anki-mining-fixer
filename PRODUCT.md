@@ -47,27 +47,28 @@ anything and without risking a field they have hand-edited.
    add-on touching the live collection at all.
 4. **Read the run.** Every run also produces a Markdown report (per-card
    table) and a JSON plan log (every old value) for auditing outside Anki.
-5. **Fix while reviewing — visible fast check on the back (Q-A15/T86).** A
+5. **Fix while reviewing — visible local plan on the back (Q-A15/T87).** A
    configured card carries a small control rendered by the add-on (never by
    editing the card template), floating in the reviewer's bottom-right corner
-   so it takes no layout space. When the answer is shown, a fast, engine-free
-   quick check looks at **this card and its same-line neighbours only** (one
-   `window_days` band; no question prefetch, no ±2-band scan, no word-mate
-   fetch) and shows `Checking…` inside the button while it runs. The button
-   becomes clickable only when the check flags work on the card or a
-   neighbour; otherwise it disappears. One click plans and applies the same
-   fix the dialogs apply for that checked neighbourhood. The question side
-   shows a control only from a cached click status when the card's **own
-   front** is broken (the bold on the mined word is missing, wrong or
-   duplicated, a material fragment/blank sentence, or a headword instead of
-   a sentence; an expansion adding only nonessential interjections or
-   parenthesized readings to an already correctly bold sentence stays
-   answer-side, as does a correctly bold/cloze-rendered sentence preserved
-   at a boundary or ending finitely). A neighbour's repair or a back-only
-   fix never interrupts the question. After a click, nothing-to-fix, no
-   source sibling, a guard, or a locked card leaves no control drawn. The
-   control then stays as a green **Fixed ✓** on that side until the next
-   card.
+   so it takes no layout space. When the answer is shown, the add-on plans
+   **this card and its same-line neighbours only** (one `window_days` band;
+   no question prefetch, no ±2-band scan, no word-mate fetch) and shows
+   `Checking…` inside the button while it runs. The button appears only
+   when that exact plan selects rows — naming the card and the neighbours
+   the plan will write — otherwise it disappears. One click applies that
+   exact cached plan (the same fix the dialogs apply for that checked
+   neighbourhood). The button can therefore never promise a fix the click
+   does not perform. The question side shows a control only from a cached
+   plan status when the card's **own front** is broken (the bold on the
+   mined word is missing, wrong or duplicated, a material fragment/blank
+   sentence, or a headword instead of a sentence; an expansion adding only
+   nonessential interjections or parenthesized readings to an already
+   correctly bold sentence stays answer-side, as does a correctly
+   bold/cloze-rendered sentence preserved at a boundary or ending finitely).
+   A neighbour's repair or a back-only fix never interrupts the question.
+   After a click, nothing-to-fix, no source sibling, a guard, or a locked
+   card leaves no control drawn. The control then stays as a green
+   **Fixed ✓** on that side until the next card.
 6. **Change settings.** Tools → *Mining Fixer: settings...* opens one window
    for the reviewer control, the fix dimensions, the sentence-repair rules,
    scope, tags, the shortcut and the advanced field lists. It writes the same
@@ -89,10 +90,10 @@ anything and without risking a field they have hand-edited.
   word fixes the broken one too), and tags only grow).
 - **Preview before apply.** Nothing is written until the user accepts rows.
   The one exception is the Reviewer control: clicking it *is* the acceptance.
-  Its back-card quick check is visible and local (current card + same-line
-  neighbours, Q-A15/T86); after the click it names the writes and neighbours
-  it applied, and every write stays logged and undoable — the same plan the
-  preview would show, not a second policy.
+  Its back-card plan is visible and local (current card + same-line
+  neighbours, Q-A15/T87) and the click applies that exact cached plan;
+  every write stays logged and undoable — the same plan the preview would
+  show, not a second policy.
 - **Report, don't guess.** Ambiguity (two plausible bold targets, divergent
   parents, unreadable provenance) becomes a visible reason or warning.
 - **Offline.** No network access of any kind.
