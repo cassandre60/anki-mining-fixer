@@ -1375,6 +1375,27 @@ below, never as silent scope creep inside a coding session.
   review cards and confirm the back shows `Checking…` briefly, no chip on
   clean cards, fix button on broken cards, no Browser Processing dialog, and
   the click is fast (only this card + same-line neighbours).
+- **T87 — Reviewer button status derived from the exact narrow plan; no
+  heuristic gate (owner report 2026-12-30; QUALITY Q-A15).** The T86
+  back-card quick check used `plan.detect_issues` as a fast gate; its
+  documented superset false positive (`bold` on correctly bolded kana
+  reading, 土竜 card 1730396660944) showed "Fix this card" when the click
+  plan had zero writes (`no-parent-that-fills`) and answered "nothing to
+  fix". The gate is deleted from the status path: `_request_status` runs
+  `plan_reviewer_in_background` → the same narrow `plan_reviewer_preview`
+  the click uses (one `window_days` band, same-line neighbours only,
+  `expand_definition_duplicates=False`), maps the status with
+  `_status_from_preview` / `status_from_plan`, caches the `Preview`, and
+  the click reuses it (`_cached_preview`). Law: the button is shown iff
+  that plan selects rows; its label names exactly the card and same-line
+  neighbours with selected rows; no heuristic detector may gate the button.
+  Kept: visible `Checking…`, no question-side plan, no operation re-plan,
+  one plan in flight, epoch cache invalidation. Docs: Q-A12/Q-A15/Q-P1,
+  AGENTS rule 13, ARCHITECTURE/PRODUCT/MVP/README/TEST_STRATEGY.
+  Pinned in `tests/test_addon_load.py` (exact-plan status mapping, cached
+  preview reuse, narrow planner wiring, no heuristic/whole-deck planner).
+  Needs the owner's live pass (Ring 3): the 土竜 card shows no button and a
+  real fix still shows/applies in one click.
 - **B9 — Dictionary spelling for kana expressions** (owner ask 2026-11-16;
   text in [`FUTURE_FEATURES.md`](FUTURE_FEATURES.md) §F2, design in
   [`BULK_FIX.md`](BULK_FIX.md) dimension 4 / slice 4). Rewrite a kana-only

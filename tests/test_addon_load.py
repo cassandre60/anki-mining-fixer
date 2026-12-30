@@ -750,6 +750,63 @@ def _reviewer_card(nid=123, mid=42, tags=()):
     return types.SimpleNamespace(nid=nid, note=lambda: note)
 
 
+def _review_preview(*, self_row=True, neighbour_row=False, clean=False):
+    """A narrow reviewer Preview with optional rows for self/neighbour."""
+    from mining_fixer.matching import NoteRecord
+    from mining_fixer.plan import OP_BOLD_CLOZE_WORD, Plan, PlannedWrite
+
+    records = {
+        123: NoteRecord(
+            note_id=123,
+            notetype_id=42,
+            fields={"Expression": "何じゃ", "Sentence": "何じゃそれ", "Definition": "what"},
+        ),
+        456: NoteRecord(
+            note_id=456,
+            notetype_id=42,
+            fields={"Expression": "別", "Sentence": "別です", "Definition": "other"},
+        ),
+    }
+    if clean:
+        return types.SimpleNamespace(
+            plan=Plan(reasons={123: "no-parent-that-fills"}),
+            records_by_id=records,
+            neighbours=(456,),
+            word_duplicates=(),
+            error=None,
+        )
+    rows = []
+    if self_row:
+        rows.append(
+            PlannedWrite(
+                note_id=123,
+                field="Sentence",
+                op=OP_BOLD_CLOZE_WORD,
+                old_value="何じゃそれ",
+                new_value="<b>何じゃ</b>それ",
+                default_checked=True,
+            )
+        )
+    if neighbour_row:
+        rows.append(
+            PlannedWrite(
+                note_id=456,
+                field="Sentence",
+                op=OP_BOLD_CLOZE_WORD,
+                old_value="別です",
+                new_value="<b>別</b>です",
+                default_checked=True,
+            )
+        )
+    return types.SimpleNamespace(
+        plan=Plan(writes=tuple(rows)),
+        records_by_id=records,
+        neighbours=(456,) if neighbour_row else (),
+        word_duplicates=(),
+        error=None,
+    )
+
+
 def _configure_reviewer_mw(loaded_addon, mid=42, config=None):
     aqt_mod = sys.modules["aqt"]
     aqt_mod.mw.col = types.SimpleNamespace(
@@ -1061,7 +1118,7 @@ def test_request_status_returns_without_collection(loaded_addon, monkeypatch):
     calls: list[int] = []
     collection_io = importlib.import_module("mining_fixer.collection_io")
     monkeypatch.setattr(
-        collection_io, "reviewer_check_in_background", lambda *a: calls.append(1) or True
+        collection_io, "plan_reviewer_in_background", lambda *a: calls.append(1) or True
     )
     monkeypatch.setattr(
         loaded_addon,
@@ -1081,7 +1138,7 @@ def test_request_status_cached_skips_update_during_fix(loaded_addon):
     rs = loaded_addon.reviewer_status
     loaded_addon._STATUS_CACHE[123] = (
         loaded_addon._STATUS_EPOCH,
-        rs.flagged(123, self_needs=True),
+        rs.Status(rs.State.NEEDS, 123, "Fix this card"),
     )
     loaded_addon._FIX_IN_FLIGHT = 123
     try:
@@ -1091,47 +1148,49 @@ def test_request_status_cached_skips_update_during_fix(loaded_addon):
     assert evals == []
 
 
-def test_status_done_flags_self_only_or_neighbour_only(loaded_addon):
+def test_status_done_is_derived_from_the_exact_plan(loaded_addon):
+    """Q-A15/T87: the button is shown iff the cached plan selects rows;
+    the self-only, neighbour-only, clean and left-alone cases all come from
+    the plan (no heuristic detector can invent a button)."""
     _configure_reviewer_mw(loaded_addon)
     sys.modules["aqt"].mw.state = "review"
     _, evals = _reviewer_stub("answer")
     rs = loaded_addon.reviewer_status
     cases = (
-        (
-            types.SimpleNamespace(self_flags=("bold",), neighbour_flags={}, error=None),
-            "Fix this card",
-        ),
-        (
-            types.SimpleNamespace(self_flags=(), neighbour_flags={456: ("bold",)}, error=None),
-            "Fix 1 neighbour",
-        ),
+        (_review_preview(self_row=True), rs.State.NEEDS, "Fix this card"),
+        (_review_preview(self_row=False, neighbour_row=True), rs.State.NEEDS, "Fix 1 neighbour"),
+        (_review_preview(self_row=False, neighbour_row=False), rs.State.CLEAN, "Nothing to fix ✓"),
+        (_review_preview(clean=True), rs.State.LEFT, "No card to copy from"),
     )
-    for check, label in cases:
+    for preview, state, label in cases:
         loaded_addon._STATUS_CACHE.clear()
         loaded_addon._STATUS_IN_FLIGHT = 123
         loaded_addon._STATUS_EPOCH_AT_START = loaded_addon._STATUS_EPOCH
-        loaded_addon._status_done(123, check)
+        loaded_addon._status_done(123, preview)
         cached = loaded_addon._cached_status(123)
-        assert cached is not None and cached.state is rs.State.NEEDS
+        assert cached is not None and cached.state is state
         assert cached.label == label
     assert evals
 
 
-def test_status_done_names_same_line_neighbours_in_click_scope(loaded_addon):
-    """T86: the label names every same-line neighbour the click will plan
-    (even one the quick check did not flag), so it matches click scope."""
+def test_status_done_plan_names_clicked_neighbour_only_when_it_has_rows(loaded_addon):
+    """Q-A15/T87: the label names a same-line neighbour exactly when the
+    cached plan selects rows for it — no heuristic over/under-promising."""
     _configure_reviewer_mw(loaded_addon)
     sys.modules["aqt"].mw.state = "review"
     _reviewer_stub("answer")
-    check = types.SimpleNamespace(
-        self_flags=("bold",), neighbour_flags={}, scope=(123, 456), error=None
-    )
     loaded_addon._STATUS_IN_FLIGHT = 123
     loaded_addon._STATUS_EPOCH_AT_START = loaded_addon._STATUS_EPOCH
-    loaded_addon._status_done(123, check)
+    loaded_addon._status_done(123, _review_preview(self_row=True, neighbour_row=False))
     cached = loaded_addon._cached_status(123)
-    assert cached is not None
-    assert cached.label == "Fix this card + 1 neighbour"
+    assert cached is not None and cached.label == "Fix this card"
+    assert cached.neighbour_notes == 0
+
+    loaded_addon._STATUS_IN_FLIGHT = 123
+    loaded_addon._STATUS_EPOCH_AT_START = loaded_addon._STATUS_EPOCH
+    loaded_addon._status_done(123, _review_preview(self_row=True, neighbour_row=True))
+    cached = loaded_addon._cached_status(123)
+    assert cached is not None and cached.label == "Fix this card + 1 neighbour"
     assert cached.neighbour_notes == 1
 
 
@@ -1144,9 +1203,7 @@ def test_status_done_stale_left_card_never_requests_pending(loaded_addon, monkey
     loaded_addon._STATUS_IN_FLIGHT = 123
     loaded_addon._STATUS_PENDING = None
     loaded_addon._STATUS_EPOCH_AT_START = loaded_addon._STATUS_EPOCH - 1
-    loaded_addon._status_done(
-        123, types.SimpleNamespace(self_flags=(), neighbour_flags={}, error=None)
-    )
+    loaded_addon._status_done(123, _review_preview())
     assert calls == []
 
 
@@ -1208,9 +1265,9 @@ def test_no_answer_hook_without_the_js_bridge(monkeypatch):
     assert aqt.gui_hooks.card_will_show == []
 
 
-def test_request_status_uses_the_fast_quick_check_not_the_fixer(loaded_addon, monkeypatch):
-    """Q-A15/T86: the back-card check is the engine-free quick check; it
-    must not invoke the full plan or the whole-deck planner."""
+def test_request_status_uses_the_narrow_reviewer_planner(loaded_addon, monkeypatch):
+    """Q-A15/T87: the status comes from the exact narrow plan the click
+    applies (not a heuristic detector, not the whole-deck planner)."""
     _configure_reviewer_mw(loaded_addon)
     aqt_mod = sys.modules["aqt"]
     aqt_mod.mw.reviewer = types.SimpleNamespace(
@@ -1219,16 +1276,16 @@ def test_request_status_uses_the_fast_quick_check_not_the_fixer(loaded_addon, mo
     collection_io = importlib.import_module("mining_fixer.collection_io")
     calls: list[int] = []
 
-    def quick(parent, cfg, note_id, on_success, on_failure):
+    def narrow(parent, cfg, note_id, on_success, on_failure):
         calls.append(note_id)
         return True
 
     def forbidden(*args, **kwargs):
-        raise AssertionError("the quick check must not call the full planner")
+        raise AssertionError("the reviewer status must not use the whole-deck planner")
 
-    monkeypatch.setattr(collection_io, "reviewer_check_in_background", quick)
-    monkeypatch.setattr(collection_io, "plan_reviewer_in_background", forbidden)
+    monkeypatch.setattr(collection_io, "plan_reviewer_in_background", narrow)
     monkeypatch.setattr(collection_io, "plan_preview_in_background", forbidden)
+    monkeypatch.setattr(collection_io, "reviewer_check_in_background", forbidden)
 
     loaded_addon._request_status(123)
 
@@ -1236,21 +1293,17 @@ def test_request_status_uses_the_fast_quick_check_not_the_fixer(loaded_addon, mo
     assert loaded_addon._STATUS_IN_FLIGHT == 123
 
 
-def test_status_done_shows_flagged_and_clean_controls(loaded_addon):
+def test_status_done_updates_the_control_and_hides_a_clean_plan(loaded_addon):
     _configure_reviewer_mw(loaded_addon)
     sys.modules["aqt"].mw.state = "review"
     _, evals = _reviewer_stub("answer")
     rs = loaded_addon.reviewer_status
-    check = types.SimpleNamespace(
-        self_flags=("bold",), neighbour_flags={456: ("ruby-mismatch",)}, error=None
-    )
     loaded_addon._STATUS_IN_FLIGHT = 123
     loaded_addon._STATUS_EPOCH_AT_START = loaded_addon._STATUS_EPOCH
-    loaded_addon._status_done(123, check)
+    loaded_addon._status_done(123, _review_preview(self_row=True))
     cached = loaded_addon._cached_status(123)
-    assert cached is not None
-    assert cached.state is rs.State.NEEDS
-    assert cached.label == "Fix this card + 1 neighbour"
+    assert cached is not None and cached.state is rs.State.NEEDS
+    assert cached.label == "Fix this card"
     assert evals and ("outerHTML" in evals[-1] or "insertAdjacentHTML" in evals[-1])
 
     clean_evals = []
@@ -1259,12 +1312,39 @@ def test_status_done_shows_flagged_and_clean_controls(loaded_addon):
     )
     loaded_addon._STATUS_IN_FLIGHT = 123
     loaded_addon._STATUS_EPOCH_AT_START = loaded_addon._STATUS_EPOCH
-    loaded_addon._status_done(
-        123, types.SimpleNamespace(self_flags=(), neighbour_flags={}, error=None)
-    )
+    loaded_addon._status_done(123, _review_preview(clean=True))
     cached = loaded_addon._cached_status(123)
-    assert cached is not None and cached.state is rs.State.CLEAN
+    assert cached is not None and cached.state is rs.State.LEFT
+    assert rs.should_show(cached) is False
     assert clean_evals and "el.remove()" in clean_evals[-1]
+
+
+def test_reviewer_click_reuses_the_cached_narrow_preview(loaded_addon, monkeypatch):
+    """Q-A15/T87: the click reuses the exact preview the button came from."""
+    _configure_reviewer_mw(loaded_addon)
+    reviewer = types.SimpleNamespace(
+        card=types.SimpleNamespace(nid=123),
+        state="answer",
+        web=types.SimpleNamespace(eval=lambda js: None),
+    )
+    sys.modules["aqt"].mw.reviewer = reviewer
+    preview = _review_preview(self_row=True)
+    loaded_addon._PREVIEW_SLOT = (loaded_addon._STATUS_EPOCH, 123, preview)
+    seen: list[object] = []
+    monkeypatch.setattr(
+        loaded_addon,
+        "_fix_plan_ready",
+        lambda r, nid, p: seen.append((nid, p)),
+    )
+    collection_io = importlib.import_module("mining_fixer.collection_io")
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("a cached preview must not be planned again")
+
+    monkeypatch.setattr(collection_io, "plan_reviewer_in_background", forbidden)
+    loaded_addon._start_reviewer_fix(reviewer, 123)
+    assert seen == [(123, preview)]
+    assert loaded_addon._FIX_IN_FLIGHT == 123
 
 
 def test_reviewer_fix_uses_the_bounded_reviewer_planner(loaded_addon, monkeypatch):

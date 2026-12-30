@@ -729,10 +729,10 @@ first, with the reason.
     `never_copy_fields` list is ignored, so an old user config can never
     silently disable the shipped default. The shipped
     `never_copy_fields` keeps only `Extended definition`.
-  The Reviewer path (fast back-card quick check + click plan) is narrowed
+  The Reviewer path (back-card status plan + click plan) is narrowed
   to one local `window_days` band around the current card and its
   same-subtitle-line neighbours only, with no word-mate fetch and
-  `expand_definition_duplicates=False` (owner decision 2026-12-30, T86,
+  `expand_definition_duplicates=False` (owner decision 2026-12-30, T86/T87,
   after the old ±2-band + word-mate reviewer read took seconds). The Browser
   selection, deck preview and batch dialog keep the same-word duplicate
   expansion and the earlier Q-D18 rule (owner decision 2026-12-16); within
@@ -1271,13 +1271,13 @@ decision 2026-12-15).
   (`gui_hooks.card_will_show`, `kind` `reviewAnswer` or `reviewQuestion`,
   `reviewer_status.render_control`); the card template and fields are never
   edited. Rules:
-  - **The side follows the defect.** The answer side runs the fast back-card
-    quick check (Q-A15/T86): `Checking…` while it runs, then the clickable
-    `flagged` control only when the check flags work, otherwise nothing.
-    After a click it shows any selected row (`reviewAnswer`). The question
-    side (`reviewQuestion`) shows a control only from a cached status whose
-    gate below says the card's **own front** is critically broken (no
-    question-side check ever runs): the bold on the mined
+  - **The side follows the defect.** The answer side runs the narrow
+    back-card plan (Q-A15/T87): `Checking…` while it runs, then the
+    clickable status only when that exact plan selects rows, otherwise
+    nothing. After a click it shows any selected row (`reviewAnswer`). The
+    question side (`reviewQuestion`) shows a control only from a cached
+    status whose gate below says the card's **own front** is critically
+    broken (no question-side plan ever runs): the bold on the mined
     word is missing, on the wrong word, or duplicated (a `bold_cloze_word` row
     adds, relocates or de-duplicates it — a second bold carrying visible text
     renders alongside the tested word, so de-duplication is a front repair
@@ -1316,17 +1316,17 @@ decision 2026-12-15).
     state.
   - **Visibility is the same on both sides.** On the answer side
     `CHECKING` is visible (disabled `Checking…` button), `NEEDS` is visible
-    when the quick check flags work or the plan selects rows, `FIXING` and
-    `FIXED` show during/after a click; `CLEAN`, `LEFT`, `LOCKED`, and
-    `ERROR` draw **nothing visible**. The question side never shows
-    `CHECKING` (no check is started there). Hiding is presentation, not a
-    second policy — the click still uses the same `batch.select` rows.
-  - **A status never leaks across sides.** The answer-side quick-check or
-    clicked status is cached for the answer, and injected into the question
-    only when `Status.front` is set. The clicked fix's own lifecycle
+    iff the cached plan selects rows, `FIXING` and `FIXED` show
+    during/after a click; `CLEAN`, `LEFT`, `LOCKED`, and `ERROR` draw
+    **nothing visible**. The question side never shows `CHECKING` (no plan
+    is started there). Hiding is presentation, not a second policy — the
+    click applies the same `batch.select` rows.
+  - **A status never leaks across sides.** The answer-side plan status is
+    cached for the answer, and injected into the question only when
+    `Status.front` is set. The clicked fix's own lifecycle
     (`FIXING` → `FIXED`/clean) is the sole override, so it updates the side
-    where the click happened. The question side never triggers a check
-    (Q-A15/T86), so it can only acquire a status from a prior answer/cache.
+    where the click happened. The question side never triggers a plan
+    (Q-A15/T87), so it can only acquire a status from a prior answer/cache.
   - **Floating, no layout space.** The chip is fixed to the bottom-right
     corner with relative units and no template-specific selector. It takes no
     layout space and does not depend on the template's own controls, so a
@@ -1338,27 +1338,32 @@ decision 2026-12-15).
     question, an answer fix on the answer). A live edit (EditCurrent or the
     Browser editor), an undo or another Apply drops the confirmation with the
     rest of the epoch's cache: the stale chip is removed from the card on
-    screen at once; the next answer display re-runs the fast check
-    (Q-A15/T86). An answer (scheduling only) does not end the confirmation.
+    screen at once; the next answer display re-runs the narrow plan
+    (Q-A15/T87). An answer (scheduling only) does not end the confirmation.
     A failed or no-op click hides the chip and reports in the
     console/tooltip instead.
-  - **Fast back-card quick check (T86).** When the answer side is shown,
-    `reviewer_did_show_answer` starts one `collection_io.reviewer_check_in_background`
-    (at most one in flight, cached per epoch). It reads one `window_days`
-    band around the card (no ±2-band margin, no word-mate fetch) via
-    `collection_io.reviewer_neighbourhood_records`, expands to this card and
-    its same-subtitle-line neighbours, and runs the engine-free
-    `plan.detect_issues` over only those records (actionable categories);
-    no MeCab, no furigana generation, no `PreparedSources`. The answer side
-    renders `Checking…` while it runs (`reviewer_status.checking`, visible
-    and disabled), then `reviewer_status.flagged` when anything is flagged
-    or removes the chip if clean. The flagged label names the same-line
-    neighbours in the click scope (all scope neighbours, not only the
-    flagged ones) so it matches what a click plans; the tooltip says
-    "click fixes these cards". The question side never triggers it, and
-    `operation_did_execute` never re-probes.
-  - **Off the UI thread, and never stale.** Both the quick check and the
-    click plan are cached per note for one collection epoch and dropped on
+  - **Back-card status is derived from the exact narrow plan (T87).** When
+    the answer side is shown, `reviewer_did_show_answer` starts one
+    `collection_io.plan_reviewer_in_background` (at most one in flight,
+    cached per epoch). It reads one `window_days` band around the card (no
+    ±2-band margin, no word-mate fetch) via
+    `collection_io.reviewer_neighbourhood_records` and plans this card +
+    its same-subtitle-line neighbours only (`expand_definition_duplicates=False`).
+    The status is mapped from that plan with `_status_from_preview` /
+    `reviewer_status.status_from_plan`; the answer side renders
+    `Checking…` while it runs (`reviewer_status.checking`, visible and
+    disabled), then shows the status only iff `batch.select` selects rows
+    (label names the card and the neighbours with selected rows), or
+    removes the chip otherwise. The preview is cached with the status and
+    the click reuses it, so the button and the click are the same plan — a
+    shown button can never be followed by "nothing to fix" (the 土竜
+    card-1730396660944 regression, 2026-12-30: the deleted heuristic
+    `detect_issues` gate flagged `bold` on a card whose real plan had zero
+    writes; no heuristic detector may gate the button). The question side
+    never triggers a plan, and `operation_did_execute` never re-plans.
+  - **Off the UI thread, and never stale.** The back-card plan and the
+    click plan are the same cached preview per note for one collection epoch
+    and dropped on
     `gui_hooks.operation_did_execute` when the data can change: `note`,
     `note_text`, `tag`, `notetype`, `config`, `deck_config`, or a
     deck-membership change (exactly one of `card`/`deck`). An answer reports
@@ -1378,7 +1383,7 @@ decision 2026-12-15).
     `reviewer_neighbourhood_records` snapshot only (one `window_days` band,
     same-line neighbours only, `expand_definition_duplicates=False`, no
     word-mate fetch, no ±2-band read, no whole-deck snapshot). A card
-    outside the configured deck is still added by id. Green/flagged means
+    outside the configured deck is still added by id. Shown/clean means
     "this card and its same-line neighbours only", not a deck-wide claim;
     word siblings mined months later are invisible to the Reviewer control
     (the Browser preview stays deck-wide). This is the owner decision
@@ -1398,9 +1403,9 @@ decision 2026-12-15).
     path is unavailable.
   - **`no-autofill` is never written**, and the control never removes a tag.
   - **The switch is explicit.** `reviewer_control` (default true) turns the
-    whole control off: no render and no quick check. With it on, the fast
-    back-card quick check runs when the answer is shown (Q-A15/T86) and the
-    click plans the same local neighbourhood.
+    whole control off: no render and no back-card plan. With it on, the
+    narrow back-card plan runs when the answer is shown (Q-A15/T87) and the
+    click applies that exact cached plan.
 
 - **Q-A13 — A bulk Apply is cancellable, and a cancelled Apply is still
   exact.** A synchronous bulk run on the UI thread shows Anki's own progress
@@ -1451,17 +1456,18 @@ decision 2026-12-15).
   explicit learner action — clicking the Reviewer control, the
   Browser/Reviewer context-menu actions, the Tools entries, the configured
   shortcut, or the preview/batch dialogs' own buttons — or (b) the single
-  **back-card quick check** when a configured card's answer side is shown.
+  **back-card status plan** when a configured card's answer side is shown.
   That check is deliberately narrow and visible: one `window_days` band
-  around the current note, pure same-subtitle-line neighbour expansion,
-  engine-free `plan.detect_issues` over that card + its neighbours only (no
-  ±2-band margin, no word-mate fetch, no MeCab/furigana, no
-  `PreparedSources`, no question-side prefetch, no operation-triggered
-  re-check, no timers/profile hooks), at most one in flight, result cached
-  per epoch, with `Checking…` shown inside the button while it runs. A
-  flagged label names the same-line neighbours in the click scope so the
-  button matches what a click plans. The click then plans the same local
-  neighbourhood and applies it. Everything
+  around the current note, same-subtitle-line neighbours only, the real
+  narrow plan (`plan_reviewer_in_background` → `plan_reviewer_preview`;
+  one plan in flight, cached per epoch, with `Checking…` shown while it
+  runs), no question-side prefetch, no operation-triggered re-check, no
+  timers/profile hooks, no full-deck read. **Exactness law (2026-12-30,
+  T87):** the status is derived from the same plan the click reuses; the
+  button is shown iff that plan selects rows, and its label names exactly
+  the card and same-line neighbours with selected rows; no heuristic
+  detector may gate the button (the 土竜 card-1730396660944 false "Fix this
+  card → nothing to fix" incident). Everything
   else that runs unasked (card-show rendering, a rendered status bridge
   message, collection-change notifications, profile open, timers) may only
   read config, inspect the card already rendered, and maintain in-memory
@@ -1469,16 +1475,17 @@ decision 2026-12-15).
   background probe (question+answer prefetch, live-edit re-probe, ±2 bands
   and word-mate fetches) occupied Anki's single collection worker for
   seconds and delayed Browser editor saves behind a "Processing…" dialog
-  the learner never asked for — removed in T84; then the owner asked instead
-  for a visible, very fast check when viewing the back card (T86), so the
-  answer-side quick check is the sole authorised exception. Any wider or
-  hidden background probe is a defect and needs the owner's explicit
-  say-so. Pinned by `tests/test_addon_load.py` (answer hook only, no
-  question hook; quick check uses `reviewer_check_in_background`, never
-  the full planner; render/operation/status messages start no work) and
-  `tests/test_reviewer_status.py` (`checking` visible/disabled, `flagged`
-  answer-side only) and `tests/test_background_plan.py` (one band, narrowed
-  click plan).
+  the learner never asked for — removed in T84; the owner then asked for a
+  visible check when viewing the back card (T86), narrowed to this card +
+  same-line neighbours. T87 replaces T86's heuristic detect gate with the
+  exact narrow plan after the 土竜 false positive. Any wider or hidden
+  background probe is a defect and needs the owner's explicit say-so.
+  Pinned by `tests/test_addon_load.py` (answer hook only, no question hook;
+  status uses `plan_reviewer_in_background`, never a heuristic detector or
+  the whole-deck planner; button status derived from the exact plan; click
+  reuses the cached preview; render/operation/status messages start no
+  work) and `tests/test_reviewer_status.py` (`checking` visible/disabled)
+  and `tests/test_background_plan.py` (one band, narrowed click plan).
 
 ## Performance & Latency
 
@@ -1511,13 +1518,13 @@ decision 2026-12-15).
      user's manual row check/uncheck state is model data keyed by
      `(note_id, field)`, so it survives every re-plan and off→on round trip.
      A short debounce coalesces rapid toggles before they reach the queue.
-  6. **Bounded reviewer window:** reviewer quick check and click planning
-     (`collection_io.reviewer_check` / `plan_reviewer_preview`) read only
-     one `window_days` note-id band around the current card and keep only
-     that card + its same-subtitle-line neighbours (`reviewer_neighbourhood_records`)
-     — no ±2-band margin, no word-mate fetch, no full-deck read; the check
-     is engine-free `plan.detect_issues` over that small scope (T86). No
-     whole-deck `build_plan` ever runs for the Reviewer.
+  6. **Bounded reviewer window:** reviewer status and click planning
+     (`collection_io.plan_reviewer_preview`) read only one `window_days`
+     note-id band around the current card and keep only that card + its
+     same-subtitle-line neighbours (`reviewer_neighbourhood_records`) — no
+     ±2-band margin, no word-mate fetch, no full-deck read. The status is
+     the exact narrow plan and the click reuses its cached preview (T87).
+     No whole-deck `build_plan` ever runs for the Reviewer.
   7. **The reading/morphology engines run only when a write is actually
      possible:** `_furigana_write_for` checks the user-context (Q-D11) and
      already-describes-the-sentence guards *before* calling the furigana

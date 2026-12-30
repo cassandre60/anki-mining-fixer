@@ -41,10 +41,14 @@ _menu_added = False
 _reviewer_action = None
 
 #: Per-note status cache, valid only for the current collection epoch.
-#: A status comes from the fast back-card quick check (current card + same-line
-#: neighbours, engine-free) or from a click; content changes drop it so a
+#: A status is derived from the exact narrow plan the click will apply
+#: (this card + same-line neighbours only); content changes drop it so a
 #: cached result can never outlive the state it described.
 _STATUS_CACHE: dict[int, tuple[int, reviewer_status.Status]] = {}
+#: The narrow plan the status was computed from, reused on click so fixing
+#: never plans twice AND the click can never find work the button hid (or
+#: nothing after the button was shown). One slot for the current card.
+_PREVIEW_SLOT: tuple[int, int, object] | None = None
 #: Post-click feedback for the card the learner just fixed. It stays visible
 #: until the reviewer moves to another card or the collection content changes
 #: under it (a live edit, undo, another Apply) — ``_bump_status_epoch`` drops
@@ -346,10 +350,25 @@ def _store_status(note_id: int, status: reviewer_status.Status) -> None:
     _STATUS_CACHE[note_id] = (_STATUS_EPOCH, status)
 
 
+def _cached_preview(note_id: int):
+    if _PREVIEW_SLOT is None:
+        return None
+    epoch, slot_note, preview = _PREVIEW_SLOT
+    if epoch == _STATUS_EPOCH and slot_note == note_id:
+        return preview
+    return None
+
+
+def _store_preview(note_id: int, preview) -> None:
+    global _PREVIEW_SLOT
+    _PREVIEW_SLOT = (_STATUS_EPOCH, note_id, preview)
+
+
 def _bump_status_epoch() -> None:
-    global _STATUS_EPOCH, _FIXED_SLOT
+    global _STATUS_EPOCH, _PREVIEW_SLOT, _FIXED_SLOT
     _STATUS_EPOCH += 1
     _STATUS_CACHE.clear()
+    _PREVIEW_SLOT = None
     # The ``Fixed ✓`` confirmation describes the state the fix left behind; a
     # later content change (the learner editing the live card, undo, another
     # Apply) invalidates that claim exactly like a cached status.
@@ -398,7 +417,7 @@ def _withdraw_fixed_on_screen(dropped_fixed_note: int | None) -> None:
     Only while reviewing, and never while a click's own fix is in flight (its
     lifecycle owns the DOM). With the control switched off, any chip on
     screen is removed too. No plan is computed here (Q-A15): the next answer
-    display runs the fast quick check again.
+    display runs the narrow plan again.
     """
     if mw is None or not _REVIEWER_BRIDGE_AVAILABLE:
         return
@@ -419,12 +438,13 @@ def _on_card_will_show(text: str, card, kind: str) -> str:
     """Place the Reviewer control on the side that has actionable work.
 
     Rendering itself does no collection work (QUALITY Q-A15). On the answer
-    side it shows ``Checking…`` until the fast back-card quick check (run
-    from ``reviewer_did_show_answer``, this card + its same-line neighbours
-    only) finishes; if the check flagged work, the clickable chip replaces
-    it, otherwise it is removed. The question side shows a control only from
-    a cached status whose ``Status.front`` says the card's *own* front is
-    critically broken (no question-side probe; QUALITY Q-A12/Q-A15).
+    side it shows ``Checking…`` until the narrow plan (run from
+    ``reviewer_did_show_answer``, this card + its same-line neighbours only)
+    finishes; the clickable chip appears iff that plan selects rows (the
+    exact plan the click reuses), otherwise it is removed. The question
+    side shows a control only from a cached status whose ``Status.front``
+    says the card's *own* front is critically broken (no question-side
+    probe; QUALITY Q-A12/Q-A15).
     """
     if kind not in ("reviewAnswer", "reviewQuestion") or not _REVIEWER_BRIDGE_AVAILABLE:
         return text
@@ -466,13 +486,14 @@ def _on_card_will_show(text: str, card, kind: str) -> str:
 
 
 def _on_reviewer_did_show_answer(card) -> None:
-    """Run the fast back-card quick check when the answer is revealed.
+    """Run the narrow back-card plan when the answer is revealed.
 
-    Owner-authorised exception to Q-A15 (T86, 2026-12-30): the learner
-    explicitly wanted this card + its same-line neighbours checked at the
-    moment the back is shown, with ``Checking…`` visible in the button. One
-    narrow band read + engine-free field detection, one in flight, cached
-    per epoch; the question side never triggers a check.
+    Owner-authorised exception to Q-A15 (T86/T87, 2026-12-30): this card +
+    its same-line neighbours are planned at the moment the back is shown,
+    with ``Checking…`` visible in the button. One narrow band read, one plan
+    in flight, cached per epoch; the status comes from that exact plan and
+    the click reuses it (so the button can never be a false promise); the
+    question side never triggers a plan.
     """
     global _FIXED_SLOT
     note_id = _card_note_id(card)
@@ -492,7 +513,7 @@ def _on_reviewer_did_show_answer(card) -> None:
             return
         _request_status(note_id)
     except Exception:
-        print(f"Mining Fixer: reviewer quick check failed\n{traceback.format_exc()}")
+        print(f"Mining Fixer: reviewer status check failed\n{traceback.format_exc()}")
 
 
 def _update_control(
@@ -545,12 +566,14 @@ def _reviewer_shows(note_id: int) -> bool:
 
 
 def _request_status(note_id: int) -> None:
-    """Run one fast back-card quick check; one in flight at a time.
+    """Run the one narrow back-card plan behind the status; one in flight.
 
-    The check is :func:`collection_io.reviewer_check` — one ``window_days``
-    band around the current note, pure neighbour expansion, engine-free
-    ``detect_issues`` over the scope. No question prefetch, no ±2-band
-    margin, no word-mate fetch, no fixpoint (Q-A15/T86).
+    Law (QUALITY Q-A15/T87): the control's status is derived from the exact
+    :func:`collection_io.plan_reviewer_preview` a click applies — this card
+    plus its same-line neighbours only, no ±2-band margin, no word-mate
+    fetch. A button is shown iff that plan selects rows; the cached preview
+    is reused by the click, so the button can never promise work the click
+    then fails to find (the 土竜 false-positive bug).
     """
     global _STATUS_IN_FLIGHT, _STATUS_PENDING, _STATUS_EPOCH_AT_START
     if mw is None or getattr(mw, "col", None) is None:
@@ -569,53 +592,41 @@ def _request_status(note_id: int) -> None:
         return
     _STATUS_IN_FLIGHT = note_id
     _STATUS_EPOCH_AT_START = _STATUS_EPOCH
-    from .collection_io import reviewer_check, reviewer_check_in_background
+    from .collection_io import plan_reviewer_in_background, plan_reviewer_preview
 
     cfg = _reviewer_config()
-    started = reviewer_check_in_background(
+    started = plan_reviewer_in_background(
         mw,
         cfg,
         note_id,
-        lambda check: _status_done(note_id, check),
+        lambda preview: _status_done(note_id, preview),
         lambda exc: _status_failed(note_id, exc),
     )
     if started:
         return
     try:
-        check = reviewer_check(mw.col, cfg, note_id)
+        preview = plan_reviewer_preview(mw.col, cfg, note_id)
     except Exception as exc:
         _status_failed(note_id, exc)
         return
-    _status_done(note_id, check)
+    _status_done(note_id, preview)
 
 
-def _status_done(note_id: int, check) -> None:
+def _status_done(note_id: int, preview) -> None:
     global _STATUS_IN_FLIGHT, _STATUS_PENDING
     stale = _STATUS_EPOCH_AT_START != _STATUS_EPOCH
     try:
         if not stale:
-            error = getattr(check, "error", None)
-            self_flags = tuple(getattr(check, "self_flags", ()) or ())
-            neighbour_flags = getattr(check, "neighbour_flags", None) or {}
-            scope = tuple(getattr(check, "scope", ()) or ())
-            scope_neighbours = max(0, len(scope) - 1) if scope else 0
-            if error:
-                status = reviewer_status.error(note_id, str(error))
-            elif self_flags or neighbour_flags:
-                status = reviewer_status.flagged(
-                    note_id,
-                    self_needs=bool(self_flags),
-                    neighbour_notes=max(scope_neighbours, len(neighbour_flags)),
-                )
-            else:
-                status = reviewer_status.clean(note_id)
+            status = _status_from_preview(note_id, preview)
             _store_status(note_id, status)
+            if getattr(preview, "plan", None) is not None and not getattr(preview, "error", None):
+                _store_preview(note_id, preview)
             if note_id != _FIX_IN_FLIGHT:
                 _update_control(note_id, status)
     except Exception:
-        print(f"Mining Fixer: reviewer quick check failed\n{traceback.format_exc()}")
+        print(f"Mining Fixer: reviewer status failed\n{traceback.format_exc()}")
         if not stale:
-            _update_control(note_id, reviewer_status.error(note_id, "could not check this card"))
+            _update_control(note_id, reviewer_status.error(note_id, "could not read the plan"))
     finally:
         _STATUS_IN_FLIGHT = None
         pending = _STATUS_PENDING
@@ -629,7 +640,7 @@ def _status_done(note_id: int, check) -> None:
 def _status_failed(note_id: int, exc: Exception) -> None:
     global _STATUS_IN_FLIGHT, _STATUS_PENDING
     _STATUS_IN_FLIGHT = None
-    print(f"Mining Fixer: reviewer quick check failed: {exc}")
+    print(f"Mining Fixer: reviewer status check failed: {exc}")
     if note_id != _FIX_IN_FLIGHT:
         _update_control(
             note_id,
@@ -739,6 +750,10 @@ def _start_reviewer_fix(reviewer, note_id: int) -> None:
     _update_control(note_id, reviewer_status.fixing(note_id), question=True)
     from .collection_io import plan_reviewer_in_background, plan_reviewer_preview
 
+    cached = _cached_preview(note_id)
+    if cached is not None:
+        _fix_plan_ready(reviewer, note_id, cached)
+        return
     cfg = _reviewer_config()
     started = plan_reviewer_in_background(
         mw,
@@ -789,7 +804,7 @@ def _fix_plan_ready(reviewer, note_id: int, preview) -> None:
             _FIX_IN_FLIGHT = None
             _bump_status_epoch()
             # Clear the click's "Fixing…" chip; the next answer display
-            # re-runs the fast quick check (Q-A15/T86).
+            # re-runs the narrow plan (Q-A15/T87).
             _update_control(note_id, reviewer_status.clean(note_id), question=True)
             _tooltip("Mining Fixer: nothing to fix — the card changed since the check.")
             return
