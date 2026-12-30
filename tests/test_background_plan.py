@@ -10,7 +10,7 @@ from __future__ import annotations
 import importlib
 import sys
 import types
-from dataclasses import replace
+from dataclasses import FrozenInstanceError, replace
 from typing import Any
 
 import pytest
@@ -321,15 +321,31 @@ def test_reviewer_preview_reports_a_missing_deck(controller, monkeypatch):
 
 def test_reviewer_neighbourhood_records_reads_one_window_and_returns_scope(controller, monkeypatch):
     """T86: the fast path reads one ±window_days band (not ±2 bands) and
-    returns only the current card + same-line scope records."""
+    returns only the current card + same-line scope records (default
+    fix_neighbours on)."""
     ci = controller
     seen: dict = {}
 
     def band(col, deck, note_type, lo, hi):
         seen.update(deck=deck, note_type=note_type, lo=lo, hi=hi)
         return [
-            NoteRecord(note_id=1000, notetype_id=42, fields={"Sentence": "abcでございます"}),
-            NoteRecord(note_id=1001, notetype_id=42, fields={"Sentence": "unrelated"}),
+            NoteRecord(
+                note_id=1000,
+                notetype_id=42,
+                fields={
+                    "Sentence": "line one",
+                    "Sentence Audio": "[sound:line.mp3]",
+                },
+            ),
+            NoteRecord(
+                note_id=1001,
+                notetype_id=42,
+                fields={
+                    "Sentence": "other words",
+                    "Sentence Audio": "[sound:line.mp3]",
+                },
+            ),
+            NoteRecord(note_id=1002, notetype_id=42, fields={"Sentence": "unrelated"}),
         ]
 
     monkeypatch.setattr(ci, "deck_records_between", band)
@@ -339,7 +355,98 @@ def test_reviewer_neighbourhood_records_reads_one_window_and_returns_scope(contr
     assert seen["lo"] == 1000 - DAY_MS
     assert seen["hi"] == 1000 + DAY_MS
     assert records is not None
-    assert [r.note_id for r in records] == [1000]
+    assert [r.note_id for r in records] == [1000, 1001]
+
+
+def test_reviewer_neighbourhood_records_defaults_names_and_skips_other_types(
+    controller, monkeypatch
+):
+    ci = controller
+    seen: dict = {}
+
+    def band(col, deck, note_type, lo, hi):
+        seen.update(deck=deck, nt=note_type)
+        return []
+
+    monkeypatch.setattr(ci, "deck_records_between", band)
+    current = NoteRecord(note_id=1000, notetype_id=42, fields={"Sentence": "s"})
+    other = NoteRecord(note_id=1000, notetype_id=99, fields={"Sentence": "s"})
+    col = types.SimpleNamespace(models=types.SimpleNamespace(id_for_name=lambda n: 42))
+    monkeypatch.setattr(ci, "records_by_ids", lambda c, ids: [current])
+    records = ci.reviewer_neighbourhood_records(col, {}, 1000)
+    assert seen == {"deck": "", "nt": ""}
+    assert records is not None and [r.note_id for r in records] == [1000]
+
+    seen.clear()
+    monkeypatch.setattr(ci, "records_by_ids", lambda c, ids: [other])
+    records = ci.reviewer_neighbourhood_records(col, {}, 1000)
+    assert seen == {"deck": "", "nt": ""}
+    assert records == []
+
+
+def test_reviewer_check_errors_and_ignores_non_actionable_flags(controller, monkeypatch):
+    ci = controller
+    monkeypatch.setattr(ci, "reviewer_neighbourhood_records", lambda *a: None)
+    check = ci.reviewer_check("collection", {}, 1)
+    assert check.error == "Deck “” or note type “” not found."
+
+    monkeypatch.setattr(
+        ci,
+        "reviewer_neighbourhood_records",
+        lambda *a: [NoteRecord(note_id=2, notetype_id=42, fields={"Sentence": "x"})],
+    )
+    check = ci.reviewer_check("collection", {"deck_name": "D", "note_type_name": "M"}, 1)
+    assert check.error is not None
+
+    records = [NoteRecord(note_id=1, notetype_id=42, fields={"Sentence": "x"})]
+    monkeypatch.setattr(ci, "reviewer_neighbourhood_records", lambda *a: records)
+    monkeypatch.setattr(
+        ci,
+        "detect_issues",
+        lambda *a, **k: types.SimpleNamespace(flags_by_note={1: ("blank-definition",)}),
+    )
+    check = ci.reviewer_check("collection", {"deck_name": "D", "note_type_name": "M"}, 1)
+    assert check.error is None
+    assert check.self_flags == ()
+    assert check.neighbour_flags == {}
+
+
+def test_reviewer_check_dataclass_is_frozen(controller):
+    ci = controller
+    with pytest.raises(FrozenInstanceError):
+        ci.ReviewerCheck().scope = (1,)  # type: ignore[misc]
+
+
+def test_reviewer_check_in_background_refuses_missing_collection_and_operations(
+    controller, monkeypatch
+):
+    ci = controller
+    _install_operations(monkeypatch)
+    monkeypatch.setattr(ci, "mw", types.SimpleNamespace(col=None))
+    assert (
+        ci.reviewer_check_in_background(
+            parent=object(),
+            cfg={},
+            note_id=1,
+            on_success=lambda r: None,
+            on_failure=lambda e: None,
+        )
+        is False
+    )
+    assert _FakeQueryOp.instances == []
+
+    monkeypatch.setattr(ci, "mw", types.SimpleNamespace(col=object()))
+    monkeypatch.setitem(sys.modules, "aqt.operations", None)
+    assert (
+        ci.reviewer_check_in_background(
+            parent=object(),
+            cfg={},
+            note_id=1,
+            on_success=lambda r: None,
+            on_failure=lambda e: None,
+        )
+        is False
+    )
 
 
 def test_reviewer_check_maps_actionable_flags_for_scope(controller, monkeypatch):

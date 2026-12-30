@@ -1029,6 +1029,167 @@ def test_reviewer_question_show_triggers_no_check(loaded_addon, monkeypatch):
     assert calls == []
 
 
+def test_answer_hook_clears_other_cards_fixed_slot_and_skips_current_fixed(
+    loaded_addon, monkeypatch
+):
+    _configure_reviewer_mw(loaded_addon)
+    rs = loaded_addon.reviewer_status
+    calls: list[int] = []
+    monkeypatch.setattr(loaded_addon, "_request_status", calls.append)
+
+    loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2))
+    loaded_addon._on_reviewer_did_show_answer(_reviewer_card())
+    assert calls == []
+
+    loaded_addon._FIXED_SLOT = (456, rs.applied(456, 1, 2))
+    loaded_addon._on_reviewer_did_show_answer(_reviewer_card())
+    assert loaded_addon._FIXED_SLOT is None
+    assert calls == [123]
+
+
+def test_answer_hook_skips_locked_and_unconfigured_cards(loaded_addon, monkeypatch):
+    _configure_reviewer_mw(loaded_addon)
+    calls: list[int] = []
+    monkeypatch.setattr(loaded_addon, "_request_status", calls.append)
+    loaded_addon._on_reviewer_did_show_answer(_reviewer_card(tags=("no-autofill",)))
+    loaded_addon._on_reviewer_did_show_answer(_reviewer_card(mid=99))
+    assert calls == []
+
+
+def test_request_status_returns_without_collection(loaded_addon, monkeypatch):
+    _configure_reviewer_mw(loaded_addon)
+    calls: list[int] = []
+    collection_io = importlib.import_module("mining_fixer.collection_io")
+    monkeypatch.setattr(
+        collection_io, "reviewer_check_in_background", lambda *a: calls.append(1) or True
+    )
+    monkeypatch.setattr(
+        loaded_addon,
+        "mw",
+        types.SimpleNamespace(
+            col=None, reviewer=types.SimpleNamespace(card=types.SimpleNamespace(nid=123))
+        ),
+    )
+    loaded_addon._request_status(123)
+    assert calls == []
+    assert loaded_addon._STATUS_IN_FLIGHT is None
+
+
+def test_request_status_cached_skips_update_during_fix(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    _, evals = _reviewer_stub("answer")
+    rs = loaded_addon.reviewer_status
+    loaded_addon._STATUS_CACHE[123] = (
+        loaded_addon._STATUS_EPOCH,
+        rs.flagged(123, self_needs=True),
+    )
+    loaded_addon._FIX_IN_FLIGHT = 123
+    try:
+        loaded_addon._request_status(123)
+    finally:
+        loaded_addon._FIX_IN_FLIGHT = None
+    assert evals == []
+
+
+def test_status_done_flags_self_only_or_neighbour_only(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    sys.modules["aqt"].mw.state = "review"
+    _, evals = _reviewer_stub("answer")
+    rs = loaded_addon.reviewer_status
+    cases = (
+        (
+            types.SimpleNamespace(self_flags=("bold",), neighbour_flags={}, error=None),
+            "Fix this card",
+        ),
+        (
+            types.SimpleNamespace(self_flags=(), neighbour_flags={456: ("bold",)}, error=None),
+            "Fix 1 neighbour",
+        ),
+    )
+    for check, label in cases:
+        loaded_addon._STATUS_CACHE.clear()
+        loaded_addon._STATUS_IN_FLIGHT = 123
+        loaded_addon._STATUS_EPOCH_AT_START = loaded_addon._STATUS_EPOCH
+        loaded_addon._status_done(123, check)
+        cached = loaded_addon._cached_status(123)
+        assert cached is not None and cached.state is rs.State.NEEDS
+        assert cached.label == label
+    assert evals
+
+
+def test_status_done_stale_left_card_never_requests_pending(loaded_addon, monkeypatch):
+    _configure_reviewer_mw(loaded_addon)
+    _, _ = _reviewer_stub("answer")
+    sys.modules["aqt"].mw.reviewer.card = types.SimpleNamespace(nid=999)
+    calls: list[int] = []
+    monkeypatch.setattr(loaded_addon, "_request_status", calls.append)
+    loaded_addon._STATUS_IN_FLIGHT = 123
+    loaded_addon._STATUS_PENDING = None
+    loaded_addon._STATUS_EPOCH_AT_START = loaded_addon._STATUS_EPOCH - 1
+    loaded_addon._status_done(
+        123, types.SimpleNamespace(self_flags=(), neighbour_flags={}, error=None)
+    )
+    assert calls == []
+
+
+def test_status_failed_skips_update_during_fix(loaded_addon):
+    _configure_reviewer_mw(loaded_addon)
+    _, evals = _reviewer_stub("answer")
+    loaded_addon._FIX_IN_FLIGHT = 123
+    try:
+        loaded_addon._status_failed(123, RuntimeError("boom"))
+    finally:
+        loaded_addon._FIX_IN_FLIGHT = None
+    assert evals == []
+
+
+def test_status_failed_pending_guards(loaded_addon, monkeypatch):
+    _configure_reviewer_mw(loaded_addon)
+    _reviewer_stub("answer")
+    calls: list[int] = []
+    monkeypatch.setattr(loaded_addon, "_request_status", calls.append)
+    loaded_addon._FIX_IN_FLIGHT = 123
+    loaded_addon._STATUS_PENDING = None
+    try:
+        loaded_addon._status_failed(123, RuntimeError("boom"))
+        assert calls == []
+        loaded_addon._STATUS_PENDING = 123
+        loaded_addon._status_failed(123, RuntimeError("boom"))
+        assert calls == []
+    finally:
+        loaded_addon._FIX_IN_FLIGHT = None
+
+
+def test_no_answer_hook_without_the_js_bridge(monkeypatch):
+    _purge("aqt")
+    _purge("mining_fixer")
+    aqt: Any = types.ModuleType("aqt")
+    aqt.mw = types.SimpleNamespace(form=types.SimpleNamespace(menuTools=_Menu()))
+    aqt.gui_hooks = types.SimpleNamespace(
+        main_window_did_init=[],
+        browser_will_show_context_menu=[],
+        browser_will_show=[],
+        reviewer_will_show_context_menu=[],
+        card_will_show=[],
+        reviewer_did_show_question=[],
+        reviewer_did_show_answer=[],
+        operation_did_execute=[],
+    )
+    qt: Any = types.ModuleType("aqt.qt")
+    qt.QAction = lambda text, parent=None: _Action(text)
+    qt.QKeySequence = lambda s: s
+    utils: Any = types.ModuleType("aqt.utils")
+    utils.showInfo = lambda *a, **k: None
+    utils.showWarning = lambda *a, **k: None
+    utils.tooltip = lambda *a, **k: None
+    monkeypatch.setitem(sys.modules, "aqt", aqt)
+    monkeypatch.setitem(sys.modules, "aqt.qt", qt)
+    monkeypatch.setitem(sys.modules, "aqt.utils", utils)
+    assert importlib.import_module("mining_fixer")._REVIEWER_BRIDGE_AVAILABLE is False
+    assert aqt.gui_hooks.reviewer_did_show_answer == []
+    assert aqt.gui_hooks.card_will_show == []
+
+
 def test_request_status_uses_the_fast_quick_check_not_the_fixer(loaded_addon, monkeypatch):
     """Q-A15/T86: the back-card check is the engine-free quick check; it
     must not invoke the full plan or the whole-deck planner."""
