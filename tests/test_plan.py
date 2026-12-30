@@ -3127,6 +3127,25 @@ def test_same_word_scene_sources_uses_repaired_word_identity_by_default():
         },
     )
     assert same_word_scene_sources(target, [target, sibling], CFG) == [sibling]
+    swapped_target = rec(
+        3,
+        {
+            **target.fields,
+            "Expression": "一握り",
+            "Sentence": "常識を超えた怪物たち",
+        },
+    )
+    swapped_sibling = rec(
+        4,
+        {
+            **sibling.fields,
+            "Expression": "ひと握り",
+            "Sentence": "ほんの一握りの常識を超えた怪物たち",
+        },
+    )
+    assert same_word_scene_sources(swapped_target, [swapped_target, swapped_sibling], CFG) == [
+        swapped_sibling
+    ]
 
 
 def test_same_word_recovery_demotes_checked_row_with_stale_fragment_ruby():
@@ -3144,6 +3163,7 @@ def test_same_word_recovery_demotes_checked_row_with_stale_fragment_ruby():
     assert len(rows) == 1
     assert rows[0].default_checked is False
     assert "stale-fragment-furigana-risk" in rows[0].badges
+    assert "ruby-will-be-regenerated" not in rows[0].badges
 
 
 def test_same_word_scene_sources_selects_only_same_word_same_source_extensions():
