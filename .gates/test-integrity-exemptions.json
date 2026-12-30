@@ -94,5 +94,11 @@
     "test": "test_a_live_edit_on_the_question_removes_a_front_fixed_chip",
     "replacement": "test_a_live_edit_on_the_question_removes_a_front_fixed_chip_without_reprobing",
     "reason": "Front Fixed withdrawal is unchanged; the re-probe it used to trigger is deleted (Q-A15) and the replacement pins withdrawal with zero planner calls."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_answering_a_card_keeps_the_fixed_confirmation",
+    "replacement": "test_answering_a_card_keeps_the_fixed_confirmation",
+    "reason": "Signature-only change between the two T84 commits (monkeypatch restored for the zero-planner-call stub on the push-event diff); the test itself is unchanged in intent and still pins Fixed-kept with no planning."
   }
 ]
