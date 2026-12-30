@@ -768,9 +768,11 @@ def test_reviewer_control_hooks_are_registered(loaded_addon):
     hooks = sys.modules["aqt"].gui_hooks
     assert loaded_addon._on_js_message in hooks.webview_did_receive_js_message
     assert loaded_addon._on_card_will_show in hooks.card_will_show
-    assert loaded_addon._on_reviewer_did_show_question in hooks.reviewer_did_show_question
-    assert loaded_addon._on_reviewer_did_show_answer in hooks.reviewer_did_show_answer
     assert loaded_addon._on_operation_did_execute in hooks.operation_did_execute
+    # Q-A15: showing a card must never start work, so no card-show hook is
+    # registered at all — the click is the only planner trigger.
+    assert hooks.reviewer_did_show_question == []
+    assert hooks.reviewer_did_show_answer == []
 
 
 def test_card_will_show_leaves_other_render_paths_alone(loaded_addon):
@@ -778,14 +780,19 @@ def test_card_will_show_leaves_other_render_paths_alone(loaded_addon):
         assert loaded_addon._on_card_will_show("<div>card</div>", None, kind) == ("<div>card</div>")
 
 
-def test_card_will_show_renders_a_hidden_placeholder_while_unknown(loaded_addon):
+def test_card_will_show_renders_the_ask_control_on_the_answer_only(loaded_addon):
+    """Q-A15: with no cached status the answer carries the ask-first button
+    (planning happens only on its click); the question stays untouched."""
     _configure_reviewer_mw(loaded_addon)
-    for kind in ("reviewAnswer", "reviewQuestion"):
-        out = loaded_addon._on_card_will_show("<div>card</div>", _reviewer_card(), kind)
-        assert "<div>card</div>" in out
-        assert loaded_addon.reviewer_status.ELEMENT_ID in out
-        assert "display:none" in out
-        assert "<button" not in out
+    out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
+    assert "<div>answer</div>" in out
+    assert "Fix this card" in out
+    assert "<button" in out
+    assert "onclick" in out
+    assert out.index("Fix this card") < out.index("<div>answer</div>")
+
+    out = loaded_addon._on_card_will_show("<div>question</div>", _reviewer_card(), "reviewQuestion")
+    assert out == "<div>question</div>"
 
 
 def test_card_will_show_hides_an_opted_out_card(loaded_addon):
@@ -956,46 +963,49 @@ def test_a_locked_card_never_renders_a_fixed_confirmation(loaded_addon):
     assert out == "<div>answer</div>"
 
 
-def test_reviewer_did_show_answer_requests_the_status(loaded_addon, monkeypatch):
-    _configure_reviewer_mw(loaded_addon)
-    calls: list[int] = []
-    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
-    loaded_addon._on_reviewer_did_show_answer(_reviewer_card())
-    assert calls == [123]
+def test_no_unsolicited_planning_on_render_operation_or_status_message(loaded_addon, monkeypatch):
+    """Q-A15: rendering a card, a collection notification, and a rendered
+    status bridge message must never start planning — only a fix click may.
 
-
-def test_request_status_uses_the_bounded_reviewer_planner(loaded_addon, monkeypatch):
-    """Q-P1: the automatic per-card probe plans the scene window only.
-
-    ``build_plan`` over the whole deck inside ``QueryOp`` occupied Anki's
-    serialized collection worker and delayed the next front (issue #32); the
-    probe must use the bounded reviewer planner, never the deck-wide one.
+    The stubs record before raising because both handlers swallow exceptions
+    by design (rule 10); recording is what makes the violation visible.
     """
     _configure_reviewer_mw(loaded_addon)
-    aqt_mod = sys.modules["aqt"]
-    aqt_mod.mw.reviewer = types.SimpleNamespace(
-        card=types.SimpleNamespace(nid=123), state="answer", web=None
-    )
     collection_io = importlib.import_module("mining_fixer.collection_io")
 
-    calls: list[tuple] = []
+    calls: list[str] = []
 
-    def bounded(parent, cfg, note_id, on_success, on_failure):
-        calls.append((parent, cfg, note_id))
-        return True
+    def forbidden(name):
+        def run(*args, **kwargs):
+            calls.append(name)
+            raise AssertionError(f"unsolicited planning via {name}")
 
-    def forbidden(*args, **kwargs):
-        raise AssertionError("the reviewer probe must not use the whole-deck planner")
+        return run
 
-    monkeypatch.setattr(collection_io, "plan_reviewer_in_background", bounded)
-    monkeypatch.setattr(collection_io, "plan_preview_in_background", forbidden)
+    monkeypatch.setattr(
+        collection_io, "plan_reviewer_in_background", forbidden("plan_reviewer_in_background")
+    )
+    monkeypatch.setattr(
+        collection_io, "plan_preview_in_background", forbidden("plan_preview_in_background")
+    )
 
-    loaded_addon._request_status(123)
+    rs = loaded_addon.reviewer_status
+    loaded_addon._STATUS_CACHE[123] = (loaded_addon._STATUS_EPOCH, rs.clean(123))
+    loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
+    loaded_addon._on_card_will_show("<div>question</div>", _reviewer_card(), "reviewQuestion")
+    loaded_addon._on_operation_did_execute(types.SimpleNamespace(note_text=True), None)
+    context = types.SimpleNamespace(
+        card=types.SimpleNamespace(nid=123),
+        web=types.SimpleNamespace(eval=lambda js: None),
+        state="answer",
+        mw=sys.modules["aqt"].mw,
+    )
+    handled, _ = loaded_addon._on_js_message((False, None), f"{rs.STATUS_MESSAGE}123", context)
 
-    assert len(calls) == 1
-    assert calls[0][0] is aqt_mod.mw
-    assert calls[0][2] == 123
-    assert loaded_addon._STATUS_IN_FLIGHT == 123
+    assert handled is True
+    assert calls == []
+    # The notification still invalidates in memory — it just never plans.
+    assert loaded_addon._STATUS_CACHE == {}
 
 
 def test_reviewer_fix_uses_the_bounded_reviewer_planner(loaded_addon, monkeypatch):
@@ -1035,17 +1045,14 @@ def test_reviewer_cache_is_dropped_on_every_watched_epoch_change(loaded_addon):
     def keep() -> None:
         loaded_addon._STATUS_CACHE.clear()
         loaded_addon._STATUS_CACHE[123] = (loaded_addon._STATUS_EPOCH, rs.clean(123))
-        loaded_addon._PREVIEW_SLOT = (loaded_addon._STATUS_EPOCH, 123, object())
         loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 1))
 
     def assert_kept() -> None:
         assert 123 in loaded_addon._STATUS_CACHE
-        assert loaded_addon._PREVIEW_SLOT is not None
         assert loaded_addon._FIXED_SLOT is not None
 
     def assert_dropped() -> None:
         assert loaded_addon._STATUS_CACHE == {}
-        assert loaded_addon._PREVIEW_SLOT is None
         assert loaded_addon._FIXED_SLOT is None
 
     # Every content/config write invalidates the cache.
@@ -1086,31 +1093,40 @@ def test_reviewer_cache_is_dropped_on_every_watched_epoch_change(loaded_addon):
     assert_kept()
 
 
-def test_a_live_edit_rechecks_the_shown_card_and_removes_the_fixed_chip(loaded_addon, monkeypatch):
-    """Saving an edit on the live card must not leave a stale ``Fixed ✓``.
+def test_a_live_edit_withdraws_the_fixed_chip_without_reprobing(loaded_addon, monkeypatch):
+    """Saving an edit on the live card must not leave a stale ``Fixed ✓`` —
+    and must not start planning either (Q-A15).
 
     The editor's save fires ``operation_did_execute`` with ``note_text``; the
-    handler drops the confirmation, removes the chip from the card already on
-    screen, and re-probes — the probe then pushes ``Fix this card`` again if
-    the edit re-broke (or never completed) anything, or nothing if it is clean.
+    handler drops the confirmation and removes the chip from the card already
+    on screen. The next render shows the ask-first control again; only a
+    click plans.
     """
     _configure_reviewer_mw(loaded_addon)
     sys.modules["aqt"].mw.state = "review"
     _, evals = _reviewer_stub("answer")
     rs = loaded_addon.reviewer_status
     loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2))
-    calls: list[int] = []
-    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+    collection_io = importlib.import_module("mining_fixer.collection_io")
+    calls: list[str] = []
+
+    def forbidden(*args, **kwargs):
+        calls.append("plan")
+        raise AssertionError("a live edit must not start planning")
+
+    monkeypatch.setattr(collection_io, "plan_reviewer_in_background", forbidden)
 
     loaded_addon._on_operation_did_execute(types.SimpleNamespace(note_text=True), None)
 
     assert loaded_addon._FIXED_SLOT is None
-    assert calls == [123]
+    assert calls == []
     assert len(evals) == 1
     assert "el.remove()" in evals[0]
-    # And the next render of the same card no longer resurrects the chip.
+    # And the next render of the same card no longer resurrects the claim:
+    # it shows the ask-first control instead.
     out = loaded_addon._on_card_will_show("<div>answer</div>", _reviewer_card(), "reviewAnswer")
     assert "Fixed ✓" not in out
+    assert "Fix this card" in out
 
 
 def test_a_live_edit_on_the_question_removes_a_front_fixed_chip(loaded_addon, monkeypatch):
@@ -1119,65 +1135,69 @@ def test_a_live_edit_on_the_question_removes_a_front_fixed_chip(loaded_addon, mo
     _, evals = _reviewer_stub("question")
     rs = loaded_addon.reviewer_status
     loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2, front=True))
-    calls: list[int] = []
-    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+    collection_io = importlib.import_module("mining_fixer.collection_io")
+    calls: list[str] = []
+
+    def forbidden(*args, **kwargs):
+        calls.append("plan")
+        raise AssertionError("a live edit must not start planning")
+
+    monkeypatch.setattr(collection_io, "plan_reviewer_in_background", forbidden)
 
     loaded_addon._on_operation_did_execute(types.SimpleNamespace(note=True), None)
 
     assert loaded_addon._FIXED_SLOT is None
-    assert calls == [123]
+    assert calls == []
     assert len(evals) == 1
     assert "el.remove()" in evals[0]
 
 
-def test_a_live_edit_rechecks_a_needs_chip_without_removing_it_first(loaded_addon, monkeypatch):
-    """Only the ``Fixed ✓`` claim is withdrawn at once; ``Fix…`` is replaced
-    by its own fresh probe result when it lands, so it does not flicker."""
+def test_a_live_edit_never_replans_a_needs_chip(loaded_addon, monkeypatch):
+    """Q-A15: a content change drops the cache in memory and leaves the chip
+    on screen untouched — no fresh plan is computed without a click."""
     _configure_reviewer_mw(loaded_addon)
     sys.modules["aqt"].mw.state = "review"
     _, evals = _reviewer_stub("answer")
-    calls: list[int] = []
-    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+    collection_io = importlib.import_module("mining_fixer.collection_io")
+    calls: list[str] = []
+
+    def forbidden(*args, **kwargs):
+        calls.append("plan")
+        raise AssertionError("a live edit must not start planning")
+
+    monkeypatch.setattr(collection_io, "plan_reviewer_in_background", forbidden)
 
     loaded_addon._on_operation_did_execute(types.SimpleNamespace(tag=True), None)
 
-    assert calls == [123]
+    assert calls == []
     assert evals == []
 
 
-def test_answering_a_card_keeps_the_fixed_confirmation(loaded_addon, monkeypatch):
-    """An answer changes only scheduling: no invalidation, no re-probe."""
+def test_answering_a_card_keeps_the_fixed_confirmation(loaded_addon):
+    """An answer changes only scheduling: no invalidation happens at all."""
     _configure_reviewer_mw(loaded_addon)
     sys.modules["aqt"].mw.state = "review"
     _, evals = _reviewer_stub("answer")
     rs = loaded_addon.reviewer_status
     loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2))
-    calls: list[int] = []
-    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
     answer = types.SimpleNamespace(card=True, deck=True, mtime=True, study_queues=True)
 
     loaded_addon._on_operation_did_execute(answer, None)
 
     assert loaded_addon._FIXED_SLOT is not None
-    assert calls == []
     assert evals == []
 
 
-def test_a_content_change_outside_review_drops_the_chip_without_reprobing(
-    loaded_addon, monkeypatch
-):
+def test_a_content_change_outside_review_drops_the_chip_quietly(loaded_addon):
     _configure_reviewer_mw(loaded_addon)
     sys.modules["aqt"].mw.state = "browser"
     _, evals = _reviewer_stub("answer")
     rs = loaded_addon.reviewer_status
     loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2))
-    calls: list[int] = []
-    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
 
     loaded_addon._on_operation_did_execute(types.SimpleNamespace(note_text=True), None)
 
     assert loaded_addon._FIXED_SLOT is None
-    assert calls == []
     assert evals == []
 
 
@@ -1397,9 +1417,15 @@ def test_card_will_show_honours_the_off_switch(loaded_addon):
     assert out == "<div>answer</div>"
 
 
-def test_bridge_status_message_routes_only_for_the_current_card(loaded_addon, monkeypatch):
+def test_bridge_status_message_is_swallowed_without_starting_work(loaded_addon, monkeypatch):
+    """Q-A15: a status bridge message never starts a plan or a fix — only the
+    fix message (the button click) may start work."""
     calls: list[int] = []
-    monkeypatch.setattr(loaded_addon, "_request_status", lambda nid: calls.append(nid))
+    monkeypatch.setattr(
+        loaded_addon,
+        "_start_reviewer_fix",
+        lambda reviewer, nid: calls.append(nid),
+    )
     reviewer = types.SimpleNamespace(
         card=types.SimpleNamespace(nid=123),
         web=types.SimpleNamespace(eval=lambda js: None),
@@ -1409,12 +1435,12 @@ def test_bridge_status_message_routes_only_for_the_current_card(loaded_addon, mo
     assert loaded_addon._on_js_message(
         (False, None), "mining_fixer:reviewer:status:123", reviewer
     ) == (True, None)
-    assert calls == [123]
+    assert calls == []
     # A late message from a card the user already left must not retarget.
     assert loaded_addon._on_js_message(
         (False, None), "mining_fixer:reviewer:status:999", reviewer
     ) == (True, None)
-    assert calls == [123]
+    assert calls == []
 
 
 def test_bridge_fix_message_routes_to_the_fix(loaded_addon, monkeypatch):

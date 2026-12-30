@@ -94,7 +94,7 @@ selection the two expansions alternate over the growing target set until
 it is closed under both (`collection_io._expand_scope_closure`, Q-C12):
 a duplicate pulled in from outside the scene window brings its own
 same-line neighbours, and a neighbour brings its fillable duplicates, so
-the Reviewer — which probes and fixes through the same `plan_preview` —
+the Reviewer — which plans and fixes on click through the same `plan_preview` —
 cannot show the button again for a member of a scope it just fixed. The
 newest-notes preview (no explicit selection) keeps the one-step
 expansions. Later passes of one Apply re-plan the same (closed) scope
@@ -102,41 +102,42 @@ with both expansions off, so the target set never drifts after the
 preview (Q-C4).
 
 **Reviewer control.** The answer side of a configured card gets a small
-control injected at render time (`gui_hooks.card_will_show`, kind
-`reviewAnswer`, plus `reviewer_did_show_answer` for the status probe),
-floating in the reviewer's bottom-right corner so it takes no layout space
-and depends on no template-specific element. A card whose **own front** is
+ask-first control injected at render time (`gui_hooks.card_will_show`, kind
+`reviewAnswer`), floating in the reviewer's bottom-right corner so it takes
+no layout space and depends on no template-specific element. Rendering reads
+config and cached statuses only — nothing plans until the learner clicks
+(Q-A15), and no card-show hook is registered. A card whose **own front** is
 critically broken — the bold on the mined word is missing, wrong or
 duplicated, the sentence is a fragment or blank, or the front shows a headword
-instead of a sentence — also gets the control on the question side
-(`reviewQuestion`), so it can be fixed before the answer is revealed; a
+instead of a sentence — gets the control on the question side
+(`reviewQuestion`) only from a cached status a click produced this session,
+so it can be fixed before the answer is revealed without any probe; a
 back-only, cosmetic, neighbour-only or listening front stays answer-side.
 `reviewer_status.Status.front` is that gate, and `status_from_plan` sets it
-from the card's own selected rows and record. Its status is the same plan,
-not a tag read: `__init__._request_status` runs
+from the card's own selected rows and record. A click runs
 `collection_io.plan_reviewer_in_background` for the current note on Anki's
 background task manager and maps `batch.select` through
-`reviewer_status.status_from_plan`. The probe uses the bounded read
+`reviewer_status.status_from_plan` — the same real plan, not a tag read. The
+click plan uses the bounded read
 (`collection_io.plan_reviewer_preview` → `_bounded_scope_records`):
 `deck_records_between` over ±2 `window_days` bands capped at
 `MAX_WINDOW_MS`, plus targeted word-mate fetches (≤300 expressions), never a
 full-deck read or whole-deck plan; a card outside the configured deck is
 still added by `plan_preview` and neighbour/source semantics are unchanged
-(Q-P1). The status cache and cached `Preview` live for the current collection
-epoch and are dropped in `_bump_status_epoch` on content writes and
-deck-membership changes, not on a rating. The control is **hidden
-unless actionable** — it is shown only when the plan selects rows for the
-card or its same-line neighbours, while fixing, and as the post-click
-`Fixed ✓` on the side where the click happened;
+(Q-P1). The status cache lives for the current collection epoch and is
+dropped in `_bump_status_epoch` on content writes and deck-membership
+changes, not on a rating; the operation handler only invalidates in memory
+and withdraws a stale `Fixed ✓`, never re-plans. Before any click the answer
+side shows the ask control; after a click the control is shown only when the
+plan selects rows for the card or its same-line neighbours, while fixing,
+and as the post-click `Fixed ✓` on the side where the click happened;
 clean, no-source, guarded, locked, checking and error states draw nothing
-visible (a hidden placeholder exists only while the plan is checked, then is
-replaced or removed; a prefetched status is injected on the question side
-only when it is a front defect). A click reuses the cached `Preview`,
-re-asserts it with `build_batch_decision`, writes through
-`apply_plan_to_fixpoint`, and re-renders the current side in place
-(`_showAnswer` or `_showQuestion`). The status/HTML rules live in the pure
-`reviewer_status.py`; the Anki hooks, background work and host refresh stay
-in `__init__.py`.
+visible (a click-produced status is injected on the question side only when
+it is a front defect). A click re-asserts its fresh plan with
+`build_batch_decision`, writes through `apply_plan_to_fixpoint`, and
+re-renders the current side in place (`_showAnswer` or `_showQuestion`). The
+status/HTML rules live in the pure `reviewer_status.py`; the Anki hooks,
+click-triggered background work and host refresh stay in `__init__.py`.
 
 **Settings path.** `settings_dialog.py` is a thin Qt form over the same config
 keys the add-on already reads; `settings_model.py` owns the groups, packaged

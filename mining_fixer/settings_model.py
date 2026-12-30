@@ -76,8 +76,8 @@ FRIENDLY_GROUPS: tuple[Group, ...] = (
             Setting(
                 "reviewer_control",
                 "Show the fix control on the back of a card",
-                "A small control appears on the answer side only when the add-on "
-                "has something to fix. Clean cards show nothing.",
+                "A small control appears on the answer side. It plans only "
+                "when clicked — nothing runs in the background.",
             ),
             Setting(
                 "shortcut_fix",

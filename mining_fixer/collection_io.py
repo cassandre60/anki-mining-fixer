@@ -225,8 +225,8 @@ def deck_records_between(
     """Mining-note records in one note-id range of the configured deck.
 
     Note ids are creation timestamps in milliseconds, so ``[low, high]`` is a
-    time window. The Reviewer probe uses this bounded read instead of loading
-    the whole deck for every reviewed card (Q-A12/Q-P1).
+    time window. The Reviewer click plan uses this bounded read instead of
+    loading the whole deck for a reviewed card (Q-A12/Q-P1).
 
     Returns ``None`` when the deck or the note type does not exist, matching
     :func:`deck_records`.
@@ -1321,7 +1321,7 @@ def detect_preview_in_background(
         return False
 
 
-#: The Reviewer probe reads this many scene windows around the current card.
+#: The Reviewer click plan reads this many scene windows around the current card.
 #: One window finds the card's same-line neighbours; the second covers those
 #: neighbours' own parent search, so the click's fixpoint replans the same
 #: world. Note ids are creation timestamps in milliseconds.
@@ -1367,10 +1367,11 @@ def plan_reviewer_in_background(
     """Run :func:`plan_reviewer_preview` off the UI thread; ``False`` if unavailable.
 
     ``QueryOp`` serialises collection reads with other collection work. Only
-    the bounded scene window is read, so the answer-side probe never queues a
-    whole-deck plan behind the next card's render. Returns ``False`` (without
-    raising) when Anki's task manager is unavailable, so the caller can fall
-    back to a synchronous bounded plan.
+    the bounded scene window is read, so the click's plan never queues a
+    whole-deck plan behind the next card's render. This entry point is only
+    ever called from the learner's click (QUALITY Q-A14). Returns ``False``
+    (without raising) when Anki's task manager is unavailable, so the caller
+    can fall back to a synchronous bounded plan.
     """
     try:
         from aqt.operations import QueryOp

@@ -922,6 +922,22 @@ def test_the_needs_control_carries_the_fix_message():
     assert " disabled" not in html
 
 
+def test_the_ask_control_is_clickable_on_the_answer_side_only():
+    """Q-A15: before any click no plan exists, so the control is a plain
+    ask — clickable, answer-side only, never a front interruption."""
+    status = rs.ask(7)
+    assert status.state is rs.State.NEEDS
+    assert status.label == "Fix this card"
+    assert status.clickable is True
+    assert status.front is False
+    assert rs.should_show(status) is True
+    assert rs.should_show_on_question(status) is False
+    html = rs.render_control(status)
+    assert "Fix this card" in html
+    assert "onclick=\"pycmd('mining_fixer:reviewer:fix:7')\"" in html
+    assert "checks this card when clicked" in html
+
+
 def test_the_clean_control_is_hidden():
     assert rs.render_control(rs.Status(rs.State.CLEAN, 7, "Nothing to fix ✓")) == ""
 
