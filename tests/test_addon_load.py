@@ -1281,6 +1281,7 @@ def test_no_answer_hook_without_the_js_bridge(monkeypatch):
     monkeypatch.setitem(sys.modules, "aqt.qt", qt)
     monkeypatch.setitem(sys.modules, "aqt.utils", utils)
     assert importlib.import_module("mining_fixer")._REVIEWER_BRIDGE_AVAILABLE is False
+    assert aqt.gui_hooks.reviewer_did_show_question == []
     assert aqt.gui_hooks.reviewer_did_show_answer == []
     assert aqt.gui_hooks.card_will_show == []
 

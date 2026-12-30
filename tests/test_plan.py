@@ -60,6 +60,7 @@ from mining_fixer.plan import (
     _scene_writes_for,
     _shared_audio_matches,
     _single_bold,
+    _word_present_in_sentence,
     build_plan,
     detect_issues,
     expand_scope_with_definition_duplicates,
@@ -3061,6 +3062,88 @@ def test_same_word_recovery_refuses_an_empty_target_sentence():
     target, sibling = _same_word_recovery_records(target_sentence, sibling_sentence)
     plan = build_plan([target, sibling], CFG, scope_note_ids=[1])
     assert not [w for w in plan.writes if w.note_id == 1 and w.source_note_id == 2]
+
+
+def test_word_present_in_sentence_uses_spellings_and_morph_lemmas():
+    target = rec(
+        1,
+        {
+            "Expression": "読む",
+            "reading": "よむ",
+            "furigana": "読[よ]む",
+            "Sentence": "",
+        },
+    )
+    assert _word_present_in_sentence(target, "読んだ") is False
+
+    def tokenizer(_text):
+        return [MorphToken("読ん", "動詞", "読む", "ヨン")]
+
+    assert _word_present_in_sentence(target, "読んだ", tokenizer) is True
+    assert _word_present_in_sentence(target, "読んだ", lambda text: []) is False
+    assert (
+        _word_present_in_sentence(
+            target, "読んだ", lambda text: [MorphToken("読ん", "動詞", "", "ヨン")]
+        )
+        is False
+    )
+
+    def raises(_text):
+        raise RuntimeError("no engine")
+
+    assert _word_present_in_sentence(target, "読んだ", raises) is False
+    assert _word_present_in_sentence(target, "読む") is True
+    clause = rec(
+        2,
+        {
+            "Expression": "漢字は読めるようになりたいかな",
+            "reading": "",
+            "furigana": "",
+            "Sentence": "",
+        },
+    )
+    assert _word_present_in_sentence(clause, "漢字は読めるようになりたいかな") is False
+
+
+def test_same_word_scene_sources_uses_repaired_word_identity_by_default():
+    target = rec(
+        1,
+        {
+            "Expression": "ひと握り",
+            "reading": "ひとにぎり",
+            "furigana": "一握[ひとにぎ]り",
+            "Sentence": "常識を超えた怪物たち",
+            "Source": "異界と日本人",
+        },
+    )
+    sibling = rec(
+        2,
+        {
+            "Expression": "一握り",
+            "reading": "ひとにぎり",
+            "furigana": "一握[ひとにぎ]り",
+            "Sentence": "ほんの一握りの常識を超えた怪物たち",
+            "Source": "異界と日本人",
+        },
+    )
+    assert same_word_scene_sources(target, [target, sibling], CFG) == [sibling]
+
+
+def test_same_word_recovery_demotes_checked_row_with_stale_fragment_ruby():
+    target_sentence = "ある日、まったく知らない男が長谷雄の邸を訪れ、双六の勝負をしようという。"
+    sibling_sentence = target_sentence + "いとも簡単に門の楼上に上る。"
+    target, sibling = _same_word_recovery_records(target_sentence, sibling_sentence)
+    target = rec(1, {**target.fields, "Sentence (furigana)": "古い[ふる]い"})
+    plan = build_plan(
+        [target, sibling],
+        {**CFG, "batch_regenerate_furigana": False},
+        scope_note_ids=[1],
+        furigana_generator=lambda _sentence: None,
+    )
+    rows = [w for w in plan.writes if w.note_id == 1 and w.field == "Sentence"]
+    assert len(rows) == 1
+    assert rows[0].default_checked is False
+    assert "stale-fragment-furigana-risk" in rows[0].badges
 
 
 def test_same_word_scene_sources_selects_only_same_word_same_source_extensions():

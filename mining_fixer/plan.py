@@ -2120,40 +2120,28 @@ def _word_present_in_sentence(
     sentence: str,
     morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
 ) -> bool:
-    """True when any spelling of the target's word occurs in ``sentence``.
+    """True when any spellable form of the target's word occurs in ``sentence``.
 
-    Checks the furigana spelling candidates, the trusted cloze body, the
-    reading and the raw Expression, width/kana-folded like the sentence
-    matcher, plus morphological lemmas when a tokenizer is supplied. Pure.
+    Checks the placeable bold candidates (trusted cloze body, Expression and
+    furigana/reading spellings), width/kana-folded like the sentence matcher,
+    plus morphological lemmas when a tokenizer is supplied. Pure.
     """
-    candidates: list[str] = []
-    for cand in kana_spelling_candidates(
-        target.get("Expression") or "", target.get("furigana") or ""
-    ):
-        if cand and cand not in candidates:
-            candidates.append(cand)
-    body = _trusted_cloze_body(target, morph_tokenizer)
-    if body and body not in candidates:
-        candidates.append(body)
-    reading = kana_fold(norm_reading(target.get("reading") or ""))
-    if len(reading) >= 2 and reading not in candidates:
-        candidates.append(reading)
-    expr_plain = strip_renderable(target.get("Expression") or "").strip()
-    if expr_plain and expr_plain not in candidates:
-        candidates.append(expr_plain)
+    candidates = _placeable_bold_candidates(target)
+    if not candidates:
+        return False
     folded_sentence = kana_fold(norm_sentence_match(sentence))
-    if any(cand and kana_fold(norm_sentence_match(cand)) in folded_sentence for cand in candidates):
+    if any(_fold(cand) in folded_sentence for cand in candidates):
         return True
-    if morph_tokenizer is not None and candidates:
-        try:
-            tokens = morph_tokenizer(strip_renderable(sentence))
-        except Exception:
-            tokens = ()
-        lemmas = {
-            kana_fold(norm_sentence_match(tok.lemma)) for tok in tokens if getattr(tok, "lemma", "")
-        }
-        return any(kana_fold(norm_sentence_match(cand)) in lemmas for cand in candidates if cand)
-    return False
+    if morph_tokenizer is None:
+        return False
+    try:
+        tokens = morph_tokenizer(strip_renderable(sentence))
+    except Exception:
+        return False
+    lemmas = {
+        kana_fold(norm_sentence_match(tok.lemma)) for tok in tokens if getattr(tok, "lemma", "")
+    }
+    return any(kana_fold(norm_sentence_match(cand)) in lemmas for cand in candidates)
 
 
 def _same_word_scene_matches(
@@ -2329,7 +2317,29 @@ def _word_recovered_scene_writes(
     # inflected 着なさい, or a morphological lemma match), or must be a
     # dictionary-entry line (此の度 — この‐たび【×此の度】).
     looks_like_dictionary = bool(re.search(r"[【】]|‐|〔|⦅", sentence))
-    word_present = _word_present_in_sentence(target, sentence, morph_tokenizer)
+    # kana-fold both sides: the Expression may be written すぺくとらむ while
+    # the sentence has スペクトラム — the word IS present, so the sentence is
+    # not a mis-mine and must not be replaced by some other scene that merely
+    # mentions it (author's 自閉症すぺくとらむ).
+    folded_sentence = kana_fold(norm_sentence_match(sentence))
+    expr_plain = strip_renderable(target.get("Expression") or "").strip()
+    present_checks = list(candidates)
+    if expr_plain and expr_plain not in present_checks:
+        present_checks.append(expr_plain)
+    word_present = any(
+        cand and kana_fold(norm_sentence_match(cand)) in folded_sentence for cand in present_checks
+    )
+    if not word_present and morph_tokenizer is not None and present_checks:
+        try:
+            tokens = morph_tokenizer(strip_renderable(sentence))
+        except Exception:
+            tokens = ()
+        lemmas = {
+            kana_fold(norm_sentence_match(tok.lemma)) for tok in tokens if getattr(tok, "lemma", "")
+        }
+        word_present = any(
+            kana_fold(norm_sentence_match(cand)) in lemmas for cand in present_checks if cand
+        )
     if not looks_like_dictionary and word_present:
         return [], "no-parent-that-fills"
 
