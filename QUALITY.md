@@ -1352,7 +1352,10 @@ decision 2026-12-15).
     no MeCab, no furigana generation, no `PreparedSources`. The answer side
     renders `Checking…` while it runs (`reviewer_status.checking`, visible
     and disabled), then `reviewer_status.flagged` when anything is flagged
-    or removes the chip if clean. The question side never triggers it, and
+    or removes the chip if clean. The flagged label names the same-line
+    neighbours in the click scope (all scope neighbours, not only the
+    flagged ones) so it matches what a click plans; the tooltip says
+    "click fixes these cards". The question side never triggers it, and
     `operation_did_execute` never re-probes.
   - **Off the UI thread, and never stale.** Both the quick check and the
     click plan are cached per note for one collection epoch and dropped on
@@ -1455,8 +1458,10 @@ decision 2026-12-15).
   ±2-band margin, no word-mate fetch, no MeCab/furigana, no
   `PreparedSources`, no question-side prefetch, no operation-triggered
   re-check, no timers/profile hooks), at most one in flight, result cached
-  per epoch, with `Checking…` shown inside the button while it runs. The
-  click then plans the same local neighbourhood and applies it. Everything
+  per epoch, with `Checking…` shown inside the button while it runs. A
+  flagged label names the same-line neighbours in the click scope so the
+  button matches what a click plans. The click then plans the same local
+  neighbourhood and applies it. Everything
   else that runs unasked (card-show rendering, a rendered status bridge
   message, collection-change notifications, profile open, timers) may only
   read config, inspect the card already rendered, and maintain in-memory

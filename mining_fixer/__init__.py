@@ -597,13 +597,15 @@ def _status_done(note_id: int, check) -> None:
             error = getattr(check, "error", None)
             self_flags = tuple(getattr(check, "self_flags", ()) or ())
             neighbour_flags = getattr(check, "neighbour_flags", None) or {}
+            scope = tuple(getattr(check, "scope", ()) or ())
+            scope_neighbours = max(0, len(scope) - 1) if scope else 0
             if error:
                 status = reviewer_status.error(note_id, str(error))
             elif self_flags or neighbour_flags:
                 status = reviewer_status.flagged(
                     note_id,
                     self_needs=bool(self_flags),
-                    neighbour_notes=len(neighbour_flags),
+                    neighbour_notes=max(scope_neighbours, len(neighbour_flags)),
                 )
             else:
                 status = reviewer_status.clean(note_id)
