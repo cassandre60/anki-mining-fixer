@@ -764,7 +764,7 @@ def _configure_reviewer_mw(loaded_addon, mid=42, config=None):
     aqt_mod.mw.addonManager = types.SimpleNamespace(getConfig=lambda name: values)
 
 
-def test_reviewer_control_hooks_are_registered(loaded_addon):
+def test_reviewer_hooks_register_no_card_show_probe(loaded_addon):
     hooks = sys.modules["aqt"].gui_hooks
     assert loaded_addon._on_js_message in hooks.webview_did_receive_js_message
     assert loaded_addon._on_card_will_show in hooks.card_will_show
@@ -1038,7 +1038,7 @@ def test_reviewer_fix_uses_the_bounded_reviewer_planner(loaded_addon, monkeypatc
     assert loaded_addon._FIX_IN_FLIGHT == 123
 
 
-def test_reviewer_cache_is_dropped_on_every_watched_epoch_change(loaded_addon):
+def test_reviewer_cache_is_dropped_on_every_watched_epoch_change_ask_first(loaded_addon):
     """Q-A12: no content write can serve a stale status or cached plan."""
     rs = loaded_addon.reviewer_status
 
@@ -1129,7 +1129,9 @@ def test_a_live_edit_withdraws_the_fixed_chip_without_reprobing(loaded_addon, mo
     assert "Fix this card" in out
 
 
-def test_a_live_edit_on_the_question_removes_a_front_fixed_chip(loaded_addon, monkeypatch):
+def test_a_live_edit_on_the_question_removes_a_front_fixed_chip_without_reprobing(
+    loaded_addon, monkeypatch
+):
     _configure_reviewer_mw(loaded_addon)
     sys.modules["aqt"].mw.state = "review"
     _, evals = _reviewer_stub("question")
@@ -1173,18 +1175,27 @@ def test_a_live_edit_never_replans_a_needs_chip(loaded_addon, monkeypatch):
     assert evals == []
 
 
-def test_answering_a_card_keeps_the_fixed_confirmation(loaded_addon):
-    """An answer changes only scheduling: no invalidation happens at all."""
+def test_answering_a_card_keeps_the_fixed_confirmation(loaded_addon, monkeypatch):
+    """An answer changes only scheduling: no invalidation, no re-probe."""
     _configure_reviewer_mw(loaded_addon)
     sys.modules["aqt"].mw.state = "review"
     _, evals = _reviewer_stub("answer")
     rs = loaded_addon.reviewer_status
     loaded_addon._FIXED_SLOT = (123, rs.applied(123, 1, 2))
+    collection_io = importlib.import_module("mining_fixer.collection_io")
+    calls: list[str] = []
+
+    def forbidden(*args, **kwargs):
+        calls.append("plan")
+        raise AssertionError("answering a card must not start planning")
+
+    monkeypatch.setattr(collection_io, "plan_reviewer_in_background", forbidden)
     answer = types.SimpleNamespace(card=True, deck=True, mtime=True, study_queues=True)
 
     loaded_addon._on_operation_did_execute(answer, None)
 
     assert loaded_addon._FIXED_SLOT is not None
+    assert calls == []
     assert evals == []
 
 

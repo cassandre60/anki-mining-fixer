@@ -34,5 +34,65 @@
     "test": "test_non_reviewer_fixpoint_keeps_its_frozen_scope",
     "replacement": "test_fixpoint_growth_terminates_when_nothing_grows",
     "reason": "The reviewer-only gate was removed with the kind switch; the frozen pass loop and no-growth termination are pinned by the replacement test (T82)."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_card_will_show_renders_a_hidden_placeholder_while_unknown",
+    "replacement": "test_card_will_show_renders_the_ask_control_on_the_answer_only",
+    "reason": "The hidden checking placeholder disappeared with the deleted background probe (T84/Q-A15); the ask-first render is pinned by the replacement test."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_reviewer_did_show_answer_requests_the_status",
+    "replacement": "test_no_unsolicited_planning_on_render_operation_or_status_message",
+    "reason": "Card-show status requests are the unsolicited work Q-A15 deletes; the invariant test pins that no planner runs on render, operation or status-message paths."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_request_status_uses_the_bounded_reviewer_planner",
+    "replacement": "test_no_unsolicited_planning_on_render_operation_or_status_message",
+    "reason": "_request_status and its coalescing are deleted (T84); bounded-planner wiring for the click path remains pinned by test_reviewer_fix_uses_the_bounded_reviewer_planner, and the invariant test pins no unasked call."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_a_live_edit_rechecks_the_shown_card_and_removes_the_fixed_chip",
+    "replacement": "test_a_live_edit_withdraws_the_fixed_chip_without_reprobing",
+    "reason": "Live edits no longer re-probe (Q-A15); Fixed withdrawal without planning is pinned by the replacement test."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_a_live_edit_rechecks_a_needs_chip_without_removing_it_first",
+    "replacement": "test_a_live_edit_never_replans_a_needs_chip",
+    "reason": "The fresh-probe replacement of a NEEDS chip is deleted (Q-A15); the replacement pins cache-drop without planning or DOM churn."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_a_content_change_outside_review_drops_the_chip_without_reprobing",
+    "replacement": "test_a_content_change_outside_review_drops_the_chip_quietly",
+    "reason": "Renamed for Q-A15: outside-review invalidation is unchanged in-memory cache dropping, now without any re-probe to disclaim."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_bridge_status_message_routes_only_for_the_current_card",
+    "replacement": "test_bridge_status_message_is_swallowed_without_starting_work",
+    "reason": "Status messages no longer route to a probe (Q-A15); the replacement pins swallowed-without-work for the current card and a stale-card message."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_reviewer_control_hooks_are_registered",
+    "replacement": "test_reviewer_hooks_register_no_card_show_probe",
+    "reason": "Card-show hooks are deleted (Q-A15); the replacement pins filter/bridge/operation registration plus empty card-show hook lists."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_reviewer_cache_is_dropped_on_every_watched_epoch_change",
+    "replacement": "test_reviewer_cache_is_dropped_on_every_watched_epoch_change_ask_first",
+    "reason": "The cached-Preview slot was deleted with the probe (T84); epoch invalidation of the status cache and Fixed slot is pinned by the replacement."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_a_live_edit_on_the_question_removes_a_front_fixed_chip",
+    "replacement": "test_a_live_edit_on_the_question_removes_a_front_fixed_chip_without_reprobing",
+    "reason": "Front Fixed withdrawal is unchanged; the re-probe it used to trigger is deleted (Q-A15) and the replacement pins withdrawal with zero planner calls."
   }
 ]
