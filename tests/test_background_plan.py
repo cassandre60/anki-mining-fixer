@@ -413,8 +413,9 @@ def test_reviewer_check_errors_and_ignores_non_actionable_flags(controller, monk
 
 def test_reviewer_check_dataclass_is_frozen(controller):
     ci = controller
+    field = "scope"
     with pytest.raises(FrozenInstanceError):
-        setattr(ci.ReviewerCheck(), "scope", (1,))
+        setattr(ci.ReviewerCheck(), field, (1,))
 
 
 def test_reviewer_check_in_background_refuses_missing_collection_and_operations(
