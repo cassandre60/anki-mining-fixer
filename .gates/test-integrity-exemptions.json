@@ -38,7 +38,7 @@
   {
     "file": "tests/test_addon_load.py",
     "test": "test_card_will_show_renders_a_hidden_placeholder_while_unknown",
-    "replacement": "test_card_will_show_renders_the_ask_control_on_the_answer_only",
+    "replacement": "test_card_will_show_renders_checking_on_the_answer_only",
     "reason": "The hidden checking placeholder disappeared with the deleted background probe (T84/Q-A15); the ask-first render is pinned by the replacement test."
   },
   {
@@ -56,7 +56,7 @@
   {
     "file": "tests/test_addon_load.py",
     "test": "test_a_live_edit_rechecks_the_shown_card_and_removes_the_fixed_chip",
-    "replacement": "test_a_live_edit_withdraws_the_fixed_chip_without_reprobing",
+    "replacement": "test_a_live_edit_withdraws_the_fixed_chip_and_shows_checking_after",
     "reason": "Live edits no longer re-probe (Q-A15); Fixed withdrawal without planning is pinned by the replacement test."
   },
   {
@@ -80,7 +80,7 @@
   {
     "file": "tests/test_addon_load.py",
     "test": "test_reviewer_control_hooks_are_registered",
-    "replacement": "test_reviewer_hooks_register_no_card_show_probe",
+    "replacement": "test_reviewer_hooks_register_only_the_answer_quick_check",
     "reason": "Card-show hooks are deleted (Q-A15); the replacement pins filter/bridge/operation registration plus empty card-show hook lists."
   },
   {
@@ -100,5 +100,41 @@
     "test": "test_answering_a_card_keeps_the_fixed_confirmation",
     "replacement": "test_answering_a_card_keeps_the_fixed_confirmation",
     "reason": "Signature-only change between the two T84 commits (monkeypatch restored for the zero-planner-call stub on the push-event diff); the test itself is unchanged in intent and still pins Fixed-kept with no planning."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_reviewer_hooks_register_no_card_show_probe",
+    "replacement": "test_reviewer_hooks_register_only_the_answer_quick_check",
+    "reason": "T86 restores the answer-side hook only (fast visible quick check) and keeps the question hook absent; the replacement pins both."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_card_will_show_renders_the_ask_control_on_the_answer_only",
+    "replacement": "test_card_will_show_renders_checking_on_the_answer_only",
+    "reason": "T86 replaces the ask-first chip with the visible Checking\u2026 state on the answer; the replacement pins the checking chip and untouched question."
+  },
+  {
+    "file": "tests/test_addon_load.py",
+    "test": "test_a_live_edit_withdraws_the_fixed_chip_without_reprobing",
+    "replacement": "test_a_live_edit_withdraws_the_fixed_chip_and_shows_checking_after",
+    "reason": "T86 shows Checking\u2026 on the next answer render instead of the old ask chip; withdrawal and zero re-plan on the edit notification are still pinned."
+  },
+  {
+    "file": "tests/test_background_plan.py",
+    "test": "test_reviewer_preview_reads_bounded_bands_and_word_mates",
+    "replacement": "test_reviewer_preview_reads_only_the_local_neighbourhood",
+    "reason": "T86 narrows the reviewer click plan to one window_days band, same-line neighbours only and expand_definition_duplicates=False (owner decision 2026-12-30); the replacement pins the narrower snapshot."
+  },
+  {
+    "file": "tests/test_reviewer_status.py",
+    "test": "test_the_ask_control_is_clickable_on_the_answer_side_only",
+    "replacement": "test_the_flagged_control_names_self_and_neighbours",
+    "reason": "T86 replaces the always-visible ask chip with the fast-check flagged status; the replacement pins the clickable answer-side control and neighbour naming."
+  },
+  {
+    "file": "tests/test_reviewer_status.py",
+    "test": "test_the_checking_control_is_hidden",
+    "replacement": "test_the_checking_control_is_visible_and_disabled",
+    "reason": "T86 makes Checking\u2026 visible and disabled inside the button while the back-card quick check runs; the replacement pins that behavior."
   }
 ]

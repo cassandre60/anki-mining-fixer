@@ -11,14 +11,13 @@ control says for one card and the HTML/JS used to render or update it. No
 ``anki``/``aqt``/PyQt imports (QUALITY Q-S1), so the status rules are testable
 without a running Anki.
 
-The status is the *real* plan, not a guess: the entry point feeds in the same
-``Plan`` and ``batch.select`` result the dialogs use, plus the notes the scope
-propagation added. Green means the planner has no row left to write for the
-card (or its same-line neighbours). ``Status.front`` says whether the card's
-own selected rows repair the question side; a neighbour-only or back-only row
-never sets it. Before any click the answer side carries :func:`ask` instead —
-no plan has been computed, and none is computed until the learner clicks
-(QUALITY Q-A15).
+The status comes from a fast, engine-free quick check of the shown card and
+its same-line neighbours when the back is revealed (:func:`flagged`), and
+after a click from the *real* plan — the same ``Plan`` and ``batch.select``
+the dialogs use (QUALITY Q-A12/Q-A15, T86). Green means the planner has no
+row left to write for the card (or its same-line neighbours). ``Status.front``
+says whether the card's own selected rows repair the question side; a
+neighbour-only or back-only row never sets it.
 """
 
 from __future__ import annotations
@@ -75,7 +74,7 @@ class State(Enum):
 
 #: Only these states put a control on the card. Everything else stays hidden:
 #: the learner should see nothing unless the add-on has something to offer.
-_VISIBLE = frozenset({State.NEEDS, State.FIXING, State.FIXED})
+_VISIBLE = frozenset({State.CHECKING, State.NEEDS, State.FIXING, State.FIXED})
 
 
 @dataclass(frozen=True)
@@ -99,11 +98,13 @@ class Status:
 
 
 def checking(note_id: int) -> Status:
+    """Visible quick-check status shown inside the button while the back-card
+    check runs (owner decision 2026-12-30, T86)."""
     return Status(
         State.CHECKING,
         note_id,
-        "Checking card…",
-        "the add-on is checking whether this card still needs anything",
+        "Checking…",
+        "quick check of this card and its same-line neighbours",
     )
 
 
@@ -152,18 +153,36 @@ def applied(note_id: int, notes: int, writes: int, *, front: bool = False) -> St
     return Status(State.FIXED, note_id, "Fixed ✓", detail, writes=writes, front=front)
 
 
-def ask(note_id: int) -> Status:
-    """The ask-first control shown on the answer side until clicked.
+def flagged(
+    note_id: int,
+    *,
+    self_needs: bool,
+    neighbour_notes: int = 0,
+) -> Status:
+    """Status from the fast back-card quick check (QUALITY Q-A15, T86).
 
-    No plan has been computed for this status (QUALITY Q-A15): the click is
-    the request, and only then does the planner run. ``front`` stays false,
-    so this status never renders on the question side.
+    The quick check flags the current card and/or its same-line neighbours
+    from their own fields (engine-free); the button names what the click
+    will plan and fix. ``front`` stays false — the quick check runs on the
+    answer side only.
     """
+    extras = ""
+    if neighbour_notes:
+        extras = f" + {_count(neighbour_notes, 'neighbour')}"
+    if self_needs:
+        label = f"Fix this card{extras}"
+    elif neighbour_notes:
+        label = f"Fix {_count(neighbour_notes, 'neighbour')}"
+    else:
+        return clean(note_id)
+    detail = f"quick check flagged work{extras} · click to fix · {_UNDO_HINT}"
     return Status(
         State.NEEDS,
         note_id,
-        "Fix this card",
-        f"checks this card when clicked · {_UNDO_HINT}",
+        label,
+        detail,
+        writes=0,
+        neighbour_notes=neighbour_notes,
     )
 
 

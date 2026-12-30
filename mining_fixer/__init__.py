@@ -41,9 +41,9 @@ _menu_added = False
 _reviewer_action = None
 
 #: Per-note status cache, valid only for the current collection epoch.
-#: Statuses are computed only for a click the learner just made (QUALITY
-#: Q-A15: no unsolicited work), so a cached result can never outlive the
-#: state it described after a content change.
+#: A status comes from the fast back-card quick check (current card + same-line
+#: neighbours, engine-free) or from a click; content changes drop it so a
+#: cached result can never outlive the state it described.
 _STATUS_CACHE: dict[int, tuple[int, reviewer_status.Status]] = {}
 #: Post-click feedback for the card the learner just fixed. It stays visible
 #: until the reviewer moves to another card or the collection content changes
@@ -52,6 +52,9 @@ _STATUS_CACHE: dict[int, tuple[int, reviewer_status.Status]] = {}
 #: its own bump, so the confirmation for the fix just written still shows.
 _FIXED_SLOT: tuple[int, reviewer_status.Status] | None = None
 _STATUS_EPOCH = 0
+_STATUS_EPOCH_AT_START = 0
+_STATUS_IN_FLIGHT: int | None = None
+_STATUS_PENDING: int | None = None
 _FIX_IN_FLIGHT: int | None = None
 #: False on a host without the JS-message filter: the control is not rendered,
 #: because a button that cannot reach Python is worse than no button.
@@ -374,8 +377,8 @@ def _on_operation_did_execute(changes, _handler) -> None:
     redrawn the reviewer — with the chip that was on screen — before this
     one runs. So besides dropping the caches, a dropped ``Fixed ✓`` for the
     card currently on screen is withdrawn in place. Nothing is re-planned
-    here (QUALITY Q-A15): invalidation is in-memory only, and the next plan
-    runs when the learner clicks.
+    here (QUALITY Q-A15): invalidation is in-memory only; the back-card quick
+    check runs only when an answer is shown.
     """
     try:
         content = any(getattr(changes, name, False) for name in _CONTENT_CHANGES)
@@ -394,8 +397,8 @@ def _withdraw_fixed_on_screen(dropped_fixed_note: int | None) -> None:
 
     Only while reviewing, and never while a click's own fix is in flight (its
     lifecycle owns the DOM). With the control switched off, any chip on
-    screen is removed too. No plan is computed here (Q-A15): the next render
-    shows the ask-first control again, and only a click plans.
+    screen is removed too. No plan is computed here (Q-A15): the next answer
+    display runs the fast quick check again.
     """
     if mw is None or not _REVIEWER_BRIDGE_AVAILABLE:
         return
@@ -415,15 +418,13 @@ def _withdraw_fixed_on_screen(dropped_fixed_note: int | None) -> None:
 def _on_card_will_show(text: str, card, kind: str) -> str:
     """Place the Reviewer control on the side that has actionable work.
 
-    Rendering reads only config and in-memory cached statuses — it never
-    plans (QUALITY Q-A15). The answer side therefore carries the ask-first
-    control until a click produces a real status: the click is the request.
-    The question side shows a control only from a cached status whose
-    ``Status.front`` says the card's *own* front is critically broken (such
-    a status exists only after a click this session; deciding it without a
-    click would be exactly the unsolicited probe Q-A15 forbids). A card
-    whose front is fine but whose back or neighbours need work stays
-    untouched on the question until the answer is revealed (QUALITY Q-A12).
+    Rendering itself does no collection work (QUALITY Q-A15). On the answer
+    side it shows ``Checking…`` until the fast back-card quick check (run
+    from ``reviewer_did_show_answer``, this card + its same-line neighbours
+    only) finishes; if the check flagged work, the clickable chip replaces
+    it, otherwise it is removed. The question side shows a control only from
+    a cached status whose ``Status.front`` says the card's *own* front is
+    critically broken (no question-side probe; QUALITY Q-A12/Q-A15).
     """
     if kind not in ("reviewAnswer", "reviewQuestion") or not _REVIEWER_BRIDGE_AVAILABLE:
         return text
@@ -458,10 +459,40 @@ def _on_card_will_show(text: str, card, kind: str) -> str:
             return text
         if question_side:
             return text
-        return reviewer_status.render_control(reviewer_status.ask(note_id)) + text
+        return reviewer_status.render_control(reviewer_status.checking(note_id)) + text
     except Exception:
         print(f"Mining Fixer: could not render the reviewer control\n{traceback.format_exc()}")
         return text
+
+
+def _on_reviewer_did_show_answer(card) -> None:
+    """Run the fast back-card quick check when the answer is revealed.
+
+    Owner-authorised exception to Q-A15 (T86, 2026-12-30): the learner
+    explicitly wanted this card + its same-line neighbours checked at the
+    moment the back is shown, with ``Checking…`` visible in the button. One
+    narrow band read + engine-free field detection, one in flight, cached
+    per epoch; the question side never triggers a check.
+    """
+    global _FIXED_SLOT
+    note_id = _card_note_id(card)
+    if _FIXED_SLOT is not None and _FIXED_SLOT[0] != note_id:
+        _FIXED_SLOT = None
+    if not _REVIEWER_BRIDGE_AVAILABLE:
+        return
+    try:
+        cfg = _reviewer_config()
+        if not bool(cfg.get("reviewer_control", True)):
+            return
+        if not _is_configured_card(card, cfg) or _is_locked(card, cfg):
+            return
+        if note_id is None:
+            return
+        if _FIXED_SLOT is not None and _FIXED_SLOT[0] == note_id:
+            return
+        _request_status(note_id)
+    except Exception:
+        print(f"Mining Fixer: reviewer quick check failed\n{traceback.format_exc()}")
 
 
 def _update_control(
@@ -511,6 +542,101 @@ def _reviewer_shows(note_id: int) -> bool:
     reviewer = getattr(mw, "reviewer", None) if mw is not None else None
     card = getattr(reviewer, "card", None)
     return card is not None and _card_note_id(card) == note_id
+
+
+def _request_status(note_id: int) -> None:
+    """Run one fast back-card quick check; one in flight at a time.
+
+    The check is :func:`collection_io.reviewer_check` — one ``window_days``
+    band around the current note, pure neighbour expansion, engine-free
+    ``detect_issues`` over the scope. No question prefetch, no ±2-band
+    margin, no word-mate fetch, no fixpoint (Q-A15/T86).
+    """
+    global _STATUS_IN_FLIGHT, _STATUS_PENDING, _STATUS_EPOCH_AT_START
+    if mw is None or getattr(mw, "col", None) is None:
+        return
+    if not _reviewer_shows(note_id):
+        return
+    cached = _cached_status(note_id)
+    if cached is not None:
+        if note_id != _FIX_IN_FLIGHT:
+            _update_control(note_id, cached)
+        return
+    if note_id == _STATUS_IN_FLIGHT:
+        return
+    if _STATUS_IN_FLIGHT is not None:
+        _STATUS_PENDING = note_id
+        return
+    _STATUS_IN_FLIGHT = note_id
+    _STATUS_EPOCH_AT_START = _STATUS_EPOCH
+    from .collection_io import reviewer_check, reviewer_check_in_background
+
+    cfg = _reviewer_config()
+    started = reviewer_check_in_background(
+        mw,
+        cfg,
+        note_id,
+        lambda check: _status_done(note_id, check),
+        lambda exc: _status_failed(note_id, exc),
+    )
+    if started:
+        return
+    try:
+        check = reviewer_check(mw.col, cfg, note_id)
+    except Exception as exc:
+        _status_failed(note_id, exc)
+        return
+    _status_done(note_id, check)
+
+
+def _status_done(note_id: int, check) -> None:
+    global _STATUS_IN_FLIGHT, _STATUS_PENDING
+    stale = _STATUS_EPOCH_AT_START != _STATUS_EPOCH
+    try:
+        if not stale:
+            error = getattr(check, "error", None)
+            self_flags = tuple(getattr(check, "self_flags", ()) or ())
+            neighbour_flags = getattr(check, "neighbour_flags", None) or {}
+            if error:
+                status = reviewer_status.error(note_id, str(error))
+            elif self_flags or neighbour_flags:
+                status = reviewer_status.flagged(
+                    note_id,
+                    self_needs=bool(self_flags),
+                    neighbour_notes=len(neighbour_flags),
+                )
+            else:
+                status = reviewer_status.clean(note_id)
+            _store_status(note_id, status)
+            if note_id != _FIX_IN_FLIGHT:
+                _update_control(note_id, status)
+    except Exception:
+        print(f"Mining Fixer: reviewer quick check failed\n{traceback.format_exc()}")
+        if not stale:
+            _update_control(note_id, reviewer_status.error(note_id, "could not check this card"))
+    finally:
+        _STATUS_IN_FLIGHT = None
+        pending = _STATUS_PENDING
+        _STATUS_PENDING = None
+        if stale and _reviewer_shows(note_id):
+            pending = note_id
+        if pending is not None:
+            _request_status(pending)
+
+
+def _status_failed(note_id: int, exc: Exception) -> None:
+    global _STATUS_IN_FLIGHT, _STATUS_PENDING
+    _STATUS_IN_FLIGHT = None
+    print(f"Mining Fixer: reviewer quick check failed: {exc}")
+    if note_id != _FIX_IN_FLIGHT:
+        _update_control(
+            note_id,
+            reviewer_status.error(note_id, "could not check this card — see the debug console"),
+        )
+    pending = _STATUS_PENDING
+    _STATUS_PENDING = None
+    if pending is not None and pending != note_id:
+        _request_status(pending)
 
 
 def _reviewer_morph_tokenizer():
@@ -660,8 +786,8 @@ def _fix_plan_ready(reviewer, note_id: int, preview) -> None:
         if not decision.row_count():
             _FIX_IN_FLIGHT = None
             _bump_status_epoch()
-            # Clear the click's "Fixing…" chip; the next render shows the
-            # ask-first control again (Q-A15: nothing re-plans on its own).
+            # Clear the click's "Fixing…" chip; the next answer display
+            # re-runs the fast quick check (Q-A15/T86).
             _update_control(note_id, reviewer_status.clean(note_id), question=True)
             _tooltip("Mining Fixer: nothing to fix — the card changed since the check.")
             return
@@ -954,5 +1080,7 @@ if gui_hooks is not None:
         _REVIEWER_BRIDGE_AVAILABLE = True
     if _REVIEWER_BRIDGE_AVAILABLE and hasattr(gui_hooks, "card_will_show"):
         gui_hooks.card_will_show.append(_on_card_will_show)
+    if _REVIEWER_BRIDGE_AVAILABLE and hasattr(gui_hooks, "reviewer_did_show_answer"):
+        gui_hooks.reviewer_did_show_answer.append(_on_reviewer_did_show_answer)
     if hasattr(gui_hooks, "operation_did_execute"):
         gui_hooks.operation_did_execute.append(_on_operation_did_execute)

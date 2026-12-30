@@ -729,18 +729,15 @@ first, with the reason.
     `never_copy_fields` list is ignored, so an old user config can never
     silently disable the shipped default. The shipped
     `never_copy_fields` keeps only `Extended definition`.
-  The Reviewer click plan reads the same bounded shape as a small Browser
-  selection (Q-P1 item 8: ±2 scene bands plus targeted word-mate fetches,
-  never the whole deck) and **does** run the duplicate expansion (owner
-  decision 2026-12-16, reversing the 2026-12-10 reviewer exclusion: a
-  reviewer Fix on 1744829889727 left the same-word 1750435145095 — shell
-  `Definition`/`Extended definition`, empty ruby — for a second Apply on
-  that card, which the owner rejected). The click's plan names the
-  duplicate in its result status (`Fix this card + 1 same-word duplicate`)
-  and the `Fixed ✓` confirmation counts every card written, duplicates
-  included, so the button never claims a one-card fix for a two-card write.
-  (Naming it *before* the click would need a pre-click plan — exactly the
-  unsolicited probe Q-A15 forbids.)
+  The Reviewer path (fast back-card quick check + click plan) is narrowed
+  to one local `window_days` band around the current card and its
+  same-subtitle-line neighbours only, with no word-mate fetch and
+  `expand_definition_duplicates=False` (owner decision 2026-12-30, T86,
+  after the old ±2-band + word-mate reviewer read took seconds). The Browser
+  selection, deck preview and batch dialog keep the same-word duplicate
+  expansion and the earlier Q-D18 rule (owner decision 2026-12-16); within
+  the Reviewer's local scope the click plan still names any neighbour it
+  will write and `Fixed ✓` counts every card written.
   Owner-verified in a live Anki session, 2026-12-10: selecting a
   complete duplicate previewed and applied the fill to its blank sibling.
   Verified by
@@ -1008,8 +1005,9 @@ first, with the reason.
   expansion alternates with the neighbour expansion over the growing
   target set until the set is closed under both (see Q-C12), is independent
   of `fix_neighbours`, and runs in the Browser/deck
-  preview **and** the Reviewer click plan alike (owner decision 2026-12-16;
-  the reviewer reads word-mates through the bounded fetch, Q-P1 item 8). `optout_tag` cards are never added (Q-C5). Propagated
+  preview **and** the batch detection alike (owner decision 2026-12-16;
+  the Reviewer path is narrowed to its local neighbours without word-mate
+  fetch by T86, 2026-12-30). `optout_tag` cards are never added (Q-C5). Propagated
   notes are named in the scope label ("N neighbour(s) added from the same
   subtitle line" / "N same-word duplicate(s) added to fill an empty
   Definition") and every one of their rows carries the `scene-neighbour` or
@@ -1273,11 +1271,13 @@ decision 2026-12-15).
   (`gui_hooks.card_will_show`, `kind` `reviewAnswer` or `reviewQuestion`,
   `reviewer_status.render_control`); the card template and fields are never
   edited. Rules:
-  - **The side follows the defect.** The answer side carries the ask-first
-    control until a click (`reviewer_status.ask`, Q-A15); after a click it
-    shows any selected row (`reviewAnswer`). The question side
-    (`reviewQuestion`) shows a control only from a cached status whose gate
-    below says the card's **own front** is critically broken: the bold on the mined
+  - **The side follows the defect.** The answer side runs the fast back-card
+    quick check (Q-A15/T86): `Checking…` while it runs, then the clickable
+    `flagged` control only when the check flags work, otherwise nothing.
+    After a click it shows any selected row (`reviewAnswer`). The question
+    side (`reviewQuestion`) shows a control only from a cached status whose
+    gate below says the card's **own front** is critically broken (no
+    question-side check ever runs): the bold on the mined
     word is missing, on the wrong word, or duplicated (a `bold_cloze_word` row
     adds, relocates or de-duplicates it — a second bold carrying visible text
     renders alongside the tested word, so de-duplication is a front repair
@@ -1314,19 +1314,19 @@ decision 2026-12-15).
     listening (audio-only) front never set it. `Status.front` is that gate;
     `reviewer_status.should_show_on_question` combines it with the visible
     state.
-  - **Visibility is the same on both sides.** Before any click the answer
-    side shows the ask-first `NEEDS` control with no plan computed. After a
-    click the control appears for `NEEDS` (the plan selects rows for the card
-    or its same-line neighbours), `FIXING`, and `FIXED` (the post-click
-    confirmation). `CLEAN`, `LEFT`, `LOCKED`, `CHECKING`, and `ERROR` draw
-    **nothing visible**. Hiding is presentation, not a second policy — the
-    click still uses the same `batch.select` rows.
-  - **A clicked status never leaks across sides.** A status computed by a
-    click is cached for the answer, and injected into the question only when
-    `Status.front` is set. The clicked fix's own lifecycle
+  - **Visibility is the same on both sides.** On the answer side
+    `CHECKING` is visible (disabled `Checking…` button), `NEEDS` is visible
+    when the quick check flags work or the plan selects rows, `FIXING` and
+    `FIXED` show during/after a click; `CLEAN`, `LEFT`, `LOCKED`, and
+    `ERROR` draw **nothing visible**. The question side never shows
+    `CHECKING` (no check is started there). Hiding is presentation, not a
+    second policy — the click still uses the same `batch.select` rows.
+  - **A status never leaks across sides.** The answer-side quick-check or
+    clicked status is cached for the answer, and injected into the question
+    only when `Status.front` is set. The clicked fix's own lifecycle
     (`FIXING` → `FIXED`/clean) is the sole override, so it updates the side
-    where the click happened. No status is ever computed without a click
-    (Q-A15), so the question side can never acquire one on its own.
+    where the click happened. The question side never triggers a check
+    (Q-A15/T86), so it can only acquire a status from a prior answer/cache.
   - **Floating, no layout space.** The chip is fixed to the bottom-right
     corner with relative units and no template-specific selector. It takes no
     layout space and does not depend on the template's own controls, so a
@@ -1338,37 +1338,49 @@ decision 2026-12-15).
     question, an answer fix on the answer). A live edit (EditCurrent or the
     Browser editor), an undo or another Apply drops the confirmation with the
     rest of the epoch's cache: the stale chip is removed from the card on
-    screen at once and the next render shows the ask-first control again —
-    nothing is re-planned without a click (Q-A15), so an edit that re-breaks
-    the card is found only when the learner clicks. An answer (scheduling
-    only) does not end the confirmation. A failed or no-op click hides the
-    chip and reports in the console/tooltip instead.
-  - **Off the UI thread, and never stale.** The click's status is planned
-    through `collection_io.plan_reviewer_in_background` from a bounded scene window
-    (`deck_records_between`: the note-id range within ±2 `window_days` bands
-    of the card, each band capped at `MAX_WINDOW_MS`), cached per note for one
-    collection epoch and dropped on `gui_hooks.operation_did_execute` when the
-    data can change: `note`, `note_text`, `tag`, `notetype`, `config`,
-    `deck_config`, or a deck-membership change (exactly one of `card`/`deck`).
-    An answer reports `card`+`deck`+`mtime`+`study_queues` but changes only
-    scheduling, so it must not drop the cache; a bare `mtime` save is not a
-    content change either. The `Fixed ✓` confirmation is dropped on the same
-    bump (the fixer's own Apply bumps before storing it), and while reviewing
-    a dropped confirmation is withdrawn from the card on screen at once —
-    Anki's own `operation_did_execute` handler can redraw the reviewer before
-    this add-on's runs, so the in-place withdrawal, not the next render, is
-    what stops a stale chip surviving a live edit; nothing is re-planned
-    there (Q-A15). The render path likewise checks the `no-autofill` lock
-    before the confirmation. A result cannot outlive the state it described,
-    and a result for a card the reviewer has already left is discarded. No
-    deck-wide snapshot is kept: each click plan reads only its window, so no
-    whole-deck plan queues behind the next card's render (issue #32, Q-P1).
-    The bounded window is the click plan's whole world — a card outside the
-    configured deck is still added per card, and neighbour expansion inside
-    the window is unchanged (Q-C12, Q-D16), but a source far outside the
-    window (e.g. a word sibling mined months later) is invisible to the
-    Reviewer control; the Browser preview stays deck-wide. Green therefore
-    means "nothing left in this scene", not a deck-wide claim.
+    screen at once; the next answer display re-runs the fast check
+    (Q-A15/T86). An answer (scheduling only) does not end the confirmation.
+    A failed or no-op click hides the chip and reports in the
+    console/tooltip instead.
+  - **Fast back-card quick check (T86).** When the answer side is shown,
+    `reviewer_did_show_answer` starts one `collection_io.reviewer_check_in_background`
+    (at most one in flight, cached per epoch). It reads one `window_days`
+    band around the card (no ±2-band margin, no word-mate fetch) via
+    `collection_io.reviewer_neighbourhood_records`, expands to this card and
+    its same-subtitle-line neighbours, and runs the engine-free
+    `plan.detect_issues` over only those records (actionable categories);
+    no MeCab, no furigana generation, no `PreparedSources`. The answer side
+    renders `Checking…` while it runs (`reviewer_status.checking`, visible
+    and disabled), then `reviewer_status.flagged` when anything is flagged
+    or removes the chip if clean. The question side never triggers it, and
+    `operation_did_execute` never re-probes.
+  - **Off the UI thread, and never stale.** Both the quick check and the
+    click plan are cached per note for one collection epoch and dropped on
+    `gui_hooks.operation_did_execute` when the data can change: `note`,
+    `note_text`, `tag`, `notetype`, `config`, `deck_config`, or a
+    deck-membership change (exactly one of `card`/`deck`). An answer reports
+    `card`+`deck`+`mtime`+`study_queues` but changes only scheduling, so it
+    must not drop the cache; a bare `mtime` save is not a content change
+    either. The `Fixed ✓` confirmation is dropped on the same bump (the
+    fixer's own Apply bumps before storing it), and while reviewing a
+    dropped confirmation is withdrawn from the card on screen at once — Anki's
+    own `operation_did_execute` handler can redraw the reviewer before this
+    add-on's runs, so the in-place withdrawal, not the next render, is what
+    stops a stale chip surviving a live edit; nothing is re-planned there
+    (Q-A15). The render path likewise checks the `no-autofill` lock before
+    the confirmation. A result cannot outlive the state it described, and a
+    result for a card the reviewer has already left is discarded. The click
+    plan runs through `collection_io.plan_reviewer_in_background` →
+    `plan_reviewer_preview`, reading the same narrow
+    `reviewer_neighbourhood_records` snapshot only (one `window_days` band,
+    same-line neighbours only, `expand_definition_duplicates=False`, no
+    word-mate fetch, no ±2-band read, no whole-deck snapshot). A card
+    outside the configured deck is still added by id. Green/flagged means
+    "this card and its same-line neighbours only", not a deck-wide claim;
+    word siblings mined months later are invisible to the Reviewer control
+    (the Browser preview stays deck-wide). This is the owner decision
+    2026-12-30 (T86) after the old ±2-band + word-mate reviewer probe made
+    fixes take seconds.
   - **Click = one Apply.** The click itself computes the plan (Q-A15), the
     decision is re-asserted against the live collection
     (`build_batch_decision`) and written through `apply_plan_to_fixpoint`
@@ -1383,9 +1395,9 @@ decision 2026-12-15).
     path is unavailable.
   - **`no-autofill` is never written**, and the control never removes a tag.
   - **The switch is explicit.** `reviewer_control` (default true) turns the
-    whole control off: no render. With it on, the control is ask-first
-    (Q-A15): rendering reads config and cached statuses only, and planning
-    starts only on the click.
+    whole control off: no render and no quick check. With it on, the fast
+    back-card quick check runs when the answer is shown (Q-A15/T86) and the
+    click plans the same local neighbourhood.
 
 - **Q-A13 — A bulk Apply is cancellable, and a cancelled Apply is still
   exact.** A synchronous bulk run on the UI thread shows Anki's own progress
@@ -1430,30 +1442,38 @@ decision 2026-12-15).
   row (… and N more) carries no note and opens nothing; the full report
   remains the way to reach those notes.
 
-- **Q-A15 — No unsolicited work: the add-on plans only when asked.** Nothing
-  in the add-on reads the collection to plan, detect, or check a card except
-  in direct response to an explicit learner action: clicking the Reviewer
-  control, the Browser/Reviewer context-menu actions, the Tools entries, the
-  configured shortcut, or the preview/batch dialogs' own buttons. In
-  particular, showing a card (a question-side prefetch, an answer-side status
-  request), a rendered status bridge message, a collection-change
-  notification, profile open, and timers must never start `plan_preview`,
-  `plan_reviewer_preview`, `detect_preview`, or any equivalent planning read.
-  Hooks that run unasked may only read config, inspect the card already
-  rendered, and maintain in-memory caches (epoch invalidation, withdrawing a
-  stale confirmation). The Reviewer control is ask-first: the answer side
-  renders the ask control (`reviewer_status.ask`) with no plan computed; the
-  click plans and then applies, and the resulting real status is cached for
-  the epoch. A question-side control can therefore only come from a clicked
-  fix's own cached status, never from a probe. Rationale (owner decision
-  2026-12-30): the former per-card background probe occupied Anki's single
-  collection worker, delaying Browser editor saves behind a "Processing…"
-  dialog the learner never asked for — unsolicited work is a defect, not a
-  feature, and reintroducing a probe "to have the answer ready" needs the
-  owner's explicit say-so first. Pinned by `tests/test_addon_load.py` (no
-  card-show hooks registered; render, operation notifications, and status
-  messages never call the planners) and `tests/test_reviewer_status.py`
-  (`ask` is answer-side only).
+- **Q-A15 — Nothing runs unasked, except the visible local back-card quick
+  check (owner-authorised, T86).** Nothing in the add-on reads the collection
+  to plan, detect, or check a card except (a) in direct response to an
+  explicit learner action — clicking the Reviewer control, the
+  Browser/Reviewer context-menu actions, the Tools entries, the configured
+  shortcut, or the preview/batch dialogs' own buttons — or (b) the single
+  **back-card quick check** when a configured card's answer side is shown.
+  That check is deliberately narrow and visible: one `window_days` band
+  around the current note, pure same-subtitle-line neighbour expansion,
+  engine-free `plan.detect_issues` over that card + its neighbours only (no
+  ±2-band margin, no word-mate fetch, no MeCab/furigana, no
+  `PreparedSources`, no question-side prefetch, no operation-triggered
+  re-check, no timers/profile hooks), at most one in flight, result cached
+  per epoch, with `Checking…` shown inside the button while it runs. The
+  click then plans the same local neighbourhood and applies it. Everything
+  else that runs unasked (card-show rendering, a rendered status bridge
+  message, collection-change notifications, profile open, timers) may only
+  read config, inspect the card already rendered, and maintain in-memory
+  caches. Rationale (owner decisions 2026-12-30): the former per-card
+  background probe (question+answer prefetch, live-edit re-probe, ±2 bands
+  and word-mate fetches) occupied Anki's single collection worker for
+  seconds and delayed Browser editor saves behind a "Processing…" dialog
+  the learner never asked for — removed in T84; then the owner asked instead
+  for a visible, very fast check when viewing the back card (T86), so the
+  answer-side quick check is the sole authorised exception. Any wider or
+  hidden background probe is a defect and needs the owner's explicit
+  say-so. Pinned by `tests/test_addon_load.py` (answer hook only, no
+  question hook; quick check uses `reviewer_check_in_background`, never
+  the full planner; render/operation/status messages start no work) and
+  `tests/test_reviewer_status.py` (`checking` visible/disabled, `flagged`
+  answer-side only) and `tests/test_background_plan.py` (one band, narrowed
+  click plan).
 
 ## Performance & Latency
 
@@ -1486,12 +1506,13 @@ decision 2026-12-15).
      user's manual row check/uncheck state is model data keyed by
      `(note_id, field)`, so it survives every re-plan and off→on round trip.
      A short debounce coalesces rapid toggles before they reach the queue.
-  6. **Bounded reviewer window:** reviewer click planning
-     (`collection_io.plan_reviewer_preview`, called only from the click —
-     Q-A15) reads only the note-id window ±2 scene bands around the card
-     (`deck_records_between`, each band capped at `MAX_WINDOW_MS`) on Anki's
-     serialized collection worker; never a full-deck `deck_records` read or
-     a whole-deck `build_plan`.
+  6. **Bounded reviewer window:** reviewer quick check and click planning
+     (`collection_io.reviewer_check` / `plan_reviewer_preview`) read only
+     one `window_days` note-id band around the current card and keep only
+     that card + its same-subtitle-line neighbours (`reviewer_neighbourhood_records`)
+     — no ±2-band margin, no word-mate fetch, no full-deck read; the check
+     is engine-free `plan.detect_issues` over that small scope (T86). No
+     whole-deck `build_plan` ever runs for the Reviewer.
   7. **The reading/morphology engines run only when a write is actually
      possible:** `_furigana_write_for` checks the user-context (Q-D11) and
      already-describes-the-sentence guards *before* calling the furigana

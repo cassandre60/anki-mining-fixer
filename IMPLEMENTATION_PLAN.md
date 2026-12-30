@@ -1348,6 +1348,31 @@ below, never as silent scope creep inside a coding session.
   (`ask` answer-side only). Needs the owner's live pass (Ring 3): review
   cards and confirm no planning runs until a click, Browser editing shows no
   Processing dialog, and a click still fixes in place.
+- **T86 — Visible fast back-card quick check + narrowed reviewer fix
+  (owner decision 2026-12-30; QUALITY Q-A15, AGENTS rule 13).** T84 removed
+  the hidden probe, but an always-on ask chip answered "nothing to fix" on
+  most cards; the owner asked instead for a check the moment the back is
+  revealed, covering this card and its same-line neighbours, showing
+  `Checking…` inside the button, then a fix button only when something is
+  flagged, and clicking fixing all checked cards — and flagged that both the
+  old ±2-band/word-mate reviewer read and clicks took seconds. Added
+  `collection_io.reviewer_neighbourhood_records` / `reviewer_check` /
+  `reviewer_check_in_background`: one `window_days` band around the current
+  note (no ±2 margin, no word-mate fetch), pure same-line neighbour
+  expansion, engine-free `plan.detect_issues` over that small scope, no
+  MeCab/furigana/`PreparedSources`. `reviewer_did_show_answer` runs the one
+  visible quick check (at most one in flight, cached per epoch, no question
+  prefetch, no operation re-probe); `reviewer_status.checking` is now visible
+  and disabled, and `reviewer_status.flagged` names the card/neighbours.
+  `plan_reviewer_preview` now plans that same narrow neighbourhood snapshot
+  with `expand_definition_duplicates=False` (faster click, fixes exactly the
+  checked cards). Docs: Q-A15 exception, Q-A12, Q-P1 item 6, Q-D18 reviewer
+  wording, ARCHITECTURE/PRODUCT/MVP/README/TEST_STRATEGY. Pinned in
+  `tests/test_addon_load.py`, `tests/test_reviewer_status.py`,
+  `tests/test_background_plan.py`. Needs the owner's live pass (Ring 3):
+  review cards and confirm the back shows `Checking…` briefly, no chip on
+  clean cards, fix button on broken cards, no Browser Processing dialog, and
+  the click is fast (only this card + same-line neighbours).
 - **B9 — Dictionary spelling for kana expressions** (owner ask 2026-11-16;
   text in [`FUTURE_FEATURES.md`](FUTURE_FEATURES.md) §F2, design in
   [`BULK_FIX.md`](BULK_FIX.md) dimension 4 / slice 4). Rewrite a kana-only
