@@ -50,22 +50,24 @@ anything and without risking a field they have hand-edited.
 5. **Fix while reviewing — visible local plan on the back (Q-A15/T87).** A
    configured card carries a small control rendered by the add-on (never by
    editing the card template), floating in the reviewer's bottom-right corner
-   so it takes no layout space. When the answer is shown, the add-on plans
-   **this card and its same-line neighbours only** (one `window_days` band;
-   no question prefetch, no ±2-band scan, no word-mate fetch) and shows
-   `Checking…` inside the button while it runs. The button appears only
-   when that exact plan selects rows — naming the card and the neighbours
-   the plan will write — otherwise it disappears. One click applies that
-   exact cached plan (the same fix the dialogs apply for that checked
-   neighbourhood). The button can therefore never promise a fix the click
-   does not perform. The question side shows a control only from a cached
-   plan status when the card's **own front** is broken (the bold on the
-   mined word is missing, wrong or duplicated, a material fragment/blank
-   sentence, or a headword instead of a sentence; an expansion adding only
-   nonessential interjections or parenthesized readings to an already
-   correctly bold sentence stays answer-side, as does a correctly
-   bold/cloze-rendered sentence preserved at a boundary or ending finitely).
-   A neighbour's repair or a back-only fix never interrupts the question.
+   so it takes no layout space. When either side of the card is shown, the
+   add-on plans **this card and its same-line neighbours only** (one
+   `window_days` band, plus same-word recovery sources from that band; no
+   ±2-band scan, no word-mate fetch). On the answer it shows `Checking…`
+   inside the button while it runs; the question stays untouched until a
+   front-broken status lands. The button appears only when that exact plan
+   selects rows — naming the card and the neighbours the plan will write —
+   otherwise it disappears. One click applies that exact cached plan (the
+   same fix the dialogs apply for that checked neighbourhood). The button
+   can therefore never promise a fix the click does not perform. The
+   question side shows a control only when the plan says the card's **own
+   front** is broken (the bold on the mined word is missing, wrong or
+   duplicated, a material fragment/blank sentence, or a headword instead of
+   a sentence; an expansion adding only nonessential interjections or
+   parenthesized readings to an already correctly bold sentence stays
+   answer-side, as does a correctly bold/cloze-rendered sentence preserved
+   at a boundary or ending finitely). A neighbour's repair or a back-only
+   fix never interrupts the question.
    After a click, nothing-to-fix, no source sibling, a guard, or a locked
    card leaves no control drawn. The control then stays as a green
    **Fixed ✓** on that side until the next card.

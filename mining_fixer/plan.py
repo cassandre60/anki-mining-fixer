@@ -96,6 +96,7 @@ __all__ = [
     "detect_issues",
     "expand_scope_with_neighbours",
     "is_listening_front",
+    "same_word_scene_sources",
     "scope_from_selection",
 ]
 
@@ -2112,6 +2113,122 @@ def _cached_norm_sentence_match(record: NoteRecord, cache: dict[int, str] | None
         cached = norm_sentence_match(record.get("Sentence"))
         cache[record.note_id] = cached
     return cached
+
+
+def _word_present_in_sentence(
+    target: NoteRecord,
+    sentence: str,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+) -> bool:
+    """True when any spellable form of the target's word occurs in ``sentence``.
+
+    Checks the placeable bold candidates (trusted cloze body, Expression and
+    furigana/reading spellings), width/kana-folded like the sentence matcher,
+    plus morphological lemmas when a tokenizer is supplied. Pure.
+    """
+    candidates = _placeable_bold_candidates(target)
+    if not candidates:
+        return False
+    folded_sentence = kana_fold(norm_sentence_match(sentence))
+    if any(_fold(cand) in folded_sentence for cand in candidates):
+        return True
+    if morph_tokenizer is None:
+        return False
+    try:
+        tokens = morph_tokenizer(strip_renderable(sentence))
+    except Exception:
+        return False
+    lemmas = {
+        kana_fold(norm_sentence_match(tok.lemma)) for tok in tokens if getattr(tok, "lemma", "")
+    }
+    return any(kana_fold(norm_sentence_match(cand)) in lemmas for cand in candidates)
+
+
+def _same_word_scene_matches(
+    target: NoteRecord,
+    group: Sequence[NoteRecord],
+    *,
+    window_ms: int,
+    min_len: int,
+    cache: dict[int, str] | None = None,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+) -> list[SceneMatch]:
+    """Same-word siblings whose fuller sentence recovers a mis-mined card.
+
+    A card whose own ``Sentence`` contains none of the tested word's spellings
+    (the mined subtitle block was wrong) can be recovered from a sibling of
+    the same word within the scene window whose sentence contains the card's
+    own sentence and carries the word, provided both name the same non-empty
+    ``Source``. The sibling need not carry scene audio: containment in its
+    sentence proves the same block. Pure.
+    """
+    sentence = target.get("Sentence") or ""
+    if is_empty(sentence):
+        return []
+    source = (target.get("Source") or "").strip()
+    if not source:
+        return []
+    if _word_present_in_sentence(target, sentence, morph_tokenizer):
+        return []
+    parents = {
+        other.note_id: other
+        for other in group
+        if other.note_id != target.note_id
+        and (other.get("Source") or "").strip() == source
+        and _word_present_in_sentence(target, other.get("Sentence") or "", morph_tokenizer)
+    }
+    if not parents:
+        return []
+    return find_scene_parents(target, parents, window_ms, min_len, cache)
+
+
+def same_word_scene_sources(
+    target: NoteRecord,
+    records: Sequence[NoteRecord],
+    cfg: dict,
+    *,
+    morph_tokenizer: Callable[[str], Sequence[MorphToken]] | None = None,
+) -> list[NoteRecord]:
+    """Same-word scene sources for a mis-mined card, from a bounded read.
+
+    Used by the Reviewer's narrow plan so the same-word sibling whose fuller
+    sentence recovers the reviewed card stays in the local record set without
+    indexing the whole band (QUALITY Q-A15/T87). Pure.
+    """
+    key = effective_word_key(
+        target.get("Expression"),
+        target.get("reading"),
+        target.get("furigana"),
+        morph_tokenizer,
+        repair_enabled=bool(cfg.get("batch_repair_expression", True)),
+    )
+    if key is None:
+        return []
+    window_ms = min(int(cfg.get("window_days", 3)) * DAY_MS, MAX_WINDOW_MS)
+    min_len = int(cfg.get("min_sentence_len", 6))
+    group = [
+        record
+        for record in records
+        if record.note_id != target.note_id
+        and effective_word_key(
+            record.get("Expression"),
+            record.get("reading"),
+            record.get("furigana"),
+            morph_tokenizer,
+            repair_enabled=bool(cfg.get("batch_repair_expression", True)),
+        )
+        == key
+    ]
+    return [
+        match.parent
+        for match in _same_word_scene_matches(
+            target,
+            group,
+            window_ms=window_ms,
+            min_len=min_len,
+            morph_tokenizer=morph_tokenizer,
+        )
+    ]
 
 
 def _word_recovered_scene_writes(
@@ -5312,6 +5429,31 @@ def build_plan(
                 )
                 if recovered:
                     scene_writes, reason = recovered, None
+                else:
+                    target_key = key_by_id.get(target.note_id)
+                    same_word_group = groups.get(target_key, []) if target_key is not None else []
+                    same_word_matches = _same_word_scene_matches(
+                        target,
+                        same_word_group,
+                        window_ms=window_ms,
+                        min_len=min_len,
+                        cache=cache,
+                        morph_tokenizer=morph_tokenizer,
+                    )
+                    if same_word_matches:
+                        scene_writes, reason = _scene_writes_for(
+                            target,
+                            same_word_matches,
+                            cfg,
+                            ruby_regeneration_available=furigana_tier
+                            and furigana_generator is not None,
+                            cache=cache,
+                            morph_tokenizer=morph_tokenizer,
+                            preferred_source_ids=preferred_source_ids,
+                            neighbour_set=neighbour_set,
+                            layout_cache=layout_cache,
+                            reference_source_ids=reference_set,
+                        )
             if reason:
                 reasons[target.note_id] = reason
         if (

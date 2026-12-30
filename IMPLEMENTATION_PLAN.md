@@ -1396,6 +1396,50 @@ below, never as silent scope creep inside a coding session.
   preview reuse, narrow planner wiring, no heuristic/whole-deck planner).
   Needs the owner's live pass (Ring 3): the 土竜 card shows no button and a
   real fix still shows/applies in one click.
+- **T89 — Front-side status plan restored (owner regression report
+  2026-12-30, card 浮かされる 1776525474801 / note 1776525474800; Q-A15/Q-A12/Q-P1).**
+  The front button never appeared on a freshly shown question because #122
+  deleted the question-side prefetch and left the question side dependent on
+  a cached status from a prior answer/click; the owner reported the front
+  button regression. Restored a question hook (`_on_reviewer_did_show_question`
+  → `_request_status_on_show`) running the **same** exact narrow plan
+  (`plan_reviewer_preview`: one band, same-line neighbours + same-word
+  recovery sources, no ±2 margin/word-mate fetch), cached per epoch and
+  reused by the answer hook and click; the question side shows no checking
+  chip and injects the control only when `Status.front` is true, so
+  back-only/clean cards stay untouched. Pinned in `tests/test_addon_load.py`
+  (`test_reviewer_hooks_register_the_narrow_status_check_on_both_sides`,
+  `test_reviewer_question_show_requests_the_narrow_check`,
+  `test_question_hook_injects_a_front_button_when_the_plan_lands`, with
+  ledger entries for the removed no-question-plan tests). Docs: AGENTS rule
+  13, QUALITY Q-A12/Q-A15/Q-P1, PRODUCT/MVP/README/ARCHITECTURE/TEST_STRATEGY.
+  Verified read-only on the live card's bounded band: plan selects
+  `bold_cloze_word` for `浮かされて` + Definition trim, `front=True`.
+- **T88 — Same-word scene recovery for a mis-mined sentence (owner report
+  2026-12-30, card 1773854432334 / note 1773854432330, いとも; Q-D14/Q-A15).**
+  The Reviewer showed no front button although the front had no bold: the
+  mined `Sentence` was an earlier fragment of the scene containing none of
+  the word, so `_bold_repair_for` planned no bold row and `status.front`
+  stayed false (the plan had only Definition-trim and reading rows). A
+  same-word sibling with the fuller scene sentence and the same Source
+  carries the word, but is unenriched (no audio) and the Source is a book
+  name, so both scene-parent and word-anchored recovery ignored it. Added
+  `plan._same_word_scene_matches` / `same_word_scene_sources` and the
+  fallback in `build_plan`: a mis-mined card whose own sentence is contained
+  in a same-word sibling's fuller sentence (same effective word identity,
+  same non-empty Source, within `±window_days`) carrying the tested word
+  recovers that sentence with the tested bold, checked. The Reviewer's
+  same-band read (`reviewer_neighbourhood_records`) keeps such source
+  records in the local record set as non-target sources (no extra read, no
+  word-mate fetch), so the narrow plan selects the Sentence row and
+  `Status.front` turns true. Pinned by the same-word recovery tests in
+  `tests/test_plan.py` and
+  `test_reviewer_neighbourhood_records_includes_same_word_recovery_sources`
+  in `tests/test_background_plan.py`; QUALITY Q-D14/Q-A12/Q-A15/Q-P1,
+  TEST_STRATEGY, ARCHITECTURE/PRODUCT/MVP/README checked. Verified read-only
+  on the live note's bounded band: plan writes `Sentence` (full scene with
+  `<b>いとも</b>`), reading, Definition trim; status `NEEDS`, `front=True`;
+  source sibling untouched.
 - **B9 — Dictionary spelling for kana expressions** (owner ask 2026-11-16;
   text in [`FUTURE_FEATURES.md`](FUTURE_FEATURES.md) §F2, design in
   [`BULK_FIX.md`](BULK_FIX.md) dimension 4 / slice 4). Rewrite a kana-only

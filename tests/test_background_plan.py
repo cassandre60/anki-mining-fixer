@@ -358,6 +358,61 @@ def test_reviewer_neighbourhood_records_reads_one_window_and_returns_scope(contr
     assert [r.note_id for r in records] == [1000, 1001]
 
 
+def test_reviewer_neighbourhood_records_includes_same_word_recovery_sources(
+    controller, monkeypatch
+):
+    ci = controller
+    target_sentence = "ある日、まったく知らない男が長谷雄の邸を訪れ、双六の勝負をしようという。"
+    target = NoteRecord(
+        note_id=1000,
+        notetype_id=42,
+        fields={
+            "Expression": "いとも",
+            "furigana": "いとも",
+            "Sentence": target_sentence,
+            "Source": "異界と日本人",
+        },
+    )
+    neighbour = NoteRecord(
+        note_id=1001,
+        notetype_id=42,
+        fields={
+            "Expression": "供",
+            "Sentence": target_sentence,
+            "Source": "異界と日本人",
+        },
+    )
+    source = NoteRecord(
+        note_id=1002,
+        notetype_id=42,
+        fields={
+            "Expression": "いとも",
+            "furigana": "いとも",
+            "Sentence": target_sentence + "いとも簡単に門の楼上に上る。",
+            "Source": "異界と日本人",
+        },
+    )
+    other_word = NoteRecord(
+        note_id=1003,
+        notetype_id=42,
+        fields={
+            "Expression": "別の語",
+            "furigana": "別の語",
+            "Sentence": target_sentence + "いとも簡単に門の楼上に上る。",
+            "Source": "異界と日本人",
+        },
+    )
+    monkeypatch.setattr(
+        ci,
+        "deck_records_between",
+        lambda *args: [target, neighbour, source, other_word],
+    )
+    cfg = {"deck_name": "Deck", "note_type_name": "Mining", "window_days": 1}
+    records = ci.reviewer_neighbourhood_records("collection", cfg, 1000)
+    assert records is not None
+    assert [r.note_id for r in records] == [1000, 1001, 1002]
+
+
 def test_reviewer_neighbourhood_records_defaults_names_and_skips_other_types(
     controller, monkeypatch
 ):

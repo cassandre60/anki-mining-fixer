@@ -439,12 +439,13 @@ def _on_card_will_show(text: str, card, kind: str) -> str:
 
     Rendering itself does no collection work (QUALITY Q-A15). On the answer
     side it shows ``Checking…`` until the narrow plan (run from
-    ``reviewer_did_show_answer``, this card + its same-line neighbours only)
-    finishes; the clickable chip appears iff that plan selects rows (the
-    exact plan the click reuses), otherwise it is removed. The question
-    side shows a control only from a cached status whose ``Status.front``
-    says the card's *own* front is critically broken (no question-side
-    probe; QUALITY Q-A12/Q-A15).
+    ``reviewer_did_show_answer``, this card + its same-line neighbours and
+    same-word recovery sources only) finishes; the clickable chip appears
+    iff that plan selects rows (the exact plan the click reuses), otherwise
+    it is removed. The question side stays untouched while the same narrow
+    plan runs from ``reviewer_did_show_question`` (no visible chip), then
+    shows the control only when ``Status.front`` says the card's *own*
+    front is critically broken (QUALITY Q-A12/Q-A15).
     """
     if kind not in ("reviewAnswer", "reviewQuestion") or not _REVIEWER_BRIDGE_AVAILABLE:
         return text
@@ -485,15 +486,16 @@ def _on_card_will_show(text: str, card, kind: str) -> str:
         return text
 
 
-def _on_reviewer_did_show_answer(card) -> None:
-    """Run the narrow back-card plan when the answer is revealed.
+def _request_status_on_show(card, side: str) -> None:
+    """Start the narrow status plan when a configured card side is shown.
 
-    Owner-authorised exception to Q-A15 (T86/T87, 2026-12-30): this card +
-    its same-line neighbours are planned at the moment the back is shown,
-    with ``Checking…`` visible in the button. One narrow band read, one plan
-    in flight, cached per epoch; the status comes from that exact plan and
-    the click reuses it (so the button can never be a false promise); the
-    question side never triggers a plan.
+    Owner-authorised exception to Q-A15 (T86/T87/T89, 2026-12-30): this card
+    + its same-line neighbours and same-word recovery sources are planned
+    when either side is shown. One narrow band read, one plan in flight,
+    cached per epoch; the answer side shows ``Checking…`` while it runs, the
+    question side stays untouched until a front-broken status lands. The
+    status comes from that exact plan and the click reuses it (so the button
+    can never be a false promise).
     """
     global _FIXED_SLOT
     note_id = _card_note_id(card)
@@ -513,7 +515,23 @@ def _on_reviewer_did_show_answer(card) -> None:
             return
         _request_status(note_id)
     except Exception:
-        print(f"Mining Fixer: reviewer status check failed\n{traceback.format_exc()}")
+        print(f"Mining Fixer: reviewer {side} status check failed\n{traceback.format_exc()}")
+
+
+def _on_reviewer_did_show_question(card) -> None:
+    """Run the narrow plan when the question is revealed (T89).
+
+    The question side gets no visible checking chip; a front-broken status is
+    injected by ``_update_control`` when the plan lands, and the answer hook
+    then reuses the cached status/preview without planning again.
+    """
+    _request_status_on_show(card, "question")
+
+
+def _on_reviewer_did_show_answer(card) -> None:
+    """Run the narrow plan when the answer is revealed (or reuse the
+    question's cached result), with ``Checking…`` visible in the button."""
+    _request_status_on_show(card, "answer")
 
 
 def _update_control(
@@ -1090,13 +1108,15 @@ if gui_hooks is not None:
         gui_hooks.browser_will_show.append(_on_browser_will_show)
     if hasattr(gui_hooks, "reviewer_will_show_context_menu"):
         gui_hooks.reviewer_will_show_context_menu.append(_on_reviewer_context_menu)
-    # The answer-side control needs both the render filter and the bridge. If
+    # The Reviewer control needs both the render filter and the bridge. If
     # either is missing on an older host, no control is rendered.
     if hasattr(gui_hooks, "webview_did_receive_js_message"):
         gui_hooks.webview_did_receive_js_message.append(_on_js_message)
         _REVIEWER_BRIDGE_AVAILABLE = True
     if _REVIEWER_BRIDGE_AVAILABLE and hasattr(gui_hooks, "card_will_show"):
         gui_hooks.card_will_show.append(_on_card_will_show)
+    if _REVIEWER_BRIDGE_AVAILABLE and hasattr(gui_hooks, "reviewer_did_show_question"):
+        gui_hooks.reviewer_did_show_question.append(_on_reviewer_did_show_question)
     if _REVIEWER_BRIDGE_AVAILABLE and hasattr(gui_hooks, "reviewer_did_show_answer"):
         gui_hooks.reviewer_did_show_answer.append(_on_reviewer_did_show_answer)
     if hasattr(gui_hooks, "operation_did_execute"):
