@@ -627,6 +627,67 @@ def test_complete_sentences_gaining_boundary_text_stay_answer_side():
         assert not rs.front_is_broken(target, [row]), (old, new)
 
 
+def test_a_hesitation_inserted_inside_a_finite_sentence_is_answer_side():
+    # Note 1740083446249 (行く行く): the stored front correctly bolds ゆくゆく
+    # and ends 院長夫人 with no terminal punctuation (subtitle style, every
+    # scene sibling alike); the expansion only rewraps one line and inserts
+    # the hesitation んっ before そして. The card's own front is complete as
+    # mined, so the emergency question-side control stays answer-side.
+    sentence = (
+        "父が病院の理事長になるのは時間の問題だし<br>そしたら あなたもすぐに外科部長<br>"
+        "<b>ゆくゆく</b>は院長<br>そして 私は院長夫人"
+    )
+    target = record(
+        {
+            "Expression": "行く行く",
+            "Sentence": sentence,
+            "reading": "ゆくゆく",
+            "furigana": "行[ゆ]く 行[ゆ]く",
+        }
+    )
+    row = PlannedWrite(
+        note_id=1,
+        field="Sentence",
+        op=OP_EXPAND_SENTENCE,
+        old_value=sentence,
+        new_value=(
+            "父が病院の理事長になるのは<br>時間の問題だし<br>そしたら あなたもすぐに外科部長<br>"
+            "<b>ゆくゆく</b>は院長<br>んっ そして 私は院長夫人"
+        ),
+        default_checked=True,
+    )
+    assert row.new_value != row.old_value
+    assert not rs.front_is_broken(target, [row])
+    status = status_for(Plan(writes=(row,)), target=target)
+    assert status.state is rs.State.NEEDS
+    assert status.front is False
+    assert rs.should_show_on_question(status) is False
+
+
+def test_insert_only_expansions_into_a_finite_sentence_stay_answer_side():
+    # Metamorphic sweep over the insert-only class (note 1740083446249): a
+    # correctly bold sentence that already ends finitely is complete as
+    # mined, so an expansion preserving every stored character stays
+    # answer-side whatever words it inserts — hesitation sounds or a whole
+    # inserted line alike. A token-list fix cannot pass the material line.
+    sentence = "俺はすぐに深々とため息をつき、<br><b>こめかみ</b>を押さえたんだ"
+    target = record({"Expression": "こめかみ", "Sentence": sentence})
+    cases = [
+        sentence.replace("<br><b>", f"<br>{token} <b>", 1) for token in ("んっ", "えっと", "うーん")
+    ]
+    cases.append(sentence.replace("<br><b>", "<br>彼は静かに立ち上がった。<br><b>", 1))
+    for new_value in cases:
+        row = PlannedWrite(
+            note_id=1,
+            field="Sentence",
+            op=OP_EXPAND_SENTENCE,
+            old_value=sentence,
+            new_value=new_value,
+        )
+        assert row.new_value != row.old_value
+        assert not rs.front_is_broken(target, [row]), (sentence, new_value)
+
+
 def test_a_speaker_tag_prepend_is_answer_side():
     # Note 1747138594429 (踏みにじる): the stored front is a complete
     # multi-line utterance ending in んだ (no terminal punctuation, the
